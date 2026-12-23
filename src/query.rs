@@ -715,6 +715,7 @@ impl<'a> Ctx<'a> {
             if let Some(f) = self.lookup(name, "multi_match")? { fields.push((f, b)) }
         }
         if o.contains_key("fuzziness") && ["cross_fields", "phrase", "phrase_prefix"].contains(&kind) { return Err(EsError::parse(format!("Fuzziness not allowed for type [{kind}]"))) }
+        if kind == "bool_prefix" && let Some(k) = ["fuzziness", "zero_terms_query", "slop"].into_iter().find(|k| o.get(*k).is_some_and(|v| v != "none")) { return Err(EsError::unsupported(format!("[{k}] with [multi_match] type [bool_prefix]"))) }
         let tie = o.get("tie_breaker").map_or(Ok(None), |t| t.as_f64().map(|t| Some(t as f32)).ok_or_else(|| EsError::parse("[tie_breaker] must be a number")))?;
         let each = |build: &dyn Fn(&FieldDef) -> Res<Q>| -> Res<Vec<Q>> { fields.iter().map(|(f, b)| Ok(boosted(build(f)?, *b))).collect() };
         let q = match kind {

@@ -17,6 +17,14 @@ curl -H 'content-type: application/json' localhost:9200/books/_search -d '{"quer
 
 Without Docker: `cargo run --release` (Rust 1.88+).
 
+From Node.js, with [its own small library](node/README.md):
+
+```ts
+const books = new Microsearch().index<Book>('books', { title: 'text', genre: 'keyword', year: 'integer' });
+await books.put('1', { title: 'The Left Hand of Darkness', genre: 'Science Fiction', year: 1969 });
+await books.search({ text: 'drakness', where: { year: { gte: 1960 } }, sort: '-year', counts: ['genre'] });
+```
+
 ## Examples
 
 `examples/run.py` loads 22 products and runs ten searches on them, from simple to complex. Each one is a file you can also send with `curl`. The times are from 5 million generated records with 256 MB of memory.
@@ -88,7 +96,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ## What works
 
-- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`), match_phrase, match_phrase_prefix, match_bool_prefix, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, match_all, match_none, intervals (match, any_of, all_of, use_field), nested (in a filter: bool, term, terms, range, exists).
+- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`; `bool_prefix` without fuzziness), match_phrase, match_phrase_prefix, match_bool_prefix, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, match_all, match_none, intervals (match, any_of, all_of, use_field), nested (in a filter: bool, term, terms, range, exists).
 - **Searches:** sort, from/size, search_after, `_source` filtering, post_filter, min_score. Hit counts are always exact.
 - **Aggregations**, nested as deep as you like: terms, range, histogram, date_histogram, filter, filters, missing, avg, min, max, sum, stats, value_count, cardinality (exact).
 - **Fields:** text, keyword, long, integer, short, byte, double, float, boolean, date, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`).
@@ -125,6 +133,7 @@ tests/compat.py        # 349 requests, compared with the recorded answers of Ela
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
 uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
+(cd node && npm install && npm test)    # the Node.js library
 ```
 
 `compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 30 are the unsupported ones, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
