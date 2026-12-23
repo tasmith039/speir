@@ -1,7 +1,7 @@
 # microsearch
 
 A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
-One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 3,300 lines.
+One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 4,200 lines.
 
 **A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again.
 
@@ -74,16 +74,28 @@ With `--memory 128m` it still searches and takes steady updates on 1 million rec
 
 Searches during a big import are slower: 1 in 20 took over 100 ms in some steps from 450,000 records on, and in nearly every step from 5.7 million. Adding 150,000 records took 3 to 5 seconds at every size, plus up to a minute of merging files afterwards. The test ended at 20.1 million records because the disk was full. Allow about 0.5 GB of disk per million records, and a few GB spare for merging.
 
+## Something harder: layers in order
+
+An app that finds cakes by their layers ("a gluten-free sponge, then somewhere above it a lemon filling") and counts what could go in every gap. It needs `intervals` across three lists that line up, `nested` product attributes, and `filters` with a bucket per choice, dozens of searches per request. Its own 16 acceptance tests pass on both engines without changing the app, and 500 random requests over 1 million cakes gave the same 500 responses.
+
+| 1 million cakes, 5 to 12 layers each | microsearch, 256 MB limit | Elasticsearch 9.6, 1 GB heap |
+| --- | --- | --- |
+| Memory, highest seen | **158 MB** | 2.5 GB |
+| Loading | 59 s | **52 s** |
+| Disk | 497 MB | **430 MB** |
+| A whole request, median (19 in 20 within) | 65 ms (237 ms) | **42 ms (179 ms)** |
+| ... without layer counts | 20 ms (43 ms) | **17 ms (34 ms)** |
+
 ## What works
 
-- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`), match_phrase, match_phrase_prefix, match_bool_prefix, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, match_all, match_none.
+- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`), match_phrase, match_phrase_prefix, match_bool_prefix, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, match_all, match_none, intervals (match, any_of, all_of, use_field), nested (in a filter: bool, term, terms, range, exists).
 - **Searches:** sort, from/size, search_after, `_source` filtering, post_filter, min_score. Hit counts are always exact.
 - **Aggregations**, nested as deep as you like: terms, range, histogram, date_histogram, filter, filters, missing, avg, min, max, sum, stats, value_count, cardinality (exact).
-- **Fields:** text, keyword, long, integer, short, byte, double, float, boolean, date, object, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`).
+- **Fields:** text, keyword, long, integer, short, byte, double, float, boolean, date, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`).
 - **Analyzers:** standard, english, whitespace, keyword, and custom ones made of standard/whitespace/keyword with lowercase, asciifolding, stop and porter_stem.
-- **Requests:** index create/get/delete/exists, `_mapping`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_delete_by_query`, `_analyze`, `_refresh`, `_cluster/health`, `_cat/indices`.
+- **Requests:** index create/get/delete/exists, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_delete_by_query`, `_analyze`, `_refresh`, `_cluster/health`, `_cat/indices`.
 
-**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: nested fields, highlighting, suggesters, query_string, function_score, percentiles, synonyms, n-grams, geo, vectors, scripts, aliases, several indexes in one search, scroll, security beyond one password, and more than one server.
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: highlighting, suggesters, query_string, function_score, percentiles, synonyms, n-grams, geo, vectors, scripts, aliases, several indexes in one search, scroll, security beyond one password, and more than one server.
 
 ## Where it differs from Elasticsearch
 
@@ -91,6 +103,8 @@ Searches during a big import are slower: 1 in 20 took over 100 ms in some steps 
 - A record deleted and added again starts at `_version` 1.
 - In a `terms` aggregation with `min_doc_count`, `sum_other_doc_count` counts every record left out.
 - A phrase with `slop` can't have the same word twice (an error).
+- `nested` finds records but doesn't score them, and its fields can't be sorted or counted by. Text inside it can't be searched, and it can't hold another `nested` (all errors).
+- `intervals` can't have the same rule twice unless `ordered`, `max_gaps` around groups, or words the analyzer drops before others (all errors).
 - Thai, Lao, Khmer and Burmese text is split into letters instead of phrases, and some rare symbols are skipped.
 - `refresh_interval` and shard settings are accepted and do nothing. New records can be found within a second, or at once with `?refresh=true`.
 
@@ -99,17 +113,20 @@ Searches during a big import are slower: 1 in 20 took over 100 ms in some steps 
 - A write is confirmed once it's in a log on disk (fsync). Commits to the index happen every second, and a restart replays whatever the last commit didn't have.
 - Tantivy's fields are fixed when an index is made. So each index has spare numbered fields that new ones are assigned to, and it is rebuilt with twice as many when they run out (0.2 s for a small index, 25 s for a million records; searches carry on, writes wait).
 - Records with the same score or sort value come back in the order they were written, so paging doesn't shuffle them.
+- Objects in a `nested` field aren't records of their own, as they are in Elasticsearch. Each value also stores which object it came from. A search finds records with all the values, then checks that one object has them together.
+- The records a count works on are one bit each, 125 KB per million, and `filters` buckets are spread over the free processor cores.
 - Index files are read through the system's file cache with read-ahead off. With it on, searches under a tight memory limit took 80 ms instead of 1.
 
 ## Tests
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 303 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 349 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
 uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
 ```
 
-`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 277 give the same answer, the ten examples among them; the other 26 are the unsupported ones, and must give an error. To add a case, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 30 are the unsupported ones, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` has the benchmark, `bench/stress.py` the stress test and `bench/chart.py` its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.

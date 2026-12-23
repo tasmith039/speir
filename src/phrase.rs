@@ -17,10 +17,10 @@ impl Query for Phrase {
         let bm25 = match scoring {
             EnableScoring::Enabled { statistics_provider: stats, .. } => {
                 let docs = stats.total_num_docs()?;
-                let mut idf = 0.0;
+                let mut idf = 0f64;
                 for t in self.parts.iter().flat_map(|(_, terms)| terms) {
                     let n = stats.doc_freq(t)?;
-                    if n > 0 { idf += (1.0 + ((docs - n) as f64 + 0.5) / (n as f64 + 0.5)).ln() }
+                    if n > 0 { idf += (1.0 + ((docs - n) as f64 + 0.5) / (n as f64 + 0.5)).ln() as f32 as f64 }
                 }
                 Some(Bm25 { weight: idf as f32 * 2.2, average: stats.total_num_tokens(self.field)? as f32 / docs as f32 })
             }
@@ -120,7 +120,8 @@ impl DocSet for PhraseScorer {
 impl Scorer for PhraseScorer {
     fn score(&mut self) -> Score {
         let Some(Bm25 { weight, average }) = self.bm25 else { return 1.0 };
-        weight * self.frequency / (self.frequency + 1.2 * (0.25 + 0.75 * self.norms.fieldnorm(self.doc) as f32 / average))
+        // In this form to round like Lucene.
+        weight - weight / (1.0 + self.frequency * (1.0 / (1.2 * (0.25 + 0.75 * self.norms.fieldnorm(self.doc) as f32 / average))))
     }
 }
 

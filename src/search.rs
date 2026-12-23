@@ -1,6 +1,7 @@
 //! `_search`: run a query once, keeping the best hits by score or by fields, and the matches for aggregations.
 use crate::aggs;
 use crate::dates;
+use crate::docs::Docs;
 use crate::error::{EsError, Res};
 use crate::index::Index;
 use crate::mapping::{self, Kind, Mapping, Type, Typed, convert};
@@ -16,7 +17,7 @@ use tantivy::{DocAddress, DocId, Score, Searcher, SegmentOrdinal, SegmentReader}
 const MAX_WINDOW: usize = 10_000;
 
 /// Matching records per segment, in order.
-pub type Matches = Vec<Vec<DocId>>;
+pub type Matches = Vec<Docs>;
 
 #[derive(Clone, Debug)]
 struct SortField { by: By, desc: bool, missing_first: bool, out: Out }
@@ -90,14 +91,14 @@ struct SegCollect {
     heap: BinaryHeap<(Vec<u128>, DocId, u32)>,
     scratch: Vec<u128>,
     total: u64,
-    matches: Option<Vec<DocId>>,
+    matches: Option<Docs>,
     min_score: Option<f32>,
     max_score: f32,
     segment: SegmentOrdinal,
     seq: Column<u64>,
 }
 struct Hit { keys: Vec<Key>, addr: DocAddress, score: f32, seq: u64 }
-struct SegFruit { hits: Vec<Hit>, total: u64, matches: Option<Vec<DocId>>, max_score: f32, segment: SegmentOrdinal }
+struct SegFruit { hits: Vec<Hit>, total: u64, matches: Option<Docs>, max_score: f32, segment: SegmentOrdinal }
 
 /// Order-preserving code inside one segment: the missing rank, then the value, inverted for descending.
 fn code(rank: u8, value: u64, desc: bool) -> u128 { (rank as u128) << 64 | (if desc { !value } else { value }) as u128 }
@@ -183,7 +184,7 @@ impl Collector for Collect {
             (KeyValue::Text(t), Source::Text(c)) => code(1, match c.dictionary().term_ord_or_next(t.as_bytes())? { TermOrdHit::Exact(o) => o * 2 + 1, TermOrdHit::Next(o) => o.min(c.num_terms_u64()) * 2 }, s.desc),
             (KeyValue::Text(_), _) => code(1, 0, false),
         })).collect::<tantivy::Result<Vec<_>>>()).transpose()?;
-        Ok(SegCollect { sources, after, limit: self.limit, heap: BinaryHeap::new(), scratch: vec![], total: 0, matches: self.keep_all.then(Vec::new), min_score: self.min_score, max_score: 0.0, segment: ord, seq })
+        Ok(SegCollect { sources, after, limit: self.limit, heap: BinaryHeap::new(), scratch: vec![], total: 0, matches: self.keep_all.then(|| Docs::new(reader.max_doc())), min_score: self.min_score, max_score: 0.0, segment: ord, seq })
     }
     fn merge_fruits(&self, fruits: Vec<tantivy::Result<SegFruit>>) -> tantivy::Result<Self::Fruit> { fruits.into_iter().collect() }
 }
@@ -251,8 +252,11 @@ pub fn glob(pattern: &str, s: &str) -> bool {
 /// Records matching a query, per segment. Skips deleted ones.
 pub fn matching(searcher: &Searcher, q: &dyn Query) -> Res<Matches> {
     let c = Collect { sort: vec![], limit: 0, after: None, keep_all: true, need_score: false, min_score: None };
-    let mut out: Matches = vec![vec![]; searcher.segment_readers().len()];
-    for f in searcher.search(q, &c)? { out[f.segment as usize] = f.matches.unwrap_or_default() }
+    by_segment(searcher, &mut searcher.search(q, &c)?)
+}
+fn by_segment(searcher: &Searcher, fruits: &mut [SegFruit]) -> Res<Matches> {
+    let mut out: Matches = searcher.segment_readers().iter().map(|r| Docs::new(r.max_doc())).collect();
+    for f in fruits { if let Some(m) = f.matches.take() { out[f.segment as usize] = m } }
     Ok(out)
 }
 
@@ -268,25 +272,25 @@ pub fn search(index: &Index, body: &Value) -> Res<Value> {
     if from.saturating_add(size) > MAX_WINDOW { return Err(EsError::bad(format!("Result window is too large, from + size must be less than or equal to: [{MAX_WINDOW}] but was [{}]. Use [search_after] to page further.", from.saturating_add(size)))) }
 
     let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx { mapping: &mapping, searcher: &searcher, now: chrono::Utc::now().timestamp_millis() };
-    let query = ctx.query(o.get("query").filter(|q| !q.is_null()).unwrap_or(&json!({"match_all": {}})))?;
+    let ctx = Ctx::new(&mapping, &searcher);
     let sort = parse_sort(o.get("sort"), &mapping)?;
+    let by_score = sort.is_empty();
+    let show_score = by_score || o.get("track_scores").is_some_and(|t| t == true) || sort.iter().any(|s| matches!(s.by, By::Score));
+    ctx.unscored.set(!show_score && !o.contains_key("min_score"));
+    let query = ctx.query(o.get("query").filter(|q| !q.is_null()).unwrap_or(&json!({"match_all": {}})))?;
+    ctx.unscored.set(true);
     let after = o.get("search_after").map(|a| parse_after(a, &sort, &mapping, o.get("sort"))).transpose()?;
     if after.is_some() && from > 0 { return Err(EsError::bad("`from` parameter must be set to 0 when `search_after` is used.")) }
     let agg_spec = o.get("aggs").or(o.get("aggregations"));
     let post = o.get("post_filter").map(|f| ctx.query(f)).transpose()?;
     let filter = SourceFilter::parse(o.get("_source"))?;
     let min_score = o.get("min_score").map(|m| m.as_f64().map(|m| m as f32).ok_or_else(|| EsError::parse("[min_score] must be a number"))).transpose()?;
-    let by_score = sort.is_empty();
-    let show_score = by_score || o.get("track_scores").is_some_and(|t| t == true) || sort.iter().any(|s| matches!(s.by, By::Score));
     let mut collect = Collect { limit: if size == 0 { 0 } else { from + size }, after, keep_all: agg_spec.is_some(), need_score: (show_score && size > 0) || min_score.is_some(), min_score, sort };
 
     let mut fruits = searcher.search(&*query, &collect)?;
     let mut aggregations = None;
     if let Some(spec) = agg_spec {
-        let mut matches: Matches = vec![vec![]; searcher.segment_readers().len()];
-        for f in &mut fruits { matches[f.segment as usize] = f.matches.take().unwrap_or_default() }
-        aggregations = Some(aggs::run(&ctx, spec, &matches)?);
+        aggregations = Some(aggs::run(&ctx, spec, &by_segment(&searcher, &mut fruits)?)?);
     }
     if let Some(post) = post {
         collect.keep_all = false;
@@ -318,7 +322,8 @@ pub fn search(index: &Index, body: &Value) -> Res<Value> {
 
 pub fn count(index: &Index, query: Option<&Value>) -> Res<u64> {
     let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx { mapping: &mapping, searcher: &searcher, now: chrono::Utc::now().timestamp_millis() };
+    let ctx = Ctx::new(&mapping, &searcher);
+    ctx.unscored.set(true);
     let Some(q) = query.filter(|q| !q.is_null()) else { return Ok(searcher.num_docs()) };
     let c = Collect { sort: vec![], limit: 0, after: None, keep_all: false, need_score: false, min_score: None };
     Ok(searcher.search(&*ctx.query(q)?, &c)?.iter().map(|f| f.total).sum())
@@ -353,10 +358,11 @@ mod tests {
 pub fn ids(index: &Index, query: &Value) -> Res<Vec<String>> {
     index.refresh()?;
     let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx { mapping: &mapping, searcher: &searcher, now: chrono::Utc::now().timestamp_millis() };
+    let ctx = Ctx::new(&mapping, &searcher);
+    ctx.unscored.set(true);
     let mut out = vec![];
     for (seg, docs) in matching(&searcher, &*ctx.query(query)?)?.into_iter().enumerate() {
-        for d in docs { out.push(index.source(&searcher, DocAddress::new(seg as u32, d))?.0) }
+        for d in &docs { out.push(index.source(&searcher, DocAddress::new(seg as u32, d))?.0) }
     }
     Ok(out)
 }

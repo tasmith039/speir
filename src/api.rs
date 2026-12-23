@@ -167,6 +167,16 @@ impl Engine {
             ("GET" | "HEAD", [i, "_mapping"]) => { p.check(path, &[])?; let ix = self.index(i)?; Response::ok(json!({ix.name.clone(): {"mappings": ix.mapping().json}})) }
             ("PUT" | "POST", [i, "_mapping"]) => { p.check(path, &[])?; self.index(i)?.put_mapping(&need_body(&r.body)?)?; Response::ok(json!({"acknowledged": true})) }
             ("GET", [i, "_settings"]) => { p.check(path, &[])?; let ix = self.index(i)?; Response::ok(json!({ix.name.clone(): {"settings": settings(&ix)}})) }
+            ("PUT", [i, "_settings"]) => {
+                p.check(path, &[])?;
+                self.index(i)?;
+                let body = need_body(&r.body)?;
+                // The two that can be changed do nothing here, as when creating an index.
+                match crate::mapping::normalise_settings(Some(body.get("settings").unwrap_or(&body)))?.as_object().into_iter().flatten().find(|(k, _)| !["refresh_interval", "number_of_replicas"].contains(&k.as_str())) {
+                    Some((k, _)) => Err(EsError::bad(format!("Can't update non dynamic settings [[index.{k}]] for open indices [[{i}]]"))),
+                    None => Response::ok(json!({"acknowledged": true})),
+                }
+            }
             (_, [i, "_doc" | "_create", id]) => self.document(m, i, Some(id), parts[1] == "_create", r, &p),
             ("POST", [i, "_doc"]) => self.document(m, i, None, false, r, &p),
             ("GET", [i, "_source", id]) => { p.check(path, &["_source", "_source_includes", "_source_excludes", "realtime"])?; let f = source_params(&p)?; match self.index(i)?.get(id)? { Some(d) => Response::ok(f.apply(d.source).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{i}]/[{id}]"))) } }

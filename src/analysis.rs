@@ -94,6 +94,35 @@ fn stop_filter() -> StopWordFilter {
     StopWordFilter::remove(ENGLISH_STOP.iter().map(|s| s.to_string()))
 }
 
+/// Between the values of a list that is indexed as one text.
+const NEXT_VALUE: &str = "\u{0}\u{1D}\u{0}";
+pub fn join_values(values: &[String]) -> String { values.join(NEXT_VALUE) }
+
+/// Leaves a gap between the values of a list, so that a phrase doesn't run from one into the next.
+#[derive(Clone)]
+struct Lists { inner: TextAnalyzer, gap: usize }
+enum ListStream<'a> { One(BoxTokenStream<'a>), Many(std::vec::IntoIter<Token>, Token) }
+impl Tokenizer for Lists {
+    type TokenStream<'a> = ListStream<'a>;
+    fn token_stream<'a>(&'a mut self, text: &'a str) -> ListStream<'a> {
+        if !text.contains(NEXT_VALUE) { return ListStream::One(self.inner.token_stream(text)) }
+        let (mut out, mut base) = (vec![], 0);
+        for value in text.split(NEXT_VALUE) {
+            let words = tokens(&self.inner, value);
+            // Dropped words at the end still take up room: see where one more word would go.
+            let used = tokens(&self.inner, &format!("{value} zz")).last().map_or(0, |t| t.position).max(words.last().map_or(0, |t| t.position + 1));
+            out.extend(words.into_iter().map(|t| Token { position: base + t.position, ..t }));
+            base += used + self.gap;
+        }
+        ListStream::Many(out.into_iter(), Token::default())
+    }
+}
+impl TokenStream for ListStream<'_> {
+    fn advance(&mut self) -> bool { match self { ListStream::One(s) => s.advance(), ListStream::Many(rest, now) => rest.next().map(|t| *now = t).is_some() } }
+    fn token(&self) -> &Token { match self { ListStream::One(s) => s.token(), ListStream::Many(_, now) => now } }
+    fn token_mut(&mut self) -> &mut Token { match self { ListStream::One(s) => s.token_mut(), ListStream::Many(_, now) => now } }
+}
+
 /// The analyzers an index can use: the built-in ones plus those in its `settings.analysis`.
 #[derive(Clone, Default)]
 pub struct Analyzers(BTreeMap<String, TextAnalyzer>);
@@ -125,6 +154,13 @@ impl Analyzers {
         }
         Ok(Analyzers(out))
     }
+    /// Whether anything is left of these texts to search for.
+    pub fn any_words(&self, name: &str, texts: &[String]) -> Res<bool> {
+        let mut analyzer = self.get(name)?;
+        Ok(texts.iter().any(|t| analyzer.token_stream(t).advance()))
+    }
+    /// The analyzer for storing a field, which may hold a list.
+    pub fn for_lists(&self, name: &str, gap: usize) -> Res<TextAnalyzer> { Ok(TextAnalyzer::from(Lists { inner: self.get(name)?, gap })) }
     pub fn get(&self, name: &str) -> Res<TextAnalyzer> {
         self.0.get(name).cloned().ok_or_else(|| {
             EsError::mapping(format!("analyzer [{name}] has not been configured; microsearch has {:?}", self.0.keys().collect::<Vec<_>>()))
@@ -188,6 +224,14 @@ mod tests {
     #[test]
     fn english_stems_and_drops_stop_words() {
         assert_eq!(words("english", "The runner's running lamps"), ["runner", "run", "lamp"]);
+    }
+    #[test]
+    fn lists_leave_a_gap() {
+        let a = Analyzers::from_settings(None).unwrap();
+        let at = |name: &str, gap, values: &[&str]| tokens(&a.for_lists(name, gap).unwrap(), &join_values(&values.iter().map(|v| v.to_string()).collect::<Vec<_>>())).iter().map(|t| t.position).collect::<Vec<_>>();
+        assert_eq!(at("standard", 100, &["red lamp", "blue"]), [0, 1, 102]);
+        assert_eq!(at("keyword", 0, &["cake a", "filling b", "cake a"]), [0, 1, 2]);
+        assert_eq!(at("english", 0, &["box of the", "lamp"]), [0, 3]);
     }
     #[test]
     fn stop_words_leave_position_gaps() {

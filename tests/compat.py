@@ -341,7 +341,80 @@ case('api: _index_template', 'PUT', '/_index_template/t1', {'index_patterns': ['
 case('api: _reindex', 'POST', '/_reindex', {'source': {'index': 'things'}, 'dest': {'index': 'copy'}}, supported=False)
 case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
 case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
-for t in ('nested', 'search_as_you_type', 'completion', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
+for t in ('search_as_you_type', 'completion', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
+
+# ---- lists with an order, objects in lists --------------------------------------------------------------------------
+# Cakes with layers from the bottom up. `type` and `option` line up, so a search can mix them.
+C = '/cakes'
+def cakes(n=400):
+    r, types, words = random.Random(7), ['cake', 'filling', 'frosting', 'crunch', 'glaze'], 'red velvet dark rich the of box lamp'.split()
+    text = lambda: ' '.join(r.choices(words, k=r.randint(1, 4)))
+    for i in range(n):
+        layers = [(t, f'{t}:{r.choice("abc")}') for t in r.choices(types, k=r.randint(1, 7))]
+        d = {'id': i, 'type': [x[0] for x in layers], 'option': [x[1] for x in layers], 'names': [text() for _ in range(r.randint(1, 3))], 'day': f'2026-0{r.randint(1, 3)}-{r.randint(10, 20)}{r.choice(["", "T10:00:00Z"])}'}
+        # Some values have no words left in them, which counts in the scores of the others.
+        if r.random() < 0.8: d['note'] = r.choice([text(), '', 'the', ['of', text()]])
+        parts = [{k: v for k, v in {'key': r.choice(['flavor', 'color', 'sugar']), 'word': r.choice([None, 'plum', 'gold', ['plum', 'mint']]), 'n': r.choice([None, 1, 2.5, 7, 12]), 'day': r.choice([None, '2026-02-12', '2026-02-12T10:00:00Z'])}.items() if v is not None} for _ in range(r.randint(0, 3))]
+        d['parts'] = parts[0] if len(parts) == 1 else parts
+        yield d
+list_of = {'type': 'text', 'analyzer': 'whole', 'position_increment_gap': 0}
+case('index: cakes', 'PUT', C, {'settings': {'analysis': {'analyzer': {'whole': {'type': 'custom', 'tokenizer': 'keyword', 'filter': ['lowercase']}}}}, 'mappings': {'properties': {
+    'id': {'type': 'integer'}, 'type': list_of, 'option': list_of, 'names': {'type': 'text'}, 'note': {'type': 'text', 'analyzer': 'english'}, 'day': {'type': 'date'},
+    'parts': {'type': 'nested', 'properties': {'key': {'type': 'keyword'}, 'word': {'type': 'keyword'}, 'n': {'type': 'double'}, 'day': {'type': 'date'}}}}}})
+case('index: change refresh_interval', 'PUT', f'{C}/_settings', {'index': {'refresh_interval': '-1'}})
+case('doc: cakes', 'POST', f'{C}/_bulk?refresh=true', lines(*(x for d in cakes() for x in ({'index': {'_id': str(d['id'])}}, d))), bulk, NDJSON)
+case('index: change number_of_shards', 'PUT', f'{C}/_settings', {'number_of_shards': 3})
+case('index: GET cakes', 'GET', f'{C}/_mapping', None, lambda r: r['cakes']['mappings'])
+def cake(name, q, **kw): case(f'cakes: {name}', 'POST', f'{C}/_search', {'query': q, 'size': 100}, ranked, **kw)
+word = lambda w, **kw: {'match': {'query': w, **kw}}
+order = lambda *rules, **kw: {'all_of': {'ordered': True, 'intervals': list(rules), **kw}}
+def layers(name, rule, **kw): cake(f'intervals, {name}', {'intervals': {'type': rule}}, **kw)
+layers('one', word('Crunch'))
+layers('in order', order(word('cake'), word('filling'), word('glaze')))
+layers('the same twice', order(word('cake'), word('cake')))
+layers('directly on top', order(word('cake'), word('filling'), max_gaps=0))
+layers('one between at most', order(word('cake'), word('filling'), max_gaps=1))
+layers('any order', {'all_of': {'intervals': [word('cake'), word('glaze')]}})
+layers('either', order({'any_of': {'intervals': [word('cake'), word('crunch')]}}, word('glaze')))
+layers('mixed fields', order(word('cake'), word('filling:b', use_field='option'), {'any_of': {'intervals': [word('glaze:a', use_field='option'), word('glaze:c', use_field='option')]}}, max_gaps=-1))
+layers('groups', order({'all_of': {'intervals': [word('cake'), word('glaze')]}}, word('crunch')))
+layers('unknown word', order(word('cake'), word('nope')))
+cake('intervals in text', {'intervals': {'names': word('velvet lamp', ordered=True, max_gaps=2)}})
+cake('intervals in text, boosted', {'intervals': {'names': {**word('red the dark'), 'boost': 2}}})
+cake('intervals, only stop words', {'intervals': {'note': {'any_of': {'intervals': [word('of'), word('lamp')]}}}})
+cake('intervals on a keyword', {'intervals': {'parts': word('x')}})
+cake('intervals, prefix', {'intervals': {'type': {'prefix': {'prefix': 'cr'}}}}, supported=False)
+cake('intervals, same twice in any order', {'intervals': {'type': {'all_of': {'intervals': [word('cake'), word('cake')]}}}}, supported=False)
+cake('phrase does not cross list values', {'match_phrase': {'names': {'query': 'velvet lamp', 'slop': 50}}})
+cake('phrase, slop over the gap', {'match_phrase': {'names': {'query': 'velvet lamp', 'slop': 104}}})
+cake('scores with empty values', {'match': {'note': 'velvet lamp'}})
+part = lambda *q, **kw: {'nested': {'path': 'parts', 'query': {'bool': {'filter': list(q), **kw}}}}
+key = lambda k: {'term': {'parts.key': k}}
+def parts(name, *q, **kw): cake(f'nested, {name}', {'bool': {'filter': list(q)}}, **kw)
+parts('one object has both', part(key('color'), {'term': {'parts.word': 'plum'}}))
+parts('terms', part(key('flavor'), {'terms': {'parts.word': ['mint', 'gold']}}))
+parts('range', part(key('sugar'), {'range': {'parts.n': {'gt': 1, 'lte': 7}}}))
+parts('two objects', part(key('sugar')), part({'term': {'parts.n': 2.5}}))
+parts('a day', part({'term': {'parts.day': '2026-02-12'}}))
+parts('days', part(key('color'), {'terms': {'parts.day': ['2026-02-12', '2025']}}))
+parts('should, must_not', part(should=[key('color'), {'exists': {'field': 'parts.n'}}], must_not=[{'match': {'parts.word': 'gold'}}]))
+parts('two of three', part(should=[key('color'), {'exists': {'field': 'parts.n'}}, {'exists': {'field': 'parts.word'}}], minimum_should_match=2))
+cake('nested, none like it', {'bool': {'must_not': [part(key('color'))]}})
+cake('nested, score_mode none', {'nested': {'path': 'parts', 'query': key('color'), 'score_mode': 'none'}})
+cake('nested field from outside', {'term': {'parts.key': 'color'}})
+cake('nested, field from outside', {'bool': {'filter': [part({'range': {'id': {'gte': 0}}})]}})
+cake('nested, unknown path', {'nested': {'path': 'nope', 'query': {'match_all': {}}}})
+cake('nested, unknown path ignored', {'nested': {'path': 'nope', 'query': {'match_all': {}}, 'ignore_unmapped': True}})
+cake('nested, scored', {'nested': {'path': 'parts', 'query': key('color')}}, supported=False)
+cake('nested with intervals', {'bool': {'filter': [part(key('color')), {'intervals': {'type': order(word('cake'), word('glaze'))}}], 'must': [{'match': {'names': 'velvet'}}]}})
+cake('terms on days', {'terms': {'day': ['2026-02-12', '2026-03']}})
+cake('range, number and text', {'range': {'day': {'gte': 0, 'lt': '2026-02'}}})
+cake('at least 0 of one', {'bool': {'should': [{'term': {'id': 5}}], 'minimum_should_match': 0}})
+buckets = {t: {'intervals': {'type': order(word('cake'), word(t))}} for t in ('filling', 'glaze', 'crunch')}
+for name, q in (('all', {'match_all': {}}), ('some', part(key('color'))['nested'])): case(f'cakes: buckets of layers, {name}', 'POST', f'{C}/_search', {'size': 0, 'query': q if 'match_all' in q else {'bool': {'filter': [{'nested': q}]}}, 'aggs': {'x': {'filters': {'filters': {**buckets, 'plum': part({'term': {'parts.word': 'plum'}})}}, 'aggs': {'last': {'max': {'field': 'id'}}}}, 'y': {'filters': {'filters': buckets}}}}, aggs)
+case('cakes: sort on a nested field', 'POST', f'{C}/_search', {'sort': ['parts.n']}, supported=False)
+case('cakes: nested aggregation', 'POST', f'{C}/_search', {'aggs': {'x': {'nested': {'path': 'parts'}}}}, supported=False)
+
 # The ten searches in examples/, as if today were 22 December 2026.
 E = f'/{examples.INDEX}'
 case('index: examples', 'PUT', E, examples.MAPPING)
@@ -353,7 +426,7 @@ case('index: DELETE', 'DELETE', I)
 case('index: DELETE missing', 'DELETE', I)
 
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad'.split() + ['type-' + t for t in 'nested search-as-you-type completion geo-point dense-vector'.split()]
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes'.split() + ['type-' + t for t in 'search-as-you-type completion geo-point dense-vector'.split()]
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')

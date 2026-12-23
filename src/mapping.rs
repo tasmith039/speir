@@ -3,7 +3,7 @@
 //! A Tantivy schema can't change after the index is created, but Elasticsearch adds fields as they appear. So each
 //! index gets a pool of spare, numbered fields ("slots") of four kinds, and the mapping says which slot holds which
 //! field. When the slots run out, the index is rebuilt with twice as many (see `Index::grow`).
-use crate::analysis::Analyzers;
+use crate::analysis::{Analyzers, join_values};
 use crate::dates::{self, Format};
 use crate::error::{EsError, Res};
 use serde_json::{Map, Value, json};
@@ -31,7 +31,7 @@ impl Kind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Type { Text { analyzer: String, search_analyzer: String }, Keyword { ignore_above: Option<usize> }, Int { name: &'static str, min: i64, max: i64 }, Float { single: bool }, Bool, Date(Vec<Format>) }
+pub enum Type { Text { analyzer: String, search_analyzer: String, gap: usize }, Keyword { ignore_above: Option<usize> }, Int { name: &'static str, min: i64, max: i64 }, Float { single: bool }, Bool, Date(Vec<Format>) }
 
 #[derive(Clone, Debug)]
 pub struct FieldDef {
@@ -39,7 +39,15 @@ pub struct FieldDef {
     pub ty: Type,
     /// `None` for `index: false`: the value is returned with the record but can't be searched, sorted or counted.
     pub slot: Option<String>,
+    /// The `nested` object the field is in.
+    pub nested: Option<String>,
 }
+/// Slots that aren't fields of their own: which nested object each value came from, and how many objects there are.
+/// Field names can't start with an underscore.
+fn objects_of(path: &str) -> String { format!("_object:{path}") }
+fn count_of(nested: &str) -> String { format!("_objects:{nested}") }
+/// Stored with the names of a record's fields when it has this text field, but with no words in it, such as "".
+pub fn wordless(path: &str) -> String { format!("_wordless:{path}") }
 impl FieldDef {
     pub fn kind(&self) -> Kind {
         match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } => Kind::Keyword, Type::Float { .. } => Kind::Float, _ => Kind::Int }
@@ -52,6 +60,7 @@ impl FieldDef {
     }
     /// The slot, for uses that read values back: sorting and aggregations.
     pub fn column(&self) -> Res<&str> {
+        if let Some(n) = &self.nested { return Err(EsError::unsupported(format!("sorting or aggregating on [{}], inside the nested field [{n}]", self.path))) }
         if self.kind() == Kind::Text {
             return Err(EsError::bad(format!("Text fields are not optimised for operations that require per-document field data like aggregations and sorting. Please use a keyword field instead of [{}].", self.path)));
         }
@@ -75,7 +84,7 @@ pub struct Mapping {
 
 fn supported_params(ty: &str) -> &'static [&'static str] {
     match ty {
-        "text" => &["type", "analyzer", "search_analyzer", "fields", "index"],
+        "text" => &["type", "analyzer", "search_analyzer", "position_increment_gap", "fields", "index"],
         "keyword" => &["type", "ignore_above", "index", "fields"],
         "date" => &["type", "format", "index", "fields"],
         _ => &["type", "index", "fields"],
@@ -91,7 +100,8 @@ fn parse_type(path: &str, def: &Value, analyzers: &Analyzers) -> Res<Type> {
             let search_analyzer = def["search_analyzer"].as_str().unwrap_or(&analyzer).to_string();
             analyzers.get(&analyzer)?;
             analyzers.get(&search_analyzer)?;
-            Type::Text { analyzer, search_analyzer }
+            let gap = def.get("position_increment_gap").map_or(Ok(100), |g| g.as_u64().filter(|g| *g < 1_000_000).ok_or_else(|| EsError::mapping(format!("bad [position_increment_gap] on [{path}]"))))? as usize;
+            Type::Text { analyzer, search_analyzer, gap }
         }
         "keyword" => Type::Keyword { ignore_above: def["ignore_above"].as_u64().map(|n| n as usize) },
         "long" => int("long", i64::MIN, i64::MAX),
@@ -102,7 +112,7 @@ fn parse_type(path: &str, def: &Value, analyzers: &Analyzers) -> Res<Type> {
         "double" => Type::Float { single: false },
         "boolean" => Type::Bool,
         "date" => Type::Date(dates::parse_formats(def["format"].as_str())?),
-        _ => return Err(EsError::mapping(format!("microsearch doesn't support field type [{ty}], used by [{path}]; it has text, keyword, long, integer, short, byte, double, float, boolean, date and object"))),
+        _ => return Err(EsError::mapping(format!("microsearch doesn't support field type [{ty}], used by [{path}]; it has text, keyword, long, integer, short, byte, double, float, boolean, date, object and nested"))),
     };
     for key in def.as_object().unwrap().keys() {
         if !supported_params(ty).contains(&key.as_str()) {
@@ -159,20 +169,18 @@ impl Mapping {
         let mut merged = self.json.clone();
         merge_json(&mut merged, add);
         let mut found = vec![];
-        collect(&merged, "", &self.analyzers, &mut |def| { found.push(def); Ok(()) })?;
+        collect(&merged, "", None, &self.analyzers, &mut |def| { found.push(def); Ok(()) })?;
         let (mut fields, mut slots) = (BTreeMap::new(), self.slots.clone());
         for mut def in found {
-            if let Some(old) = self.fields.get(&def.path) && (old.ty != def.ty || old.slot.is_some() != def.slot.is_some()) {
+            if let Some(old) = self.fields.get(&def.path) && (old.ty != def.ty || old.slot.is_some() != def.slot.is_some() || old.nested != def.nested) {
                 return Err(EsError::bad(format!("mapper [{}] cannot be changed from type [{}] to [{}]", def.path, old.type_name(), def.type_name())));
             }
-            if def.slot.is_some() {
-                let kind = def.kind().prefix();
-                if !slots.contains_key(&def.path) {
-                    let n = slots.values().filter(|s| s.starts_with(kind)).count();
-                    slots.insert(def.path.clone(), format!("{kind}{n}"));
-                }
-                def.slot = slots.get(&def.path).cloned();
-            }
+            let mut slot = |name: String, kind: char| {
+                let n = slots.values().filter(|s| s.starts_with(kind)).count();
+                slots.entry(name).or_insert_with(|| format!("{kind}{n}")).clone()
+            };
+            if def.slot.is_some() { def.slot = Some(slot(def.path.clone(), def.kind().prefix())) }
+            if let Some(nested) = &def.nested { slot(objects_of(&def.path), 'i'); slot(count_of(nested), 'i'); }
             fields.insert(def.path.clone(), def);
         }
         if fields.len() > MAX_FIELDS && fields.len() > self.fields.len() {
@@ -213,28 +221,41 @@ impl Mapping {
     /// Point each text slot at its field's analyzer.
     pub fn register_analyzers(&self, manager: &tantivy::tokenizer::TokenizerManager) -> Res<()> {
         for i in 0..self.pool.get(&'t').copied().unwrap_or(0) {
-            manager.register(&format!("t{i}"), self.analyzers.get("standard")?);
+            manager.register(&format!("t{i}"), self.analyzers.for_lists("standard", 100)?);
         }
         for f in self.fields.values() {
-            if let (Type::Text { analyzer, .. }, Some(slot)) = (&f.ty, &f.slot) {
-                manager.register(slot, self.analyzers.get(analyzer)?);
+            if let (Type::Text { analyzer, gap, .. }, Some(slot)) = (&f.ty, &f.slot) {
+                manager.register(slot, self.analyzers.for_lists(analyzer, *gap)?);
             }
         }
         Ok(())
     }
     pub fn uses_special_analyzers(&self) -> bool {
-        self.fields.values().any(|f| matches!(&f.ty, Type::Text { analyzer, .. } if analyzer != "standard"))
+        self.fields.values().any(|f| matches!(&f.ty, Type::Text { analyzer, gap, .. } if analyzer != "standard" || *gap != 100))
     }
 
     pub fn field(&self, path: &str) -> Option<&FieldDef> {
         self.fields.get(path)
     }
+    pub fn fields(&self) -> impl Iterator<Item = &FieldDef> { self.fields.values() }
+    /// Whether a path is a `nested` field.
+    pub fn is_nested(&self, path: &str) -> bool { path.split('.').fold(&self.json, |node, part| &node["properties"][part])["type"] == "nested" }
+    /// The slot that says which nested object each value of a field came from.
+    pub fn objects_slot(&self, f: &FieldDef) -> Option<&str> { self.slots.get(&objects_of(&f.path)).map(String::as_str) }
+    /// The slot with the number of nested objects. `None` when the nested field has no fields yet.
+    pub fn count_slot(&self, nested: &str) -> Option<&str> { self.slots.get(&count_of(nested)).map(String::as_str) }
 
     /// Parse a record. When it has fields the mapping doesn't, the second value is the mapping to add first.
     pub fn document(&self, schema: &Schema, id: &str, source: &Value) -> Res<(TantivyDocument, Option<Value>)> {
         let Some(obj) = source.as_object() else { return Err(EsError::doc("the record must be a JSON object")) };
-        let mut p = DocParser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}) };
+        let mut p = DocParser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), object: None, counts: Default::default() };
         p.object(obj, "", &self.json, dynamic_of(&self.json, Dynamic::True)?)?;
+        for (path, values) in &p.texts {
+            let def = &self.fields[*path];
+            if let Type::Text { analyzer, .. } = &def.ty && def.nested.is_none() && !self.analyzers.any_words(analyzer, values)? { p.names.insert(wordless(path)); }
+            p.doc.add_text(schema.get_field(def.slot()?)?, if let [one] = values.as_slice() { one.clone() } else { join_values(values) });
+        }
+        for (nested, n) in &p.counts { if let Some(slot) = self.count_slot(nested) { p.doc.add_i64(schema.get_field(slot)?, *n) } }
         let names = schema.get_field(FIELDS)?;
         for n in &p.names { p.doc.add_text(names, n) }
         p.doc.add_text(schema.get_field(ID)?, id);
@@ -243,7 +264,7 @@ impl Mapping {
     }
 }
 
-fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
+pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
     let mut out = Map::new();
     let Some(s) = settings.filter(|s| !s.is_null()) else { return Ok(json!({})) };
     let s = s.as_object().ok_or_else(|| EsError::bad("[settings] must be an object"))?;
@@ -267,7 +288,7 @@ fn merge_json(into: &mut Value, add: &Value) {
 }
 
 /// Visit every leaf field (and multi-field) in a mapping, checking it as we go.
-fn collect(node: &Value, path: &str, analyzers: &Analyzers, visit: &mut dyn FnMut(FieldDef) -> Res<()>) -> Res<()> {
+fn collect(node: &Value, path: &str, nested: Option<&str>, analyzers: &Analyzers, visit: &mut dyn FnMut(FieldDef) -> Res<()>) -> Res<()> {
     let obj = node.as_object().ok_or_else(|| EsError::mapping(format!("expected an object for [{path}]")))?;
     for key in obj.keys() {
         if !["properties", "dynamic", "type", "enabled"].contains(&key.as_str()) {
@@ -282,16 +303,22 @@ fn collect(node: &Value, path: &str, analyzers: &Analyzers, visit: &mut dyn FnMu
         }
         let full = if path.is_empty() { name.clone() } else { format!("{path}.{name}") };
         let def_obj = def.as_object().ok_or_else(|| EsError::mapping(format!("expected an object for [{full}]")))?;
+        if def["type"] == "nested" {
+            if nested.is_some() { return Err(EsError::mapping(format!("microsearch doesn't support a nested field inside another, as [{full}] is"))) }
+            if def_obj.contains_key("enabled") { return Err(EsError::mapping(format!("unknown parameter [enabled] on mapper [{full}] of type [nested]"))) }
+            collect(def, &full, Some(&full), analyzers, visit)?;
+            continue;
+        }
         if def.get("properties").is_some() || def["type"] == "object" || (def_obj.contains_key("enabled") && !def_obj.contains_key("type")) {
             if def.get("type").is_some_and(|t| t != "object") {
                 return Err(EsError::mapping(format!("microsearch doesn't support field type {} (with sub-fields), used by [{full}]", def["type"])));
             }
-            if def["enabled"] != false { collect(def, &full, analyzers, visit)? }
+            if def["enabled"] != false { collect(def, &full, nested, analyzers, visit)? }
             continue;
         }
         let add = |path: &str, def: &Value, visit: &mut dyn FnMut(FieldDef) -> Res<()>| {
             let ty = parse_type(path, def, analyzers)?;
-            visit(FieldDef { path: path.into(), ty, slot: (def["index"] != false).then(String::new) })
+            visit(FieldDef { path: path.into(), ty, slot: (def["index"] != false).then(String::new), nested: nested.map(str::to_string) })
         };
         add(&full, def, visit)?;
         for (sub, sub_def) in def["fields"].as_object().into_iter().flatten() {
@@ -308,9 +335,14 @@ struct DocParser<'a> {
     doc: TantivyDocument,
     names: std::collections::BTreeSet<String>,
     new: Value,
+    /// Values of text fields, by path.
+    texts: BTreeMap<&'a str, Vec<String>>,
+    /// The nested object being read, and how many there were of each.
+    object: Option<i64>,
+    counts: BTreeMap<String, i64>,
 }
 
-impl DocParser<'_> {
+impl<'a> DocParser<'a> {
     fn object(&mut self, obj: &Map<String, Value>, path: &str, node: &Value, dynamic: Dynamic) -> Res<()> {
         for (key, value) in obj {
             // "a.b": 1 means the same as "a": {"b": 1}
@@ -342,6 +374,14 @@ impl DocParser<'_> {
                         Dynamic::True if key.starts_with('_') => return Err(EsError::doc(format!("invalid field name [{full}]"))),
                         Dynamic::True => {}
                     }
+                }
+                if child["type"] == "nested" {
+                    let n = self.counts.entry(full.clone()).or_insert(0);
+                    self.object = Some(*n);
+                    *n += 1;
+                    self.object(o, &full, child, dynamic_of(child, dynamic)?)?;
+                    self.object = None;
+                    return Ok(());
                 }
                 let before = self.names.len();
                 self.object(o, &full, child, dynamic_of(child, dynamic)?)?;
@@ -387,16 +427,21 @@ impl DocParser<'_> {
     }
 
     fn leaf(&mut self, path: &str, v: &Value) -> Res<()> {
-        let def = &self.m.fields[path];
+        let m: &'a Mapping = self.m;
+        let def = &m.fields[path];
         let Some(value) = convert(def, v)? else { return Ok(()) };
         let Some(slot) = &def.slot else { return Ok(()) };
         let f = self.schema.get_field(slot)?;
         match value {
+            Typed::Str(s) if def.kind() == Kind::Text => self.texts.entry(&def.path).or_default().push(s),
             Typed::Str(s) => self.doc.add_text(f, s),
             Typed::Int(n) => self.doc.add_i64(f, n),
             Typed::Float(n) => self.doc.add_f64(f, n),
         }
-        self.names.insert(path.into());
+        match (self.object, m.objects_slot(def)) {
+            (Some(n), Some(objects)) => self.doc.add_i64(self.schema.get_field(objects)?, n),
+            _ => { self.names.insert(path.into()); }
+        }
         Ok(())
     }
 }

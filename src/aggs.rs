@@ -1,13 +1,18 @@
 //! Aggregations. Each works on the list of matching records, so nested ones are the same code on a smaller list,
 //! and every count is exact.
 use crate::dates::{self, Unit};
+use crate::docs::{Among, BATCH, Docs};
 use crate::error::{EsError, Res};
 use crate::mapping::{FieldDef, Kind, Type, Typed, convert};
-use crate::query::Ctx;
-use crate::search::{Matches, date_or_number, matching};
+use crate::query::{Ctx, narrow};
+use crate::search::{Matches, date_or_number};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, LazyLock, Mutex};
+use tantivy::Searcher;
 use tantivy::columnar::{Column, StrColumn};
+use tantivy::query::{EnableScoring, Query};
 
 const MAX_BUCKETS: usize = 65_536;
 
@@ -33,7 +38,7 @@ fn one(ctx: &Ctx, name: &str, kind: &str, body: &Value, subs: Option<&Value>, do
         "range" => a.range(),
         "histogram" => a.histogram(),
         "date_histogram" => a.date_histogram(),
-        "filter" => { let q = ctx.query(body)?; a.bucket(json!({}), &intersect(docs, &matching(ctx.searcher, &*q)?)) }
+        "filter" => { Ok(a.matching_buckets(vec![ctx.query(body)?])?.remove(0)) }
         "filters" => a.filters(),
         "missing" => { a.check(&["field"])?; let f = a.field()?; let m = match f { None => docs.clone(), Some(f) => { let has = a.columns(f)?; keep(docs, |s, d| !has[s].has(d)) } }; a.bucket(json!({}), &m) }
         _ => Err(EsError::parse(format!("microsearch doesn't support the [{kind}] aggregation, used by [{name}]"))),
@@ -41,11 +46,7 @@ fn one(ctx: &Ctx, name: &str, kind: &str, body: &Value, subs: Option<&Value>, do
 }
 
 fn keep(docs: &Matches, mut test: impl FnMut(usize, u32) -> bool) -> Matches {
-    docs.iter().enumerate().map(|(s, list)| list.iter().copied().filter(|d| test(s, *d)).collect()).collect()
-}
-/// Both lists are sorted.
-fn intersect(a: &Matches, b: &Matches) -> Matches {
-    a.iter().zip(b).map(|(x, y)| { let mut i = 0; x.iter().copied().filter(|d| { while i < y.len() && y[i] < *d { i += 1 } i < y.len() && y[i] == *d }).collect() }).collect()
+    docs.iter().enumerate().map(|(s, all)| { let mut kept = all.empty_like(); for d in all { if test(s, d) { kept.push(d) } } kept }).collect()
 }
 /// The words with these numbers, which must be in order. Much faster than looking up each one.
 fn each_word(c: &StrColumn, ords: impl Iterator<Item = u64> + Clone, mut f: impl FnMut(u64, &str)) -> Res<()> {
@@ -53,12 +54,60 @@ fn each_word(c: &StrColumn, ords: impl Iterator<Item = u64> + Clone, mut f: impl
     c.dictionary().sorted_ords_to_term_cb(ords, |t| { f(at.next().unwrap(), std::str::from_utf8(t).map_err(std::io::Error::other)?); Ok(()) })?;
     Ok(())
 }
+/// How many of these records match a query, and which ones if they're needed.
+fn matches_among(searcher: &Searcher, q: Box<dyn Query>, docs: &Matches, among: &Arc<dyn Query>, keep: bool) -> Res<(u64, Matches)> {
+    let (off, segments) = (EnableScoring::disabled_from_searcher(searcher), searcher.segment_readers());
+    // Counting from every record needs no list, and for one word it's just a number to look up.
+    if !keep && segments.iter().zip(docs).all(|(r, d)| d.len() == r.max_doc()) {
+        let weight = q.weight(off)?;
+        return Ok((segments.iter().map(|r| weight.count(r).map(u64::from)).sum::<tantivy::Result<u64>>()?, vec![]));
+    }
+    let weight = narrow(q, among.clone()).unwrap_or_else(|q| q).weight(off)?;
+    let (mut n, mut found) = (0, nothing_like(docs));
+    for ((reader, docs), found) in segments.iter().zip(docs).zip(&mut found) {
+        if docs.len() == 0 { continue }
+        docs.each_match(&mut *weight.scorer(reader, 1.0)?, |d| { n += 1; if keep { found.push(d) } });
+    }
+    Ok((n, found))
+}
+
+/// Processor cores that aren't busy with a search's extra threads.
+static SPARE_CORES: LazyLock<AtomicUsize> = LazyLock::new(|| AtomicUsize::new(std::thread::available_parallelism().map_or(1, |n| n.get()) - 1));
+/// Do each piece of work, on several cores when that's worth it and some are free.
+fn parallel<T: Send, R: Send>(work: Vec<T>, worth_it: bool, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let mut helpers = 0;
+    if worth_it { let _ = SPARE_CORES.fetch_update(Relaxed, Relaxed, |spare| { helpers = spare.min(work.len().saturating_sub(1)); Some(spare - helpers) }); }
+    struct GiveBack(usize);
+    impl Drop for GiveBack { fn drop(&mut self) { SPARE_CORES.fetch_add(self.0, Relaxed); } }
+    let _cores = GiveBack(helpers);
+    if helpers == 0 { return work.into_iter().map(f).collect() }
+    let mut out: Vec<Option<R>> = work.iter().map(|_| None).collect();
+    let queue = Mutex::new(work.into_iter().zip(&mut out));
+    let run = || loop { let next = queue.lock().unwrap().next(); let Some((item, slot)) = next else { return }; *slot = Some(f(item)) };
+    std::thread::scope(|s| { for _ in 0..helpers { s.spawn(run); } run() });
+    drop(queue);
+    out.into_iter().map(|r| r.expect("every piece is done")).collect()
+}
+
+fn nothing_like(docs: &Matches) -> Matches { docs.iter().map(Docs::empty_like).collect() }
 fn len(docs: &Matches) -> u64 { docs.iter().map(|d| d.len() as u64).sum() }
 
 enum Col { Text(StrColumn), Int(Column<i64>), Float(Column<f64>), Empty }
 impl Col {
     fn has(&self, d: u32) -> bool { match self { Col::Text(c) => c.ords().first(d).is_some(), Col::Int(c) => c.first(d).is_some(), Col::Float(c) => c.first(d).is_some(), Col::Empty => false } }
     fn each_f64(&self, d: u32, mut f: impl FnMut(f64)) { match self { Col::Int(c) => c.values_for_doc(d).for_each(|v| f(v as f64)), Col::Float(c) => c.values_for_doc(d).for_each(f), _ => {} } }
+}
+
+/// Every value of these records, a batch at a time when each has one at most.
+fn each_value<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'static>(c: &Column<T>, docs: &Docs, mut f: impl FnMut(u32, T)) {
+    if c.get_cardinality().is_multivalue() { for d in docs { for v in c.values_for_doc(d) { f(d, v) } } return }
+    let mut found = [None; BATCH];
+    docs.batches(|batch| {
+        let found = &mut found[..batch.len()];
+        found.fill(None);
+        c.first_vals(batch, found);
+        for (d, v) in batch.iter().zip(found) { if let Some(v) = v { f(*d, *v) } }
+    });
 }
 
 struct Agg<'a> { ctx: &'a Ctx<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches }
@@ -92,6 +141,14 @@ impl<'a> Agg<'a> {
         Ok(head)
     }
 
+    /// A bucket of the records that match each query too.
+    fn matching_buckets(&self, queries: Vec<Box<dyn Query>>) -> Res<Vec<Value>> {
+        let (searcher, docs, keep) = (self.ctx.searcher, self.docs, self.subs.is_some());
+        let among: Arc<dyn Query> = Arc::new(Among(Arc::new(searcher.segment_readers().iter().map(|r| r.segment_id()).zip(docs.iter().cloned()).collect())));
+        let found = parallel(queries, len(docs) > 20_000, |q| matches_among(searcher, q, docs, &among, keep));
+        found.into_iter().map(|f| { let (n, found) = f?; if keep { self.bucket(json!({}), &found) } else { Ok(json!({"doc_count": n})) } }).collect()
+    }
+
     fn terms(&self) -> Res<Value> {
         self.check(&["field", "size", "order", "min_doc_count", "shard_size", "show_term_doc_count_error"])?;
         let size = self.body.get("size").map_or(Ok(10), |s| s.as_u64().filter(|s| *s > 0).ok_or_else(|| EsError::bad("[size] must be greater than 0")))? as usize;
@@ -117,23 +174,17 @@ impl<'a> Agg<'a> {
                     let ords = c.ords();
                     if ords.get_cardinality().is_multivalue() {
                         let mut seen: Vec<u64> = vec![];
-                        for d in docs { seen.clear(); for o in ords.values_for_doc(*d) { if !seen.contains(&o) { seen.push(o); by_ord[o as usize] += 1 } } }
+                        for d in docs { seen.clear(); for o in ords.values_for_doc(d) { if !seen.contains(&o) { seen.push(o); by_ord[o as usize] += 1 } } }
                     } else {
-                        let mut found = [None; 256];
-                        for part in docs.chunks(found.len()) {
-                            let found = &mut found[..part.len()];
-                            found.fill(None);
-                            ords.first_vals(part, found);
-                            for o in found.iter().flatten() { by_ord[*o as usize] += 1 }
-                        }
+                        each_value(ords, docs, |_, o| by_ord[o as usize] += 1);
                     }
                     each_word(c, by_ord.iter().enumerate().filter(|(_, n)| **n > 0).map(|(o, _)| o as u64), |o, t| {
                         let n = by_ord[o as usize] as u64;
                         if let Some(sum) = counts.get_mut(&K::Text(t.into())) { *sum += n } else { counts.insert(K::Text(t.into()), n); }
                     })?;
                 }
-                Col::Int(c) => for d in docs { let mut seen = vec![]; for v in c.values_for_doc(*d) { if !seen.contains(&v) { seen.push(v); *counts.entry(K::Int(v)).or_default() += 1 } } },
-                Col::Float(c) => for d in docs { let mut seen = vec![]; for v in c.values_for_doc(*d).map(float) { if !seen.contains(&v) { seen.push(v); *counts.entry(K::Float(v)).or_default() += 1 } } },
+                Col::Int(c) => for d in docs { let mut seen = vec![]; for v in c.values_for_doc(d) { if !seen.contains(&v) { seen.push(v); *counts.entry(K::Int(v)).or_default() += 1 } } },
+                Col::Float(c) => for d in docs { let mut seen = vec![]; for v in c.values_for_doc(d).map(float) { if !seen.contains(&v) { seen.push(v); *counts.entry(K::Float(v)).or_default() += 1 } } },
                 Col::Empty => {}
             }
         }
@@ -149,15 +200,25 @@ impl<'a> Agg<'a> {
         // Records per chosen bucket, only when something nested needs them.
         let mut groups: Vec<Matches> = vec![];
         if self.subs.is_some() {
-            groups = vec![vec![vec![]; self.docs.len()]; top.len()];
+            groups = vec![nothing_like(self.docs); top.len()];
             for (s, (col, docs)) in cols.iter().zip(self.docs).enumerate() {
                 let mut which: HashMap<u64, usize> = HashMap::new();
                 for (b, (k, _)) in top.iter().enumerate() {
                     let raw = match (k, col) { (K::Text(t), Col::Text(c)) => c.dictionary().term_ord(t.as_bytes())?, (K::Int(v), _) => Some(*v as u64), (K::Float(v), _) => Some(*v), _ => None };
                     if let Some(r) = raw { which.insert(r, b); }
                 }
-                let mut put = |raw: u64, d: u32| if let Some(b) = which.get(&raw) && groups[*b][s].last() != Some(&d) { groups[*b][s].push(d) };
-                for d in docs { match col { Col::Text(c) => c.ords().values_for_doc(*d).for_each(|o| put(o, *d)), Col::Int(c) => c.values_for_doc(*d).for_each(|v| put(v as u64, *d)), Col::Float(c) => c.values_for_doc(*d).for_each(|v| put(float(v), *d)), Col::Empty => {} } }
+                let mut put = |raw: u64, d: u32| if let Some(b) = which.get(&raw) { groups[*b][s].push(d) };
+                match col {
+                    Col::Text(c) => {
+                        // Words are numbered from 0, so a list is quicker than a map.
+                        let mut bucket_of = vec![u32::MAX; c.num_terms()];
+                        for (o, b) in &which { bucket_of[*o as usize] = *b as u32 }
+                        each_value(c.ords(), docs, |d, o| if let Some(g) = groups.get_mut(bucket_of[o as usize] as usize) { g[s].push(d) });
+                    }
+                    Col::Int(c) => each_value(c, docs, |d, v| put(v as u64, d)),
+                    Col::Float(c) => each_value(c, docs, |d, v| put(float(v), d)),
+                    Col::Empty => {}
+                }
             }
         }
         let mut buckets = vec![];
@@ -175,8 +236,9 @@ impl<'a> Agg<'a> {
         let (mut n, mut sum, mut min, mut max) = (0u64, 0f64, f64::INFINITY, f64::NEG_INFINITY);
         if let Some(f) = f {
             for (col, docs) in self.columns(f)?.iter().zip(self.docs) {
-                if let Col::Text(c) = col { n += docs.iter().map(|d| c.ords().values_for_doc(*d).count() as u64).sum::<u64>(); continue }
-                for d in docs { col.each_f64(*d, |v| { n += 1; sum += v; min = min.min(v); max = max.max(v) }) }
+                if let Col::Text(c) = col { n += docs.iter().map(|d| c.ords().values_for_doc(d).count() as u64).sum::<u64>(); continue }
+                let mut add = |v: f64| { n += 1; sum += v; min = min.min(v); max = max.max(v) };
+                match col { Col::Int(c) => each_value(c, docs, |_, v| add(v as f64)), Col::Float(c) => each_value(c, docs, |_, v| add(v)), _ => {} }
             }
         }
         let or_null = |v: f64| if n == 0 { Value::Null } else { json!(v) };
@@ -199,9 +261,9 @@ impl<'a> Agg<'a> {
         for (col, docs) in self.columns(f)?.iter().zip(self.docs) {
             if let Col::Text(c) = col {
                 let mut used = vec![false; c.num_terms()];
-                for d in docs { for o in c.ords().values_for_doc(*d) { used[o as usize] = true } }
+                for d in docs { for o in c.ords().values_for_doc(d) { used[o as usize] = true } }
                 each_word(c, used.iter().enumerate().filter(|u| *u.1).map(|u| u.0 as u64), |_, t| { words.insert(t.to_string()); })?;
-            } else { for d in docs { match col { Col::Int(c) => numbers.extend(c.values_for_doc(*d).map(|v| v as u64)), Col::Float(c) => numbers.extend(c.values_for_doc(*d).map(f64::to_bits)), _ => {} } } }
+            } else { for d in docs { match col { Col::Int(c) => numbers.extend(c.values_for_doc(d).map(|v| v as u64)), Col::Float(c) => numbers.extend(c.values_for_doc(d).map(f64::to_bits)), _ => {} } } }
         }
         Ok(json!({"value": words.len() + numbers.len()}))
     }
@@ -219,7 +281,7 @@ impl<'a> Agg<'a> {
             };
             let (from, to) = (edge("from")?, edge("to")?);
             let inside = |v: f64| from.is_none_or(|a| v >= a) && to.is_none_or(|b| v < b);
-            let m = match &cols { None => vec![vec![]; self.docs.len()], Some(cols) => keep(self.docs, |s, d| { let mut hit = false; cols[s].each_f64(d, |v| hit |= inside(v)); hit }) };
+            let m = match &cols { None => nothing_like(self.docs), Some(cols) => keep(self.docs, |s, d| { let mut hit = false; cols[s].each_f64(d, |v| hit |= inside(v)); hit }) };
             let show = |v: Option<f64>| v.map_or("*".into(), |v| format!("{v:?}"));
             let mut head = json!({"key": r["key"].as_str().map(str::to_string).unwrap_or_else(|| format!("{}-{}", show(from), show(to)))});
             if let Some(v) = from { head["from"] = json!(v) }
@@ -237,11 +299,11 @@ impl<'a> Agg<'a> {
         let too_many = || EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}]."));
         if let Some(f) = f {
             for (s, (col, docs)) in self.columns(f)?.iter().zip(self.docs).enumerate() {
-                for d in docs { col.each_f64(*d, |v| { let g = &mut groups.entry(key(v)).or_insert_with(|| vec![vec![]; self.docs.len()])[s]; if g.last() != Some(d) { g.push(*d) } }) }
+                for d in docs { col.each_f64(d, |v| groups.entry(key(v)).or_insert_with(|| nothing_like(self.docs))[s].push(d)) }
                 if groups.len() > MAX_BUCKETS { return Err(too_many()) }
             }
         }
-        let empty: Matches = vec![vec![]; self.docs.len()];
+        let empty = nothing_like(self.docs);
         let mut buckets = vec![];
         let mut expected: Option<i64> = None;
         for (k, m) in &groups {
@@ -287,10 +349,9 @@ impl<'a> Agg<'a> {
 
     fn filters(&self) -> Res<Value> {
         self.check(&["filters"])?;
-        let run = |q: &Value| -> Res<Value> { self.bucket(json!({}), &intersect(self.docs, &matching(self.ctx.searcher, &*self.ctx.query(q)?)?)) };
         match &self.body["filters"] {
-            Value::Object(o) => Ok(json!({"buckets": o.iter().map(|(k, q)| Ok((k.clone(), run(q)?))).collect::<Res<Map<_, _>>>()?})),
-            Value::Array(a) => Ok(json!({"buckets": a.iter().map(run).collect::<Res<Vec<_>>>()?})),
+            Value::Object(o) => Ok(json!({"buckets": o.keys().cloned().zip(self.matching_buckets(o.values().map(|q| self.ctx.query(q)).collect::<Res<_>>()?)?).collect::<Map<_, _>>()})),
+            Value::Array(a) => Ok(json!({"buckets": self.matching_buckets(a.iter().map(|q| self.ctx.query(q)).collect::<Res<_>>()?)?})),
             _ => Err(EsError::parse("[filters] needs [filters]")),
         }
     }
