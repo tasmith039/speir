@@ -1,16 +1,16 @@
 // Checked by `npm run typecheck`, never run: what TypeScript should accept and refuse.
-import { Microsearch, type Page } from '../src/index.ts';
+import { Speir, type Page } from '../src/index.ts';
 
 interface Book { title: string; genre: 'sf' | 'fantasy'; tags: string[]; year: number; price?: number | null; inStock: boolean; added: Date; author: { name: string; born: Date } }
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const same = <A, B>(_: Same<A, B>) => {};
 
-export async function types(ms: Microsearch) {
-  const books = ms.index<Book>('books', { title: 'text', genre: 'keyword', year: 'integer', author: { properties: { name: 'text' } } });
+export async function types(speir: Speir) {
+  const books = speir.index<Book>('books', { title: 'text', genre: 'keyword', year: 'integer', author: { properties: { name: 'text' } } });
   // @ts-expect-error a field Book doesn't have
-  ms.index<Book>('books', { titel: 'text' });
-  // @ts-expect-error a type microsearch doesn't have
-  ms.index<Book>('books', { title: 'string' });
+  speir.index<Book>('books', { titel: 'text' });
+  // @ts-expect-error a type Speir doesn't have
+  speir.index<Book>('books', { title: 'string' });
 
   await books.search({ text: 'x', fields: ['title^3', 'author.name^1.5', 'genre'], where: { genre: ['sf', 'fantasy'], tags: 'a', year: { gte: 1960, not: [1970, null] }, price: null, added: { lt: 'now-1y', gte: new Date() }, 'author.name.raw': 'x' }, sort: ['-year', '_score', 'author.name'], filter: [{ exists: { field: 'x' } }] });
   // @ts-expect-error a misspelt field
@@ -47,7 +47,7 @@ export async function types(ms: Microsearch) {
   (await books.search()).records[0]?.author.name.trim();
   for await (const { id, record } of books.all({ select: ['title'] })) { id.trim(); record.title.trim(); }
 
-  const loose = ms.index('loose', { a: 'keyword' });
+  const loose = speir.index('loose', { a: 'keyword' });
   await loose.put(1, { a: 1, anything: { goes: true } });
   (await loose.search({ where: { b: 1, a: ['x'] }, select: ['a'] })).records[0]?.a.b.c;
   const kept: Page<any, any> = page;

@@ -1,4 +1,4 @@
-"""Shared by the tests: an HTTP client, and a microsearch running on a temporary folder."""
+"""Shared by the tests: an HTTP client, and a Speir running on a temporary folder."""
 import http.client, json, os, pathlib, shutil, signal, socket, subprocess, tempfile, threading, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -36,12 +36,12 @@ def free_port():
 class Server:
     """`with Server() as s: s.client('GET', '/')`"""
     def __init__(self, binary=None, env=None):
-        self.binary = binary or ROOT / 'target/release/microsearch'
-        self.dir, self.port, self.env = tempfile.mkdtemp(prefix='microsearch-test-'), free_port(), env or {}
+        self.binary = binary or ROOT / 'target/release/speir'
+        self.dir, self.port, self.env = tempfile.mkdtemp(prefix='speir-test-'), free_port(), env or {}
         self.client = Client(self.port)
 
     def launch(self):
-        env = {**os.environ, 'MICROSEARCH_LISTEN': f'127.0.0.1:{self.port}', 'MICROSEARCH_DATA': f'{self.dir}/data', **self.env}
+        env = {**os.environ, 'SPEIR_LISTEN': f'127.0.0.1:{self.port}', 'SPEIR_DATA': f'{self.dir}/data', **self.env}
         with open(f'{self.dir}/log', 'ab') as log: self.process = subprocess.Popen([self.binary], env=env, stdout=log, stderr=log)
 
     def start(self):
@@ -52,7 +52,7 @@ class Server:
             except OSError:
                 if self.process.poll() is not None: break
                 time.sleep(0.05)
-        raise SystemExit('microsearch did not start:\n' + open(f'{self.dir}/log').read())
+        raise SystemExit('Speir did not start:\n' + open(f'{self.dir}/log').read())
 
     def stop(self, sig=signal.SIGTERM):
         self.process.send_signal(sig); self.process.wait(20)

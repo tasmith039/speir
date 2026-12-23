@@ -150,7 +150,7 @@ impl Index {
     fn field(&self, name: &str) -> Field { self.core().schema.get_field(name).expect("built-in field") }
 
     fn lock(&self) -> Res<MutexGuard<'_, State>> {
-        let s = self.state.lock().map_err(|_| EsError::internal("an earlier write crashed; restart microsearch to recover from its log"))?;
+        let s = self.state.lock().map_err(|_| EsError::internal("an earlier write crashed; restart Speir to recover from its log"))?;
         if s.deleted { return Err(EsError::no_index(&self.name)) }
         if let Some(why) = &s.failed { return Err(EsError::new(503, "unavailable_shards_exception", format!("[{}] is read-only until a restart: {why}", self.name))) }
         Ok(s)

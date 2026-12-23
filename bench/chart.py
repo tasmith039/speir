@@ -27,7 +27,7 @@ def estimate(cap, query, start=10_000_000):
 page = {'x': [s['records'] for s in steps], 'slow': SLOW, 'panels': [
     panel('1g', ceiling('1g', 100), 100, 'With 1 GB of memory'), panel('256m', ceiling('256m', 1000), 1000, 'With 256 MB of memory')]}
 
-HTML = r'''<title>microsearch: search time as records are added</title>
+HTML = r'''<title>Speir: search time as records are added</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root { color-scheme: light; --page:#f9f9f9; --surface:#fff; --ink:#191919; --soft:#666; --grid:#e7e7e7; --axis:#c2c2c2; --s1:#257de0; --s2:#f47230; --s3:#00b894 }

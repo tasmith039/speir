@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Use microsearch through the official Python client:
+"""Use Speir through the official Python client:
 
     uv run --no-project --with 'elasticsearch==9.*' tests/clients.py
 """
@@ -7,7 +7,7 @@ import elasticsearch
 from elasticsearch import helpers
 from server import Server
 
-with Server(env={'MICROSEARCH_PASSWORD': 'secret'}) as server:
+with Server(env={'SPEIR_PASSWORD': 'secret'}) as server:
     es = elasticsearch.Elasticsearch(f'http://127.0.0.1:{server.port}', basic_auth=('elastic', 'secret'))
     assert es.ping() and es.info()['version']['number']
     es.indices.create(index='books', mappings={'properties': {'title': {'type': 'text'}, 'year': {'type': 'integer'}, 'genre': {'type': 'keyword'}}})
@@ -21,7 +21,7 @@ with Server(env={'MICROSEARCH_PASSWORD': 'secret'}) as server:
     try: es.get(index='books', id='nope'); raise SystemExit('get should have failed')
     except elasticsearch.NotFoundError: pass
     try: es.search(index='books', query={'more_like_this': {'like': 'Dune'}}); raise SystemExit('should be unsupported')
-    except elasticsearch.BadRequestError as e: assert 'microsearch' in str(e), e
+    except elasticsearch.BadRequestError as e: assert 'Speir' in str(e), e
     done, failed = helpers.bulk(es, ({'_index': 'books', '_id': str(i), 'title': f'Book {i}', 'year': 1900 + i % 100, 'genre': 'novel'} for i in range(2, 5002)), refresh=True)
     assert (done, failed) == (5000, []), (done, failed)
     assert es.count(index='books')['count'] == 5001

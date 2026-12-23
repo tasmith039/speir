@@ -265,7 +265,7 @@ const KEYS: [&str; 17] = ["query", "from", "size", "sort", "_source", "aggs", "a
 pub fn search(index: &Index, body: &Value) -> Res<Value> {
     let started = std::time::Instant::now();
     let o = body.as_object().ok_or_else(|| EsError::parse("the search body must be a JSON object"))?;
-    if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str())) { return Err(EsError::parse(format!("microsearch doesn't support [{k}] in a search"))) }
+    if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str())) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in a search"))) }
     for k in ["explain", "profile"] { if o.get(k).is_some_and(|v| v != false) { return Err(EsError::unsupported(format!("[{k}]"))) } }
     let number = |k: &str, d: usize| -> Res<usize> { o.get(k).map_or(Ok(d), |v| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as usize).ok_or_else(|| EsError::bad(format!("[{k}] parameter must be a whole number that isn't negative, but was {v}")))) };
     let (from, size) = (number("from", 0)?, number("size", 10)?);

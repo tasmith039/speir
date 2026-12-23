@@ -1,8 +1,9 @@
 {
-  "name": "microsearch-client",
+  "name": "speir",
   "version": "0.1.0",
   "private": true,
-  "description": "Search your records from Node.js with microsearch",
+  "description": "Search your records from Node.js with Speir",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": {

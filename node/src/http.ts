@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ConnectionError, MicrosearchError, serverError } from './errors.ts';
+import { ConnectionError, SpeirError, serverError } from './errors.ts';
 
 export interface RequestInfo {
   method: string;
@@ -12,9 +12,9 @@ export interface RequestInfo {
 }
 
 export interface ConnectOptions {
-  /** Needed when the server was started with `MICROSEARCH_PASSWORD`. */
+  /** Needed when the server was started with `SPEIR_PASSWORD`. */
   password?: string;
-  /** `elastic` unless the server was started with `MICROSEARCH_USERNAME`. */
+  /** `elastic` unless the server was started with `SPEIR_USERNAME`. */
   username?: string;
   /** How long to wait for an answer, in milliseconds: 60,000 unless you say. */
   timeout?: number;
@@ -83,7 +83,7 @@ export class Http {
       if (retry && attempt < this.#retries) { await sleep(100 * 4 ** attempt); continue; }
       if (failure) {
         const why = failure.name === 'TimeoutError' ? `no answer within ${this.#timeout / 1000} seconds` : code === 'ECONNREFUSED' ? 'nothing is listening there. Is it running?' : failure.cause?.message || failure.message;
-        throw new ConnectionError(`Can't reach microsearch at ${this.#base}: ${why} (${method} ${path})`, failure);
+        throw new ConnectionError(`Can't reach Speir at ${this.#base}: ${why} (${method} ${path})`, failure);
       }
       return { status: status!, body: this.#read(method, path, status!, answer) };
     }
@@ -96,7 +96,7 @@ export class Http {
     }
     let body: any;
     try { body = JSON.parse(answer); } catch {
-      throw new MicrosearchError(status, 'not_json', `${this.#base} answered with status ${status} and something that isn't JSON. Is that microsearch?`, `${method} ${path}`);
+      throw new SpeirError(status, 'not_json', `${this.#base} answered with status ${status} and something that isn't JSON. Is that Speir?`, `${method} ${path}`);
     }
     if (body?.error) throw serverError(status, body.error, `${method} ${path}`);
     return body;

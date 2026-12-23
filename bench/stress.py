@@ -1,6 +1,6 @@
-"""Keep adding records to microsearch until searching gets too slow, and measure it at every step.
+"""Keep adding records to Speir until searching gets too slow, and measure it at every step.
 
-    docker build -t microsearch:bench ..
+    docker build -t speir:bench ..
     python3 stress.py [--step 150000] [--max 30000000]
     python3 stress.py --resume      # carry on from the last run's records and results
 
@@ -16,10 +16,10 @@ a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDes
 a.add_argument('--step', type=int, default=150_000); a.add_argument('--max', type=int, default=30_000_000)
 a.add_argument('--slow-ms', type=float, default=100); a.add_argument('--min-free-gb', type=float, default=3.5); a.add_argument('--resume', action='store_true')
 a = a.parse_args()
-OUT, NAME, INDEX, CAPS, BATCH = bench.ROOT / 'results/stress.json', 'bench-ms', bench.IDX, ('256m', '1g'), 5000
+OUT, NAME, INDEX, CAPS, BATCH = bench.ROOT / 'results/stress.json', 'bench-speir', bench.IDX, ('256m', '1g'), 5000
 # Counting categories and brands over every record is the worst case, so it doesn't decide when to stop.
 WORST = 'facets over all 1M'
-QUERIES = {('counts over all records' if k == WORST else k): f for k, f in bench.queries('ms').items()}
+QUERIES = {('counts over all records' if k == WORST else k): f for k, f in bench.queries('speir').items()}
 ORDINARY = [k for k in QUERIES if k != 'counts over all records']
 
 
@@ -77,7 +77,7 @@ def load(client, lines):
 
 
 def restart(cap):
-    limit(cap); docker('start', NAME); client = bench.Client(bench.ENG['ms'])
+    limit(cap); docker('start', NAME); client = bench.Client(bench.ENG['speir'])
     for _ in range(1200):
         try:
             if client.req('GET', '/_cluster/health')[0] == 200: return client
@@ -89,10 +89,10 @@ def restart(cap):
 ladder = ['256m', '512m', '1g', '2g']; events = []; steps = []; total = slow = 0; reason = f'reached {a.max:,} records'
 if a.resume:
     before = json.load(OUT.open()); events, steps = before['events'], before['steps']; ladder = ladder[ladder.index(steps[-1]['load_limit']):]
-    client = restart(ladder[0]); total = bench.count('ms', client); print(f'carrying on from {total:,} records', flush=True)
+    client = restart(ladder[0]); total = bench.count('speir', client); print(f'carrying on from {total:,} records', flush=True)
 else:
     subprocess.run(['docker', 'rm', '-f', NAME], capture_output=True); subprocess.run(['docker', 'volume', 'rm', NAME], capture_output=True)
-    client, _ = bench.start('ms', ['-m', ladder[0], '--memory-swap', ladder[0]]); assert bench.create('ms', client)[0] == 200
+    client, _ = bench.start('speir', ['-m', ladder[0], '--memory-swap', ladder[0]]); assert bench.create('speir', client)[0] == 200
 source = subprocess.Popen([sys.executable, bench.ROOT / 'gen.py', str(a.max), '/dev/stdout'], stdout=subprocess.PIPE, text=True, bufsize=1 << 20)
 for _ in range(total): source.stdout.readline()
 try:
@@ -119,7 +119,7 @@ try:
         one = json.loads(lines[0]); times = []
         for i in range(10):
             t = time.perf_counter(); assert client.req('PUT', f"/{INDEX}/_doc/{one['id']}?refresh=true", {**one, 'price': i})[0] == 200; times.append(time.perf_counter() - t)
-        step['write_ms'] = pct(times, .5); step['count'] = bench.count('ms', client); step['disk_mb'] = round(int(client.req('GET', '/_cat/indices?format=json')[1][0]['store.size']) / 1e6)
+        step['write_ms'] = pct(times, .5); step['count'] = bench.count('speir', client); step['disk_mb'] = round(int(client.req('GET', '/_cat/indices?format=json')[1][0]['store.size']) / 1e6)
         steps.append(step); worst = max(step['ms']['1g'][q][1] for q in ORDINARY); free = shutil.disk_usage(os.path.expanduser('~')).free / 1e9
         json.dump({'step': a.step, 'slow_ms': a.slow_ms, 'events': events, 'steps': steps}, OUT.open('w'), indent=1)
         print(f"{total:>10,}  load {seconds:5.1f}s +{settled:5.1f}  " + '  '.join(f"{c}: ordinary p95 {max(step['ms'][c][q][1] for q in ORDINARY):7.1f}  counts {step['ms'][c]['counts over all records'][0]:6.1f}" for c in CAPS) + f"  peak {peak['docker']} MB  disk {step['disk_mb']} MB  free {free:.1f} GB  step {time.time() - began:.0f}s", flush=True)

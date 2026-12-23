@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare microsearch with the real Elasticsearch.
+"""Compare Speir with the real Elasticsearch.
 
-    tests/compat.py                              check microsearch against the recorded answers
+    tests/compat.py                              check Speir against the recorded answers
     tests/compat.py --record localhost:9200      record the answers of a real Elasticsearch (golden.json)
 
 Every request must give the same answer as Elasticsearch, or a clear error if it's listed as unsupported.
@@ -45,7 +45,7 @@ def ids(r): return [h['_id'] for h in r['hits']['hits']]
 def ranked(r): return {'total': total(r), 'ranked': [[h['_id'], h['_score']] for h in r['hits']['hits']]}
 def sources(r): return [h.get('_source') for h in r['hits']['hits']]
 def ordered(r):
-    # Elasticsearch returns the largest or smallest possible number for a missing sort value; microsearch returns null.
+    # Elasticsearch returns the largest or smallest possible number for a missing sort value; Speir returns null.
     return [[h['_id'], [None if v in (2**63 - 1, -2**63, 'Infinity', '-Infinity') else v for v in h['sort']]] for h in r['hits']['hits']]
 def aggs(r): return r['aggregations']
 def written(r): return {k: r.get(k) for k in ('_id', '_version', 'result')}
@@ -208,7 +208,7 @@ agg('terms on a list', {'terms': {'field': 'tags'}})
 agg('terms on a number', {'terms': {'field': 'stock', 'size': 5}})
 agg('terms on a boolean', {'terms': {'field': 'in_stock'}})
 agg('terms by key', {'terms': {'field': 'category', 'order': {'_key': 'desc'}, 'size': 4}})
-# Elasticsearch's sum_other_doc_count leaves out some of the dropped buckets here; microsearch counts them all.
+# Elasticsearch's sum_other_doc_count leaves out some of the dropped buckets here; Speir counts them all.
 search('agg: terms, min_doc_count', {'size': 0, 'aggs': {'x': {'terms': {'field': 'stock', 'min_doc_count': 9, 'size': 100}}}}, lambda r: r['aggregations']['x']['buckets'])
 agg('terms + sub-aggs', {'terms': {'field': 'category', 'size': 5}, 'aggs': {'p': {'avg': {'field': 'price'}}, 'b': {'terms': {'field': 'brand'}}}})
 agg('terms on an unmapped field', {'terms': {'field': 'nope'}})
@@ -294,7 +294,7 @@ case('doc: _delete_by_query', 'POST', f'{I}/_delete_by_query?refresh=true', {'qu
 finds('deleted ones are gone', {'match': {'name': 'desk'}})
 case('doc: DELETE', 'DELETE', f'{I}/_doc/1', None, written)
 case('doc: DELETE again', 'DELETE', f'{I}/_doc/1', None, lambda r: r['result'])
-# Elasticsearch remembers a deleted record's version for a minute; microsearch starts again at 1.
+# Elasticsearch remembers a deleted record's version for a minute; Speir starts again at 1.
 case('doc: PUT after DELETE', 'PUT', f'{I}/_doc/1', {'n': 1}, lambda r: r['result'])
 case('doc: odd id', 'PUT', f'{I}/_doc/a%2Fb%20c%C3%A9', {'n': 1}, written)
 shown('odd id', 'a%2Fb%20c%C3%A9')
@@ -466,7 +466,7 @@ if __name__ == '__main__':
     if a.record:
         host, port = a.record.split(':')
         info = Client(int(port), host)('GET', '/')[1]
-        if info.get('name') == 'microsearch': raise SystemExit('that is microsearch, not Elasticsearch')
+        if info.get('name') == 'speir': raise SystemExit('that is Speir, not Elasticsearch')
         out = run(Client(int(port), host))
         for name, *_, supported in CASES:
             if supported is False and out[name]['status'] >= 400: print(f'! Elasticsearch rejects "{name}" too: {short(out[name])}')
@@ -486,7 +486,7 @@ if __name__ == '__main__':
         elif want['status'] != have['status']: result = 'WRONG'
         else: result = 'same' if failed or same(want['answer'], have['answer']) else 'WRONG'
         count[result] += 1
-        if result == 'WRONG': print(f'WRONG  {name}\n    Elasticsearch: {short(want)}\n    microsearch:   {short(have)}')
+        if result == 'WRONG': print(f'WRONG  {name}\n    Elasticsearch: {short(want)}\n    Speir:         {short(have)}')
         elif a.v: print(f'{result:12} {name}')
     print(f"{count['same']} the same as Elasticsearch {golden['elasticsearch']}, {count['unsupported']} unsupported (clear error), {count['WRONG']} wrong")
     raise SystemExit(count['WRONG'] > 0)

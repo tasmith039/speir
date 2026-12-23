@@ -1,5 +1,5 @@
-/** Anything microsearch refused. `reason` is its own explanation. */
-export class MicrosearchError extends Error {
+/** Anything Speir refused. `reason` is its own explanation. */
+export class SpeirError extends Error {
   /** The HTTP status, such as 400. */
   readonly status: number;
   /** The kind of error, named as Elasticsearch names it: `mapper_parsing_exception`, for example. */
@@ -15,13 +15,13 @@ export class MicrosearchError extends Error {
 }
 
 /** The record or the index doesn't exist. */
-export class NotFoundError extends MicrosearchError {}
+export class NotFoundError extends SpeirError {}
 
 /** `insert` found a record with that id already. */
-export class ConflictError extends MicrosearchError {}
+export class ConflictError extends SpeirError {}
 
-/** Elasticsearch has it and microsearch doesn't. */
-export class UnsupportedError extends MicrosearchError {}
+/** Elasticsearch has it and Speir doesn't. */
+export class UnsupportedError extends SpeirError {}
 
 /** No answer: the server isn't running, can't be reached, or took too long. */
 export class ConnectionError extends Error {
@@ -57,9 +57,9 @@ export class BulkError extends Error {
 interface ErrorBody { type?: string; reason?: string }
 
 /** The right class for an `error` object from the server. */
-export function serverError(status: number, error: ErrorBody | undefined, request?: string): MicrosearchError {
+export function serverError(status: number, error: ErrorBody | undefined, request?: string): SpeirError {
   const type = error?.type ?? 'unknown';
-  const reason = error?.reason ?? `microsearch answered with status ${status}`;
-  const Kind = type === 'unsupported_operation_exception' ? UnsupportedError : status === 404 ? NotFoundError : status === 409 ? ConflictError : MicrosearchError;
+  const reason = error?.reason ?? `Speir answered with status ${status}`;
+  const Kind = type === 'unsupported_operation_exception' ? UnsupportedError : status === 404 ? NotFoundError : status === 409 ? ConflictError : SpeirError;
   return new Kind(status, type, reason, request);
 }

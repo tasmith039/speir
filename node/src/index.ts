@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BulkError, ConnectionError, type Failure, MicrosearchError, NotFoundError, serverError } from './errors.ts';
+import { BulkError, ConnectionError, type Failure, SpeirError, NotFoundError, serverError } from './errors.ts';
 import { type Field, Schema } from './fields.ts';
 import { type ConnectOptions, Http } from './http.ts';
 import { conditions, type Find, findQuery, type Hit, Page, type Search, searchBody, type SearchResponse, type Stored, type Walk, walkBody, type Where } from './search.ts';
 
-export { BulkError, ConflictError, ConnectionError, type Failure, MicrosearchError, NotFoundError, UnsupportedError } from './errors.ts';
+export { BulkError, ConflictError, ConnectionError, type Failure, SpeirError, NotFoundError, UnsupportedError } from './errors.ts';
 export type { Field, FieldSettings, FieldType } from './fields.ts';
 export type { ConnectOptions, RequestInfo } from './http.ts';
 export { type Count, type Find, type Hit, Page, type Query, type Search, type Stored, type Test, type Walk, type Where } from './search.ts';
@@ -40,8 +40,8 @@ function segment(what: string, value: unknown): string {
 /** The indexes made or checked so far, by name and mapping, so that happens once however often `index()` is called. */
 type Created = Map<string, Map<string, Promise<void>>>;
 
-/** A microsearch server. */
-export class Microsearch {
+/** A Speir server. */
+export class Speir {
   readonly #http: Http;
   readonly #created: Created = new Map();
 
@@ -87,7 +87,7 @@ export class Index<T extends object = Record<string, any>> {
   readonly #options: IndexOptions;
   readonly #created: Created;
 
-  /** Use `microsearch.index(…)`. */
+  /** Use `speir.index(…)`. */
   constructor(http: Http, created: Created, name: string, fields?: Record<string, Field | undefined>, options: IndexOptions = {}) {
     this.#path = `/${segment('The name of an index', name)}`;
     this.name = name;
@@ -248,7 +248,7 @@ export class Index<T extends object = Record<string, any>> {
   async #create(mappings: object): Promise<void> {
     if (!(await this.exists())) {
       try { await this.#http.send('PUT', this.#path, { mappings, ...(this.#options.settings && { settings: this.#options.settings }) }, true); return; } catch (e) {
-        if (!(e instanceof MicrosearchError && e.type === 'resource_already_exists_exception')) throw e;
+        if (!(e instanceof SpeirError && e.type === 'resource_already_exists_exception')) throw e;
       }
     }
     await this.#http.send('PUT', `${this.#path}/_mapping`, mappings, true);

@@ -2,8 +2,8 @@
 """Load 1M records into a search engine in Docker and measure its memory, disk use and speed.
 
     python3 gen.py 1000000 data/docs.ndjson
-    docker build -t microsearch:bench ..
-    python3 bench.py ms        (es: Elasticsearch, ts: Typesense, ss: SeaSearch, built from seasearch/)
+    docker build -t speir:bench ..
+    python3 bench.py speir     (es: Elasticsearch, ts: Typesense, ss: SeaSearch, built from seasearch/)
 
 Results go to results/<engine>.json. The container and its volume (bench-<engine>) are left running.
 """
@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parent; DATA = ROOT / 'data/docs.ndjson'
 SOCK = os.path.expanduser('~/.docker/run/docker.sock')
 AUTH = 'Basic ' + base64.b64encode(b'admin:benchpass').decode()
 ENG = {
-    'ms': dict(name='bench-ms', port=19201, prefix='', hdr={}, vol='/data', run=['-p', '127.0.0.1:19201:9200', 'microsearch:bench'], ready='/_cluster/health'),
+    'speir': dict(name='bench-speir', port=19201, prefix='', hdr={}, vol='/data', run=['-p', '127.0.0.1:19201:9200', 'speir:bench'], ready='/_cluster/health'),
     'es': dict(name='bench-es', port=19200, prefix='', hdr={}, vol='/usr/share/elasticsearch/data', run=[
         '-p', '127.0.0.1:19200:9200', '-e', 'discovery.type=single-node', '-e', 'xpack.security.enabled=false',
         '-e', 'ES_JAVA_OPTS=-Xms512m -Xmx512m', 'docker.elastic.co/elasticsearch/elasticsearch:9.6.0'], ready='/_cluster/health'),

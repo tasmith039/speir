@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Send random searches to a real Elasticsearch and to microsearch, and compare the records, scores and counts.
+"""Send random searches to a real Elasticsearch and to Speir, and compare the records, scores and counts.
 
     tests/fuzz.py localhost:9200 localhost:9201 -n 3000 --seed 1
 
 Both get an index called `fz`, replacing any there. Made for the parts with the most room for mistakes: nested, intervals,
-phrases, lists, dates, bool and filter aggregations. An error from microsearch is fine; another answer isn't.
+phrases, lists, dates, bool and filter aggregations. An error from Speir is fine; another answer isn't.
 """
 import argparse, collections, json, random, urllib.error, urllib.request
 a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-a.add_argument('elasticsearch', metavar='ELASTICSEARCH'); a.add_argument('microsearch', metavar='MICROSEARCH'); a.add_argument('-n', type=int, default=3000); a.add_argument('--seed', type=int, default=1)
+a.add_argument('elasticsearch', metavar='ELASTICSEARCH'); a.add_argument('speir', metavar='SPEIR'); a.add_argument('-n', type=int, default=3000); a.add_argument('--seed', type=int, default=1)
 a = a.parse_args()
-N, R, E, M = a.n, random.Random(a.seed), f'http://{a.elasticsearch}', f'http://{a.microsearch}'
+N, R, E, M = a.n, random.Random(a.seed), f'http://{a.elasticsearch}', f'http://{a.speir}'
 def call(h, method, path, body=None, ct='application/json'):
     data = body.encode() if isinstance(body, str) else json.dumps(body).encode() if body is not None else None
     rq = urllib.request.Request(h + path, data=data, method=method, headers={'content-type': ct})

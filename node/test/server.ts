@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Microsearch } from '../src/index.ts';
+import { Speir } from '../src/index.ts';
 
-const binary = process.env.MICROSEARCH_BINARY ?? join(import.meta.dirname, '../../target/release/microsearch');
+const binary = process.env.SPEIR_BINARY ?? join(import.meta.dirname, '../../target/release/speir');
 if (!existsSync(binary)) throw new Error(`Build the server first, with cargo build --release (looked for ${binary})`);
 
 export async function freePort(): Promise<number> {
@@ -17,9 +17,9 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
-/** A real microsearch on a temporary folder. */
+/** A real Speir on a temporary folder. */
 export class Server {
-  readonly dir = mkdtempSync(join(tmpdir(), 'microsearch-node-'));
+  readonly dir = mkdtempSync(join(tmpdir(), 'speir-node-'));
   readonly env: Record<string, string>;
   port = 0;
   #process: ChildProcess | undefined;
@@ -28,12 +28,12 @@ export class Server {
   get address() { return `http://127.0.0.1:${this.port}`; }
 
   launch() {
-    this.#process = spawn(binary, { env: { ...process.env, MICROSEARCH_LISTEN: `127.0.0.1:${this.port}`, MICROSEARCH_DATA: this.dir, ...this.env }, stdio: 'ignore' });
+    this.#process = spawn(binary, { env: { ...process.env, SPEIR_LISTEN: `127.0.0.1:${this.port}`, SPEIR_DATA: this.dir, ...this.env }, stdio: 'ignore' });
   }
   async start(): Promise<this> {
     this.port ||= await freePort();
     this.launch();
-    await new Microsearch(this.address, { password: this.env.MICROSEARCH_PASSWORD }).ready();
+    await new Speir(this.address, { password: this.env.SPEIR_PASSWORD }).ready();
     return this;
   }
   async stop() {

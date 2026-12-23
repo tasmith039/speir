@@ -1,4 +1,4 @@
-//! microsearch: a small search server that speaks a strict subset of the Elasticsearch API.
+//! Speir: a small search server that speaks a strict subset of the Elasticsearch API.
 mod aggs;
 mod analysis;
 mod api;
@@ -31,20 +31,20 @@ struct App { engine: Engine, auth: Option<String> }
 fn env(k: &str, default: &str) -> String { std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into()) }
 
 fn main() {
-    let (listen, data) = (env("MICROSEARCH_LISTEN", "127.0.0.1:9200"), env("MICROSEARCH_DATA", "data"));
-    // `microsearch health` is the container's health check: the image has no curl.
+    let (listen, data) = (env("SPEIR_LISTEN", "127.0.0.1:9200"), env("SPEIR_DATA", "data"));
+    // `speir health` is the container's health check: the image has no curl.
     if std::env::args().nth(1).as_deref() == Some("health") {
         let port = listen.rsplit(':').next().unwrap_or("9200");
         std::process::exit(std::net::TcpStream::connect_timeout(&format!("127.0.0.1:{port}").parse().expect("port"), Duration::from_secs(2)).is_err() as i32);
     }
-    let password = env("MICROSEARCH_PASSWORD", "");
-    let auth = (!password.is_empty()).then(|| base64::engine::general_purpose::STANDARD.encode(format!("{}:{password}", env("MICROSEARCH_USERNAME", "elastic"))));
+    let password = env("SPEIR_PASSWORD", "");
+    let auth = (!password.is_empty()).then(|| base64::engine::general_purpose::STANDARD.encode(format!("{}:{password}", env("SPEIR_USERNAME", "elastic"))));
     let engine = Engine::open(data.clone().into()).unwrap_or_else(|e| { eprintln!("can't open {data}: {}", e.reason); std::process::exit(1) });
     let app = Arc::new(App { engine, auth });
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(16).thread_keep_alive(Duration::from_secs(5)).enable_all().build().expect("runtime");
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| { eprintln!("can't listen on {listen}: {e}"); std::process::exit(1) });
-        eprintln!("microsearch {} on http://{listen}, data in {data}, {}", env!("CARGO_PKG_VERSION"), if app.auth.is_some() { "password required" } else { "no password" });
+        eprintln!("speir {} on http://{listen}, data in {data}, {}", env!("CARGO_PKG_VERSION"), if app.auth.is_some() { "password required" } else { "no password" });
         let ticking = app.clone();
         tokio::spawn(async move {
             loop {
@@ -80,12 +80,12 @@ async fn serve(app: Arc<App>, req: axum::extract::Request) -> axum::response::Re
     let respond = |status: u16, body: Body| {
         let (kind, bytes) = match body { Body::Json(v) => (json_type.clone(), v.to_string()), Body::Text(t) => ("text/plain; charset=UTF-8".into(), t), Body::Empty => (json_type.clone(), String::new()) };
         let mut b = axum::response::Response::builder().status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)).header(header::CONTENT_TYPE, kind).header("X-elastic-product", "Elasticsearch");
-        if status == 401 { b = b.header(header::WWW_AUTHENTICATE, "Basic realm=\"microsearch\"") }
+        if status == 401 { b = b.header(header::WWW_AUTHENTICATE, "Basic realm=\"speir\"") }
         b.body(axum::body::Body::from(bytes)).expect("valid response")
     };
     let fail = |e: EsError| respond(e.status, Body::Json(e.response()));
     if !authorised(&app, &parts.headers) { return fail(EsError::new(401, "security_exception", "missing or wrong username and password")) }
-    if parts.headers.get(header::CONTENT_ENCODING).is_some_and(|e| e != "identity") { return fail(EsError::new(415, "unsupported_operation_exception", "microsearch doesn't support compressed requests")) }
+    if parts.headers.get(header::CONTENT_ENCODING).is_some_and(|e| e != "identity") { return fail(EsError::new(415, "unsupported_operation_exception", "Speir doesn't support compressed requests")) }
     let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else { return fail(EsError::new(413, "content_too_long_exception", format!("the request is larger than {} MB, or was cut off", MAX_BODY >> 20))) };
     let r = Request { method: parts.method.to_string(), path: parts.uri.path().to_string(), query: parts.uri.query().unwrap_or("").to_string(), body: bytes.into() };
     match tokio::task::spawn_blocking(move || app.engine.handle(&r)).await {

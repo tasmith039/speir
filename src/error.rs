@@ -26,9 +26,9 @@ impl EsError {
     pub fn doc(reason: impl Into<String>) -> Self {
         Self::new(400, "document_parsing_exception", reason)
     }
-    /// Something Elasticsearch has and microsearch doesn't. Always an error, never ignored.
+    /// Something Elasticsearch has and Speir doesn't. Always an error, never ignored.
     pub fn unsupported(what: impl std::fmt::Display) -> Self {
-        Self::new(400, "unsupported_operation_exception", format!("microsearch doesn't support {what}"))
+        Self::new(400, "unsupported_operation_exception", format!("Speir doesn't support {what}"))
     }
     pub fn no_index(name: &str) -> Self {
         let mut e = Self::new(404, "index_not_found_exception", format!("no such index [{name}]"));

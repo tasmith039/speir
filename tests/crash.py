@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kill microsearch without warning in the middle of writing, again and again, and check that nothing it confirmed is lost."""
+"""Kill Speir without warning in the middle of writing, again and again, and check that nothing it confirmed is lost."""
 import argparse, json, random, signal, threading, time
 from server import NDJSON, Server
 

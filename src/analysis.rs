@@ -163,7 +163,7 @@ impl Analyzers {
     pub fn for_lists(&self, name: &str, gap: usize) -> Res<TextAnalyzer> { Ok(TextAnalyzer::from(Lists { inner: self.get(name)?, gap })) }
     pub fn get(&self, name: &str) -> Res<TextAnalyzer> {
         self.0.get(name).cloned().ok_or_else(|| {
-            EsError::mapping(format!("analyzer [{name}] has not been configured; microsearch has {:?}", self.0.keys().collect::<Vec<_>>()))
+            EsError::mapping(format!("analyzer [{name}] has not been configured; Speir has {:?}", self.0.keys().collect::<Vec<_>>()))
         })
     }
 }

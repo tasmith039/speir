@@ -41,7 +41,7 @@ fn one(ctx: &Ctx, name: &str, kind: &str, body: &Value, subs: Option<&Value>, do
         "filter" => { Ok(a.matching_buckets(vec![ctx.query(body)?])?.remove(0)) }
         "filters" => a.filters(),
         "missing" => { a.check(&["field"])?; let f = a.field()?; let m = match f { None => docs.clone(), Some(f) => { let has = a.columns(f)?; keep(docs, |s, d| !has[s].has(d)) } }; a.bucket(json!({}), &m) }
-        _ => Err(EsError::parse(format!("microsearch doesn't support the [{kind}] aggregation, used by [{name}]"))),
+        _ => Err(EsError::parse(format!("Speir doesn't support the [{kind}] aggregation, used by [{name}]"))),
     }
 }
 
@@ -115,7 +115,7 @@ struct Agg<'a> { ctx: &'a Ctx<'a>, name: &'a str, kind: &'a str, body: &'a Value
 impl<'a> Agg<'a> {
     fn check(&self, allowed: &[&str]) -> Res<()> {
         let o = self.body.as_object().ok_or_else(|| EsError::parse(format!("[{}] must be an object", self.kind)))?;
-        match o.keys().find(|k| !allowed.contains(&k.as_str())) { Some(k) => Err(EsError::parse(format!("microsearch doesn't support [{k}] in the [{}] aggregation [{}]", self.kind, self.name))), None => Ok(()) }
+        match o.keys().find(|k| !allowed.contains(&k.as_str())) { Some(k) => Err(EsError::parse(format!("Speir doesn't support [{k}] in the [{}] aggregation [{}]", self.kind, self.name))), None => Ok(()) }
     }
     /// The field to aggregate. `None` when it isn't mapped, which gives an empty result as in Elasticsearch.
     fn field(&self) -> Res<Option<&'a FieldDef>> {

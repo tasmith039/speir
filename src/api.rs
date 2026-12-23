@@ -51,7 +51,7 @@ impl Params {
         q.split('&').filter(|p| !p.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); Ok((decode(k, true)?, decode(v, true)?)) }).collect::<Res<_>>().map(Params)
     }
     fn check(&self, path: &str, allowed: &[&str]) -> Res<()> {
-        match self.0.keys().find(|k| !allowed.contains(&k.as_str()) && !HARMLESS.contains(&k.as_str())) { Some(k) => Err(EsError::bad(format!("request [{path}] contains a parameter microsearch doesn't support: [{k}]"))), None => Ok(()) }
+        match self.0.keys().find(|k| !allowed.contains(&k.as_str()) && !HARMLESS.contains(&k.as_str())) { Some(k) => Err(EsError::bad(format!("request [{path}] contains a parameter Speir doesn't support: [{k}]"))), None => Ok(()) }
     }
     fn get(&self, k: &str) -> Option<&str> { self.0.get(k).map(String::as_str) }
     fn refresh(&self) -> Res<bool> { match self.get("refresh") { None | Some("false") => Ok(false), Some("" | "true" | "wait_for") => Ok(true), Some(x) => Err(EsError::bad(format!("Unknown value for refresh: [{x}]."))) } }
@@ -134,8 +134,8 @@ impl Engine {
         let m = r.method.as_str();
         let path = r.path.as_str();
         match (m, parts.as_slice()) {
-            ("GET" | "HEAD", []) => Response::ok(json!({"name": "microsearch", "cluster_name": "microsearch", "cluster_uuid": "microsearch", "version": {"number": ES_VERSION, "build_flavor": "default", "build_type": "docker", "build_hash": env!("CARGO_PKG_VERSION"), "build_date": "2026-12-22T00:00:00Z", "build_snapshot": false, "lucene_version": "10.0.0", "minimum_wire_compatibility_version": "8.19.0", "minimum_index_compatibility_version": "8.0.0"}, "tagline": "You Know, for Search"})),
-            ("GET", ["_cluster", "health"]) => { p.check(path, &["wait_for_status", "wait_for_no_relocating_shards", "level"])?; let n = self.each().len(); Response::ok(json!({"cluster_name": "microsearch", "status": "green", "timed_out": false, "number_of_nodes": 1, "number_of_data_nodes": 1, "active_primary_shards": n, "active_shards": n, "relocating_shards": 0, "initializing_shards": 0, "unassigned_shards": 0, "active_shards_percent_as_number": 100.0})) }
+            ("GET" | "HEAD", []) => Response::ok(json!({"name": "speir", "cluster_name": "speir", "cluster_uuid": "speir", "version": {"number": ES_VERSION, "build_flavor": "default", "build_type": "docker", "build_hash": env!("CARGO_PKG_VERSION"), "build_date": "2026-12-22T00:00:00Z", "build_snapshot": false, "lucene_version": "10.0.0", "minimum_wire_compatibility_version": "8.19.0", "minimum_index_compatibility_version": "8.0.0"}, "tagline": "You Know, for Search"})),
+            ("GET", ["_cluster", "health"]) => { p.check(path, &["wait_for_status", "wait_for_no_relocating_shards", "level"])?; let n = self.each().len(); Response::ok(json!({"cluster_name": "speir", "status": "green", "timed_out": false, "number_of_nodes": 1, "number_of_data_nodes": 1, "active_primary_shards": n, "active_shards": n, "relocating_shards": 0, "initializing_shards": 0, "unassigned_shards": 0, "active_shards_percent_as_number": 100.0})) }
             ("GET", ["_cat", "indices"]) => self.cat(&p, path),
             ("GET" | "POST", ["_analyze"]) => self.analyze(None, &json_body(&r.body)?),
             ("GET" | "POST", [i, "_analyze"]) => self.analyze(Some(&*self.index(i)?), &json_body(&r.body)?),
@@ -244,7 +244,7 @@ impl Engine {
             let head: Value = serde_json::from_slice(line).map_err(|e| bad(&e.to_string()))?;
             let Some((action, meta)) = head.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) else { return Err(bad("expected one of index, create, update, delete")) };
             let action = match action.as_str() { "index" => "index", "create" => "create", "update" => "update", "delete" => "delete", x => return Err(bad(&format!("unknown action [{x}]"))) };
-            for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias"].contains(&k.as_str()) { return Err(bad(&format!("microsearch doesn't support [{k}]"))) } }
+            for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias"].contains(&k.as_str()) { return Err(bad(&format!("Speir doesn't support [{k}]"))) } }
             let index = meta["_index"].as_str().or(default).ok_or_else(|| bad("index is missing"))?.to_string();
             let id = match &meta["_id"] { Value::Null => None, Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[_id] must be a string")) };
             if id.is_none() && ["update", "delete"].contains(&action) { return Err(bad("an id is required")) }

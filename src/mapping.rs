@@ -112,11 +112,11 @@ fn parse_type(path: &str, def: &Value, analyzers: &Analyzers) -> Res<Type> {
         "double" => Type::Float { single: false },
         "boolean" => Type::Bool,
         "date" => Type::Date(dates::parse_formats(def["format"].as_str())?),
-        _ => return Err(EsError::mapping(format!("microsearch doesn't support field type [{ty}], used by [{path}]; it has text, keyword, long, integer, short, byte, double, float, boolean, date, object and nested"))),
+        _ => return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has text, keyword, long, integer, short, byte, double, float, boolean, date, object and nested"))),
     };
     for key in def.as_object().unwrap().keys() {
         if !supported_params(ty).contains(&key.as_str()) {
-            return Err(EsError::mapping(format!("microsearch doesn't support parameter [{key}] on [{ty}] field [{path}]")));
+            return Err(EsError::mapping(format!("Speir doesn't support parameter [{key}] on [{ty}] field [{path}]")));
         }
     }
     Ok(out)
@@ -130,7 +130,7 @@ fn dynamic_of(def: &Value, inherited: Dynamic) -> Res<Dynamic> {
         Some(Value::String(s)) if s == "true" => Dynamic::True,
         Some(Value::String(s)) if s == "false" => Dynamic::False,
         Some(Value::String(s)) if s == "strict" => Dynamic::Strict,
-        Some(o) => return Err(EsError::mapping(format!("microsearch doesn't support [dynamic: {o}]"))),
+        Some(o) => return Err(EsError::mapping(format!("Speir doesn't support [dynamic: {o}]"))),
     })
 }
 
@@ -274,7 +274,7 @@ pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
         match k {
             // Accepted because every Elasticsearch app sends them; there is always one shard and no replica.
             "number_of_shards" | "number_of_replicas" | "refresh_interval" | "analysis" => { out.insert(k.into(), v.clone()); }
-            _ => return Err(EsError::bad(format!("microsearch doesn't support index setting [{k}]"))),
+            _ => return Err(EsError::bad(format!("Speir doesn't support index setting [{k}]"))),
         }
     }
     Ok(Value::Object(out))
@@ -292,7 +292,7 @@ fn collect(node: &Value, path: &str, nested: Option<&str>, analyzers: &Analyzers
     let obj = node.as_object().ok_or_else(|| EsError::mapping(format!("expected an object for [{path}]")))?;
     for key in obj.keys() {
         if !["properties", "dynamic", "type", "enabled"].contains(&key.as_str()) {
-            return Err(EsError::mapping(format!("microsearch doesn't support [{key}] in the mapping{}", if path.is_empty() { String::new() } else { format!(" of [{path}]") })));
+            return Err(EsError::mapping(format!("Speir doesn't support [{key}] in the mapping{}", if path.is_empty() { String::new() } else { format!(" of [{path}]") })));
         }
     }
     dynamic_of(node, Dynamic::True)?;
@@ -304,14 +304,14 @@ fn collect(node: &Value, path: &str, nested: Option<&str>, analyzers: &Analyzers
         let full = if path.is_empty() { name.clone() } else { format!("{path}.{name}") };
         let def_obj = def.as_object().ok_or_else(|| EsError::mapping(format!("expected an object for [{full}]")))?;
         if def["type"] == "nested" {
-            if nested.is_some() { return Err(EsError::mapping(format!("microsearch doesn't support a nested field inside another, as [{full}] is"))) }
+            if nested.is_some() { return Err(EsError::mapping(format!("Speir doesn't support a nested field inside another, as [{full}] is"))) }
             if def_obj.contains_key("enabled") { return Err(EsError::mapping(format!("unknown parameter [enabled] on mapper [{full}] of type [nested]"))) }
             collect(def, &full, Some(&full), analyzers, visit)?;
             continue;
         }
         if def.get("properties").is_some() || def["type"] == "object" || (def_obj.contains_key("enabled") && !def_obj.contains_key("type")) {
             if def.get("type").is_some_and(|t| t != "object") {
-                return Err(EsError::mapping(format!("microsearch doesn't support field type {} (with sub-fields), used by [{full}]", def["type"])));
+                return Err(EsError::mapping(format!("Speir doesn't support field type {} (with sub-fields), used by [{full}]", def["type"])));
             }
             if def["enabled"] != false { collect(def, &full, nested, analyzers, visit)? }
             continue;

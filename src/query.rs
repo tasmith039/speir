@@ -127,7 +127,7 @@ fn at_least(o: &Opts, should: usize, required: bool) -> Res<usize> {
 }
 fn check(o: &Opts, query: &str, allowed: &[&str]) -> Res<()> {
     match o.keys().find(|k| !allowed.contains(&k.as_str()) && !["boost", "_name"].contains(&k.as_str())) {
-        Some(k) => Err(EsError::parse(format!("[{query}] query does not support [{k}] in microsearch"))),
+        Some(k) => Err(EsError::parse(format!("[{query}] query does not support [{k}] in Speir"))),
         None => Ok(()),
     }
 }
@@ -152,7 +152,7 @@ fn field_body(v: &Value, query: &str, key: &str) -> Res<(String, Opts<'static>)>
 /// "2", 2, "-1", "75%", "-25%"
 fn min_should_match(v: &Value, clauses: usize) -> Res<usize> {
     let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
-    let bad = || EsError::parse(format!("microsearch doesn't support minimum_should_match [{s}]"));
+    let bad = || EsError::parse(format!("Speir doesn't support minimum_should_match [{s}]"));
     let n = match s.trim().strip_suffix('%') {
         Some(p) => { let p: i64 = p.parse().map_err(|_| bad())?; let part = clauses as i64 * p.abs() / 100; if p < 0 { clauses as i64 - part } else { part } }
         None => { let n: i64 = s.trim().parse().map_err(|_| bad())?; if n < 0 { clauses as i64 + n } else { n } }
@@ -288,7 +288,7 @@ impl<'a> Ctx<'a> {
             }
             "intervals" => self.intervals(body),
             "nested" => self.nested(body),
-            other => Err(EsError::parse(format!("microsearch doesn't support the [{other}] query"))),
+            other => Err(EsError::parse(format!("Speir doesn't support the [{other}] query"))),
         }
     }
 
@@ -566,7 +566,7 @@ impl<'a> Ctx<'a> {
                 check(rule, "intervals", &["intervals", "max_gaps", "ordered"])?;
                 together(list()?)
             }
-            other => Err(EsError::parse(format!("microsearch doesn't support [{other}] in [intervals]; it has match, any_of and all_of"))),
+            other => Err(EsError::parse(format!("Speir doesn't support [{other}] in [intervals]; it has match, any_of and all_of"))),
         }
     }
 
@@ -725,7 +725,7 @@ impl<'a> Ctx<'a> {
             "phrase_prefix" => best_of(each(&|f| self.phrase(f, o, true))?, tie.unwrap_or(0.0)),
             "bool_prefix" => best_of(each(&|f| self.bool_prefix(f, o))?, tie.unwrap_or(1.0)),
             "cross_fields" => self.cross_fields(&fields, o)?,
-            other => return Err(EsError::parse(format!("microsearch doesn't support [multi_match] type [{other}]"))),
+            other => return Err(EsError::parse(format!("Speir doesn't support [multi_match] type [{other}]"))),
         };
         Ok(boosted(q, boost(o)?))
     }

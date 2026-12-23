@@ -1,8 +1,9 @@
 [package]
-name = "microsearch"
+name = "speir"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
+license = "MIT"
 publish = false
 description = "A small search server that speaks a strict subset of the Elasticsearch API"
 

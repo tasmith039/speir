@@ -1,14 +1,14 @@
-# microsearch for Node.js
+# Speir for Node.js
 
-Save records and search them with [microsearch](../README.md). Typed, no dependencies, Node.js 22 or newer.
+Save records and search them with [Speir](../README.md). Typed, no dependencies, Node.js 22 or newer.
 
 ```ts
-import { Microsearch } from 'microsearch-client';
+import { Speir } from 'speir';
 
 interface Book { id: string; title: string; author: string; genre: string; year: number; price: number }
 
-const ms = new Microsearch('http://localhost:9200');
-const books = ms.index<Book>('books', { title: 'text', author: 'text', genre: 'keyword', year: 'integer', price: 'double' });
+const speir = new Speir('http://localhost:9200');
+const books = speir.index<Book>('books', { title: 'text', author: 'text', genre: 'keyword', year: 'integer', price: 'double' });
 
 await books.putMany([
   { id: 'lhd', title: 'The Left Hand of Darkness', author: 'Ursula K. Le Guin', genre: 'Science Fiction', year: 1969, price: 9.5 },
@@ -24,11 +24,11 @@ There's no setup step. The index is made on first use, and fields you add to the
 
 ## Install
 
-It isn't on npm. (The package called `microsearch` there is somebody else's.) Make a file and install that:
+It isn't on npm yet. Make a file in this folder and install that in your app:
 
 ```bash
-cd tools/microsearch/node && npm install && npm pack
-cd ~/my-app && npm install ~/Repos/workbench/tools/microsearch/node/microsearch-client-0.1.0.tgz
+npm install && npm pack
+cd ~/my-app && npm install /path/to/speir/node/speir-0.1.0.tgz
 ```
 
 If your app is built somewhere else, such as in Docker, copy the `.tgz` into its repo first.
@@ -100,22 +100,22 @@ await books.deleteWhere({ year: { lt: 1900 } });
 ## Connect
 
 ```ts
-const secured = new Microsearch('http://search:9200', {
+const secured = new Speir('http://search:9200', {
   password: process.env.SEARCH_PASSWORD,
   onRequest: ({ method, path, status, ms }) => console.log(method, path, status, ms),
 });
 await secured.ready(); // waits up to 30 seconds for a server that's still starting
 ```
 
-If the server can't be reached, it tries again 3 times over 2 seconds, which covers a restart. It doesn't repeat an `insert` that may have arrived. Then you get a `ConnectionError`. Whatever the server refuses is a `MicrosearchError` with a `status` and a `reason`, or one of its kinds: `NotFoundError`, `ConflictError`, `UnsupportedError`.
+If the server can't be reached, it tries again 3 times over 2 seconds, which covers a restart. It doesn't repeat an `insert` that may have arrived. Then you get a `ConnectionError`. Whatever the server refuses is a `SpeirError` with a `status` and a `reason`, or one of its kinds: `NotFoundError`, `ConflictError`, `UnsupportedError`.
 
-`ms.request('GET', '/_cluster/health')` sends anything else. Coming from `@elastic/elasticsearch`? That works with microsearch too, so there's no need to change an app that uses it.
+`speir.request('GET', '/_cluster/health')` sends anything else. Coming from `@elastic/elasticsearch`? That works with Speir too, so there's no need to change an app that uses it.
 
 If something other than your app deletes the index while it runs, restart the app: a record saved right after that makes a new index with guessed types.
 
 ## Tests
 
 ```bash
-cargo build --release           # in tools/microsearch: the tests run against a real server
+(cd .. && cargo build --release)    # the tests run against a real server
 npm install && npm test
 ```

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { inspect } from 'node:util';
-import { BulkError, ConflictError, ConnectionError, type Index, Microsearch, MicrosearchError, NotFoundError, type RequestInfo, UnsupportedError } from '../src/index.ts';
+import { BulkError, ConflictError, ConnectionError, type Index, Speir, SpeirError, NotFoundError, type RequestInfo, UnsupportedError } from '../src/index.ts';
 import { freePort, Server } from './server.ts';
 
 interface Book { id: string; title: string; author: string; genre: string; tags: string[]; year: number; price?: number; inStock: boolean; added: Date; publisher?: { name: string; city: string } }
@@ -22,13 +22,13 @@ const FIELDS = {
 } as const;
 
 const server = new Server();
-let ms: Microsearch;
+let speir: Speir;
 let books: Index<Book>;
 let n = 0;
-before(async () => { ms = new Microsearch((await server.start()).address); });
+before(async () => { speir = new Speir((await server.start()).address); });
 after(() => server.end());
 beforeEach(async () => {
-  books = ms.index<Book>(`books-${n++}`, FIELDS);
+  books = speir.index<Book>(`books-${n++}`, FIELDS);
   await books.putMany(BOOKS, { id: 'id', refresh: true });
 });
 const ids = (page: { hits: { id: string }[] }) => page.hits.map((h) => h.id);
@@ -70,7 +70,7 @@ describe('records', () => {
     for (const id of ['.', '..', '', undefined, null, NaN, {}] as any[]) {
       for (const act of [() => books.get(id), () => books.put(id, BOOKS[0]!), () => books.delete(id), () => books.update(id, {}), () => books.deleteMany([id])]) await assert.rejects(act, (e) => e instanceof TypeError || e instanceof BulkError, String(id));
     }
-    assert.throws(() => ms.index('..'), TypeError);
+    assert.throws(() => speir.index('..'), TypeError);
     assert.equal(await books.count(), 6);
   });
 });
@@ -78,7 +78,7 @@ describe('records', () => {
 describe('many at once', () => {
   test('takes lists, generators and streams, in batches', async () => {
     const seen: RequestInfo[] = [];
-    const watched = new Microsearch(server.address, { onRequest: (r) => seen.push(r) }).index<{ sku: number; name: string }>(`many-${n++}`, { sku: 'integer', name: 'text' });
+    const watched = new Speir(server.address, { onRequest: (r) => seen.push(r) }).index<{ sku: number; name: string }>(`many-${n++}`, { sku: 'integer', name: 'text' });
     async function* lines() { for (let sku = 0; sku < 2500; sku++) yield { sku, name: `thing ${sku}` }; }
     assert.equal(await watched.putMany(lines(), { id: 'sku', refresh: true }), 2500);
     assert.equal(seen.filter((r) => r.path.endsWith('/_bulk')).length, 3);
@@ -94,7 +94,7 @@ describe('many at once', () => {
     assert.ok(e instanceof BulkError);
     assert.deepEqual([e.saved, e.stopped, e.failed.length], [2, false, 3]);
     const refused = e.failed.find((f) => f.id === 'b')!;
-    assert.equal((refused.error as MicrosearchError).status, 400);
+    assert.equal((refused.error as SpeirError).status, 400);
     assert.equal((refused.record as any).year, 'long ago');
     assert.match(e.message, /^3 failed and 2 worked/);
     assert.deepEqual([await books.has('a'), await books.has('b'), await books.has('c')], [true, false, true]);
@@ -108,7 +108,7 @@ describe('many at once', () => {
   });
 
   test('large records go in smaller batches', async () => {
-    const big = ms.index<{ id: number; text: string }>(`big-${n++}`, { id: 'integer' });
+    const big = speir.index<{ id: number; text: string }>(`big-${n++}`, { id: 'integer' });
     const list = Array.from({ length: 60 }, (_, id) => ({ id, text: 'x'.repeat(2_500_000) }));
     assert.equal(await big.putMany(list, { id: 'id', refresh: true }), 60); // 150 MB, more than one request may have
     assert.equal((await big.get(59))!.text.length, 2_500_000);
@@ -201,7 +201,7 @@ describe('search', () => {
   });
 
   test('all reads everything once, also when many share a sort value', async () => {
-    const many = ms.index<{ id: number; group: string }>(`walk-${n++}`, { id: 'integer', group: 'keyword' });
+    const many = speir.index<{ id: number; group: string }>(`walk-${n++}`, { id: 'integer', group: 'keyword' });
     await many.putMany(Array.from({ length: 1234 }, (_, id) => ({ id, group: `g${id % 3}` })), { id: 'id', refresh: true });
     for (const walk of [{}, { sort: 'group' as const }, { sort: '-group' as const, batch: 100 }, { sort: '-id' as const, batch: 1234 }]) {
       const seen = await Array.fromAsync(many.all(walk));
@@ -266,39 +266,39 @@ test('mistakes are errors, not other answers', async () => {
   await assert.rejects(books.count({ sort: 'year' } as any), /no option "sort"/);
   await assert.rejects(Array.fromAsync(books.all({ page: 2 } as any)), /no option "page"/);
   await assert.rejects(books.putMany(BOOKS, {} as any), /needs to know the ids/);
-  await assert.rejects(books.put('1', { ...BOOKS[0]!, year: 'x' as any }), (e: any) => e instanceof MicrosearchError && e.status === 400 && /PUT/.test(e.message));
-  await assert.rejects(books.query({ query: { function_score: {} } }), MicrosearchError);
+  await assert.rejects(books.put('1', { ...BOOKS[0]!, year: 'x' as any }), (e: any) => e instanceof SpeirError && e.status === 400 && /PUT/.test(e.message));
+  await assert.rejects(books.query({ query: { function_score: {} } }), SpeirError);
   await assert.rejects(books.query({ explain: true }), UnsupportedError);
   await assert.rejects(books.query({ query: { multi_match: { query: 'wizrd ear', fields: ['title'], type: 'bool_prefix', fuzziness: 'AUTO' } } }), UnsupportedError);
-  assert.throws(() => ms.index('x', { a: {} } as any), /needs a type/);
-  assert.throws(() => new Microsearch('localhost:9200'), TypeError);
+  assert.throws(() => speir.index('x', { a: {} } as any), /needs a type/);
+  assert.throws(() => new Speir('localhost:9200'), TypeError);
 });
 
 describe('the index', () => {
   test('is made on first use, with the declared fields only', async () => {
-    const fresh = ms.index<{ a: string; b?: string }>(`fresh-${n++}`, { a: 'keyword' });
+    const fresh = speir.index<{ a: string; b?: string }>(`fresh-${n++}`, { a: 'keyword' });
     assert.equal(await fresh.exists(), false);
     assert.equal((await fresh.search()).total, 0);
     await fresh.put('1', { a: 'x', b: 'kept' }, { refresh: true });
     assert.deepEqual(await fresh.get('1'), { a: 'x', b: 'kept' });
-    const mapping = await ms.request('GET', `/${fresh.name}/_mapping`);
+    const mapping = await speir.request('GET', `/${fresh.name}/_mapping`);
     assert.deepEqual(mapping[fresh.name].mappings, { dynamic: false, properties: { a: { type: 'keyword' } } });
   });
 
   test('gets new fields added, and says so when a type was changed', async () => {
     const name = `grow-${n++}`;
-    await ms.index(name, { a: 'keyword' }).put('1', { a: 'x', b: 2 });
-    const later = ms.index(name, { a: 'keyword', b: 'integer' });
+    await speir.index(name, { a: 'keyword' }).put('1', { a: 'x', b: 2 });
+    const later = speir.index(name, { a: 'keyword', b: 'integer' });
     await later.put('2', { a: 'y', b: 3 }, { refresh: true });
     assert.deepEqual(ids(await later.search({ where: { b: { gte: 0 } } })), ['2']);
-    const changed = ms.index(name, { a: 'integer' });
+    const changed = speir.index(name, { a: 'integer' });
     await assert.rejects(changed.count(), /cannot be changed from type \[keyword\] to \[integer\]/);
     await changed.clear();
     assert.equal(await changed.count(), 0);
   });
 
   test('is made only once when many requests start together', async () => {
-    const fresh = ms.index(`race-${n++}`, { a: 'keyword' }), other = ms.index(fresh.name, { a: 'keyword' });
+    const fresh = speir.index(`race-${n++}`, { a: 'keyword' }), other = speir.index(fresh.name, { a: 'keyword' });
     await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? fresh : other).put(i, { a: 'x' })));
     await fresh.refresh();
     assert.equal(await fresh.count({ where: { a: 'x' } }), 20);
@@ -306,7 +306,7 @@ describe('the index', () => {
 
   test('is checked once however often you ask for it, and dropping it is noticed everywhere', async () => {
     const seen: string[] = [];
-    const client = new Microsearch(server.address, { onRequest: (r) => seen.push(r.method) });
+    const client = new Speir(server.address, { onRequest: (r) => seen.push(r.method) });
     const get = () => client.index(`shared-${n}`, { a: 'keyword' });
     const kept = get();
     for (let i = 0; i < 5; i++) await get().put(i, { a: 'x' });
@@ -317,7 +317,7 @@ describe('the index', () => {
   });
 
   test('comes back after something else deleted it', async () => {
-    await ms.request('DELETE', `/${books.name}`);
+    await speir.request('DELETE', `/${books.name}`);
     assert.equal(await books.count({ where: { genre: 'Fantasy' } }), 0);
     await books.putMany(BOOKS, { id: 'id', refresh: true });
     assert.equal(await books.count({ where: { genre: 'Fantasy' } }), 3);
@@ -327,18 +327,18 @@ describe('the index', () => {
   });
 
   test('works without declared fields', async () => {
-    const loose = ms.index(`loose-${n++}`);
+    const loose = speir.index(`loose-${n++}`);
     await assert.rejects(loose.search(), NotFoundError);
     await assert.rejects(loose.get('1'), NotFoundError);
     await loose.put('1', { name: 'Steel Kettle', price: 30 }, { refresh: true });
     assert.equal((await loose.search({ text: 'ketle', fields: ['name'], where: { price: { lt: 50 }, 'name.keyword': 'Steel Kettle' } })).records[0]!.name, 'Steel Kettle');
     await assert.rejects(loose.search({ text: 'kettle' }), /which fields/);
     await assert.rejects(loose.clear(), TypeError);
-    assert.ok((await ms.indexes()).some((i) => i.name === loose.name && i.records === 1 && i.bytes > 0));
+    assert.ok((await speir.indexes()).some((i) => i.name === loose.name && i.records === 1 && i.bytes > 0));
   });
 
   test('takes your own analyzer', async () => {
-    const plural = ms.index<{ name: string }>(`plural-${n++}`, { name: { type: 'text', analyzer: 'mine' } }, { settings: { analysis: { analyzer: { mine: { type: 'custom', tokenizer: 'standard', filter: ['lowercase', 'porter_stem'] } } } } });
+    const plural = speir.index<{ name: string }>(`plural-${n++}`, { name: { type: 'text', analyzer: 'mine' } }, { settings: { analysis: { analyzer: { mine: { type: 'custom', tokenizer: 'standard', filter: ['lowercase', 'porter_stem'] } } } } });
     await plural.put('1', { name: 'Kettles' }, { refresh: true });
     assert.equal((await plural.search({ text: 'kettle', typos: false })).total, 1);
   });
@@ -346,16 +346,16 @@ describe('the index', () => {
 
 describe('the connection', () => {
   test('password', async () => {
-    const locked = await new Server({ MICROSEARCH_PASSWORD: 'pä:ss/word' }).start();
+    const locked = await new Server({ SPEIR_PASSWORD: 'pä:ss/word' }).start();
     try {
-      await assert.rejects(new Microsearch(locked.address).indexes(), (e: any) => e.status === 401);
-      await assert.rejects(new Microsearch(locked.address).ready(), (e: any) => e.status === 401);
-      const ok = new Microsearch(locked.address, { password: 'pä:ss/word' });
+      await assert.rejects(new Speir(locked.address).indexes(), (e: any) => e.status === 401);
+      await assert.rejects(new Speir(locked.address).ready(), (e: any) => e.status === 401);
+      const ok = new Speir(locked.address, { password: 'pä:ss/word' });
       assert.deepEqual(await ok.indexes(), []);
-      assert.deepEqual(await new Microsearch(locked.address.replace('//', `//elastic:${encodeURIComponent('pä:ss/word')}@`)).indexes(), []);
+      assert.deepEqual(await new Speir(locked.address.replace('//', `//elastic:${encodeURIComponent('pä:ss/word')}@`)).indexes(), []);
       assert.doesNotMatch(inspect(ok, { depth: 9, showHidden: true }) + inspect(ok.index('x'), { depth: 9, showHidden: true }), /Basic|word/);
       await locked.stop();
-      const e = await new Microsearch(locked.address, { password: 'pä:ss/word', retries: 0 }).indexes().catch((e) => e);
+      const e = await new Speir(locked.address, { password: 'pä:ss/word', retries: 0 }).indexes().catch((e) => e);
       assert.ok(e instanceof ConnectionError);
       assert.doesNotMatch(inspect(e, { depth: 9 }), /Basic|ss\/word/);
     } finally { await locked.end(); }
@@ -365,8 +365,8 @@ describe('the connection', () => {
     const slow = new Server();
     slow.port = await freePort();
     try {
-      const client = new Microsearch(slow.address);
-      await assert.rejects(new Microsearch(slow.address, { retries: 0 }).ready({ timeout: 300 }), /Is it running/);
+      const client = new Speir(slow.address);
+      await assert.rejects(new Speir(slow.address, { retries: 0 }).ready({ timeout: 300 }), /Is it running/);
       setTimeout(() => slow.launch(), 500);
       await client.ready();
       const things = client.index<{ n: number }>('things', { n: 'integer' });
@@ -384,7 +384,7 @@ describe('the connection', () => {
     const flaky = createServer((req, res) => { calls++; req.resume(); if (calls === 1) req.socket.destroy(); else res.setHeader('content-type', 'application/json').end('{"count":1,"_id":"1"}'); }).listen(0, '127.0.0.1');
     await new Promise((r) => flaky.once('listening', r));
     try {
-      const thing = new Microsearch(`http://127.0.0.1:${(flaky.address() as any).port}`).index('t');
+      const thing = new Speir(`http://127.0.0.1:${(flaky.address() as any).port}`).index('t');
       assert.equal(await thing.count(), 1);
       assert.equal(calls, 2);
       calls = 0;
@@ -397,8 +397,8 @@ describe('the connection', () => {
     const odd = createServer((req, res) => { if (req.url === '/slow/_count') return; res.statusCode = 302; res.setHeader('location', '/login'); res.end('<html>'); }).listen(0, '127.0.0.1');
     await new Promise((r) => odd.once('listening', r));
     try {
-      const at = new Microsearch(`http://127.0.0.1:${(odd.address() as any).port}`, { timeout: 200 });
-      await assert.rejects(at.indexes(), /status 302 .* Is that microsearch\?/);
+      const at = new Speir(`http://127.0.0.1:${(odd.address() as any).port}`, { timeout: 200 });
+      await assert.rejects(at.indexes(), /status 302 .* Is that Speir\?/);
       await assert.rejects(at.index('slow').count(), /no answer within 0.2 seconds/);
     } finally { odd.closeAllConnections(); odd.close(); }
   });
@@ -410,7 +410,7 @@ describe('the connection', () => {
 
   test('onRequest sees every request', async () => {
     const seen: RequestInfo[] = [];
-    const watched = new Microsearch(server.address, { onRequest: (r) => seen.push(r) }).index(books.name);
+    const watched = new Speir(server.address, { onRequest: (r) => seen.push(r) }).index(books.name);
     await watched.count({ where: { genre: 'Fantasy' } });
     assert.deepEqual([seen.length, seen[0]!.method, seen[0]!.path, seen[0]!.status], [1, 'POST', `/${books.name}/_count`, 200]);
     assert.match(seen[0]!.body!, /Fantasy/);

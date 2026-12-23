@@ -1,4 +1,6 @@
-# microsearch
+# Speir
+
+*Speir* (say "speer") is Scots for "to ask", from an Old English word for following a track.
 
 A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
 One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 4,200 lines.
@@ -6,8 +8,8 @@ One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MI
 **A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again.
 
 ```bash
-docker build -t microsearch .
-docker run -d --name microsearch -p 127.0.0.1:9200:9200 -v microsearch:/data --memory 512m microsearch
+docker build -t speir .
+docker run -d --name speir -p 127.0.0.1:9200:9200 -v speir:/data --memory 512m speir
 ```
 
 ```bash
@@ -20,7 +22,7 @@ Without Docker: `cargo run --release` (Rust 1.88+).
 From Node.js, with [its own small library](node/README.md):
 
 ```ts
-const books = new Microsearch().index<Book>('books', { title: 'text', genre: 'keyword', year: 'integer' });
+const books = new Speir().index<Book>('books', { title: 'text', genre: 'keyword', year: 'integer' });
 await books.put('1', { title: 'The Left Hand of Darkness', genre: 'Science Fiction', year: 1969 });
 await books.search({ text: 'drakness', where: { year: { gte: 1960 } }, sort: '-year', counts: ['genre'] });
 ```
@@ -46,16 +48,16 @@ Keep reports like number 10 tied to a search: over all 5 million records it took
 
 | Setting | Default | |
 | --- | --- | --- |
-| `MICROSEARCH_LISTEN` | `127.0.0.1:9200` | `0.0.0.0:9200` in the Docker image |
-| `MICROSEARCH_DATA` | `data` | `/data` in the image. To back it up, stop the server and copy the folder |
-| `MICROSEARCH_PASSWORD` | none | Turns on basic auth. Without it, anyone who can reach the port can read and delete everything |
-| `MICROSEARCH_USERNAME` | `elastic` | |
+| `SPEIR_LISTEN` | `127.0.0.1:9200` | `0.0.0.0:9200` in the Docker image |
+| `SPEIR_DATA` | `data` | `/data` in the image. To back it up, stop the server and copy the folder |
+| `SPEIR_PASSWORD` | none | Turns on basic auth. Without it, anyone who can reach the port can read and delete everything |
+| `SPEIR_USERNAME` | `elastic` | |
 
 ## Against the others
 
 1 million generated product records (506 MB), in Docker on an M2 MacBook Air, one engine at a time. Memory is what `docker stats` shows. Times are the median in milliseconds.
 
-| | microsearch | Elasticsearch 9.6 (512 MB heap) | Typesense 30.2 | SeaSearch 1.0.9 |
+| | Speir | Elasticsearch 9.6 (512 MB heap) | Typesense 30.2 | SeaSearch 1.0.9 |
 | --- | --- | --- | --- | --- |
 | Memory, searching | **62 MB** | 950 MB | 1,118 MB | 61 MB |
 | Memory, peak while loading | **337 MB** | 1,236 MB | 1,115 MB | 546 MB |
@@ -86,7 +88,7 @@ Searches during a big import are slower: 1 in 20 took over 100 ms in some steps 
 
 An app that finds cakes by their layers ("a gluten-free sponge, then somewhere above it a lemon filling") and counts what could go in every gap. It needs `intervals` across three lists that line up, `nested` product attributes, and `filters` with a bucket per choice, dozens of searches per request. Its own 16 acceptance tests pass on both engines without changing the app, and 500 random requests over 1 million cakes gave the same 500 responses.
 
-| 1 million cakes, 5 to 12 layers each | microsearch, 256 MB limit | Elasticsearch 9.6, 1 GB heap |
+| 1 million cakes, 5 to 12 layers each | Speir, 256 MB limit | Elasticsearch 9.6, 1 GB heap |
 | --- | --- | --- |
 | Memory, highest seen | **158 MB** | 2.5 GB |
 | Loading | 59 s | **52 s** |
@@ -139,3 +141,9 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 `compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 30 are the unsupported ones, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` has the benchmark, `bench/stress.py` the stress test and `bench/chart.py` its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
+
+## License
+
+[MIT](LICENSE): use it, change it and sell it as you like. Tantivy, which it's built on, is MIT too.
+
+Speir has nothing to do with Elastic. Elasticsearch is a trademark of Elasticsearch B.V.

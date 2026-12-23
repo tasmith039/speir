@@ -7,10 +7,10 @@ COPY src src
 RUN touch src/main.rs && cargo build --release --locked && mkdir /data
 
 FROM gcr.io/distroless/cc-debian13:nonroot
-COPY --from=build /src/target/release/microsearch /microsearch
+COPY --from=build /src/target/release/speir /speir
 COPY --from=build --chown=nonroot:nonroot /data /data
-ENV MICROSEARCH_LISTEN=0.0.0.0:9200 MICROSEARCH_DATA=/data
+ENV SPEIR_LISTEN=0.0.0.0:9200 SPEIR_DATA=/data
 VOLUME /data
 EXPOSE 9200
-HEALTHCHECK --interval=30s --timeout=3s --start-period=30s CMD ["/microsearch", "health"]
-ENTRYPOINT ["/microsearch"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=30s CMD ["/speir", "health"]
+ENTRYPOINT ["/speir"]
