@@ -1,0 +1,1 @@
+{"one word": {"p50": 1.7, "p95": 2.3, "n": 150}, "two words (both)": {"p50": 1.9, "p95": 3.0, "n": 150}, "word + filters + sort": {"p50": 2.3, "p95": 3.0, "n": 150}, "typo": {"p50": 1.8, "p95": 3.6, "n": 150}, "autocomplete prefix": {"p50": 1.5, "p95": 2.9, "n": 150}, "facets over all 1M": {"p50": 16.3, "p95": 17.1, "n": 150}, "word + facets": {"p50": 2.1, "p95": 4.1, "n": 150}}

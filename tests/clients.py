@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Use microsearch through the official Python client:
+
+    uv run --no-project --with 'elasticsearch==9.*' tests/clients.py
+"""
+import elasticsearch
+from elasticsearch import helpers
+from server import Server
+
+with Server(env={'MICROSEARCH_PASSWORD': 'secret'}) as server:
+    es = elasticsearch.Elasticsearch(f'http://127.0.0.1:{server.port}', basic_auth=('elastic', 'secret'))
+    assert es.ping() and es.info()['version']['number']
+    es.indices.create(index='books', mappings={'properties': {'title': {'type': 'text'}, 'year': {'type': 'integer'}, 'genre': {'type': 'keyword'}}})
+    assert es.indices.exists(index='books') and not es.indices.exists(index='films')
+    es.index(index='books', id='1', document={'title': 'Dune', 'year': 1965, 'genre': 'scifi'}, refresh=True)
+    assert es.get(index='books', id='1')['_source']['title'] == 'Dune'
+    es.update(index='books', id='1', doc={'year': 1966})
+    assert es.get(index='books', id='1')['_source'] == {'title': 'Dune', 'year': 1966, 'genre': 'scifi'}
+    try: es.create(index='books', id='1', document={}); raise SystemExit('create should have failed')
+    except elasticsearch.ConflictError: pass
+    try: es.get(index='books', id='nope'); raise SystemExit('get should have failed')
+    except elasticsearch.NotFoundError: pass
+    try: es.search(index='books', query={'more_like_this': {'like': 'Dune'}}); raise SystemExit('should be unsupported')
+    except elasticsearch.BadRequestError as e: assert 'microsearch' in str(e), e
+    done, failed = helpers.bulk(es, ({'_index': 'books', '_id': str(i), 'title': f'Book {i}', 'year': 1900 + i % 100, 'genre': 'novel'} for i in range(2, 5002)), refresh=True)
+    assert (done, failed) == (5000, []), (done, failed)
+    assert es.count(index='books')['count'] == 5001
+    r = es.search(index='books', query={'match': {'title': 'dune'}}, aggs={'g': {'terms': {'field': 'genre'}}}, sort=[{'year': 'asc'}])
+    assert r['hits']['total']['value'] == 1 and r['aggregations']['g']['buckets'][0]['key'] == 'scifi'
+    assert es.mget(index='books', ids=['1', '2'])['docs'][1]['found']
+    assert len(es.msearch(searches=[{'index': 'books'}, {'size': 1}, {'index': 'books'}, {'size': 2}])['responses'][1]['hits']['hits']) == 2
+    assert es.delete_by_query(index='books', query={'range': {'year': {'lt': 1950}}}, refresh=True)['deleted'] == 2500
+    es.delete(index='books', id='1')
+    es.indices.delete(index='books')
+    assert es.cluster.health()['status'] == 'green' and es.cat.indices(format='json') == []
+    es.close()
+print(f'official client {elasticsearch.__versionstr__}: all fine')

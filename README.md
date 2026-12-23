@@ -1,1 +1,115 @@
-# speir
+# microsearch
+
+A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
+One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 3,300 lines.
+
+**A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again.
+
+```bash
+docker build -t microsearch .
+docker run -d --name microsearch -p 127.0.0.1:9200:9200 -v microsearch:/data --memory 512m microsearch
+```
+
+```bash
+curl -H 'content-type: application/json' 'localhost:9200/books/_doc/1?refresh=true' -XPUT -d '{"title": "The Left Hand of Darkness", "year": 1969}'
+curl -H 'content-type: application/json' localhost:9200/books/_search -d '{"query": {"match": {"title": {"query": "drakness", "fuzziness": "AUTO"}}}}'
+```
+
+Without Docker: `cargo run --release` (Rust 1.88+).
+
+## Examples
+
+`examples/run.py` loads 22 products and runs ten searches on them, from simple to complex. Each one is a file you can also send with `curl`. The times are from 5 million generated records with 256 MB of memory.
+
+| | The person | Uses | Median | 19 in 20 within |
+| --- | --- | --- | --- | --- |
+| [1](examples/01-all-words.json) | wants both words in the title | `match` with `operator: and` | 1 ms | 14 ms |
+| [2](examples/02-typos.json) | misspells them | `fuzziness: AUTO` | 21 ms | 27 ms |
+| [3](examples/03-as-you-type.json) | sees results while typing | `match_bool_prefix` | 2 ms | 3 ms |
+| [4](examples/04-filters-and-sort.json) | narrows by category, price and stock, cheapest first | `bool` filters, `range`, `sort` | 7 ms | 76 ms |
+| [5](examples/05-title-counts-more.json) | searches everywhere, but the title counts more and plurals match | `multi_match` with `title^3`, `english` analyzer | 4 ms | 8 ms |
+| [6](examples/06-phrase-without.json) | wants a near-exact phrase without certain words | `match_phrase` with `slop`, `must_not` | 3 ms | 5 ms |
+| [7](examples/07-preferences.json) | gets in-stock, well-rated and recent items first, with nothing hidden | `should` with boosts, date math | 42 ms | 47 ms |
+| [8](examples/08-endless-scrolling.json) | scrolls on and on, newest first | `sort` with `search_after` | 6 ms | 12 ms |
+| [9](examples/09-sidebar-with-counts.json) | picks a category while the sidebar still counts the others | `post_filter`, nested `aggs` | 10 ms | 21 ms |
+| [10](examples/10-monthly-report.json) | reads a monthly report on what matches | `date_histogram`, `stats`, `cardinality`, `terms` | 16 ms | 33 ms |
+
+Keep reports like number 10 tied to a search: over all 5 million records it took 565 ms, and more memory doesn't help.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `MICROSEARCH_LISTEN` | `127.0.0.1:9200` | `0.0.0.0:9200` in the Docker image |
+| `MICROSEARCH_DATA` | `data` | `/data` in the image. To back it up, stop the server and copy the folder |
+| `MICROSEARCH_PASSWORD` | none | Turns on basic auth. Without it, anyone who can reach the port can read and delete everything |
+| `MICROSEARCH_USERNAME` | `elastic` | |
+
+## Against the others
+
+1 million generated product records (506 MB), in Docker on an M2 MacBook Air, one engine at a time. Memory is what `docker stats` shows. Times are the median in milliseconds.
+
+| | microsearch | Elasticsearch 9.6 (512 MB heap) | Typesense 30.2 | SeaSearch 1.0.9 |
+| --- | --- | --- | --- | --- |
+| Memory, searching | **62 MB** | 950 MB | 1,118 MB | 61 MB |
+| Memory, peak while loading | **337 MB** | 1,236 MB | 1,115 MB | 546 MB |
+| Loading | 22 s | **19 s** | 72 s | 818 s |
+| Disk | 518 MB | **448 MB** | 1,151 MB | 2,319 MB |
+| One word | **1.0** | 1.7 | 2.7 | 4.8 |
+| Word + 3 filters + sort | **2.3** | **2.3** | 76 | 90 |
+| One typo | **1.8** | **1.8** | 2.6 | 4.3 |
+| Counts by category and brand, all records | **13** | 16 | 448 | 436 |
+
+With `--memory 128m` it still searches and takes steady updates on 1 million records at the same speed. Give it `512m` for bulk loading: with `256m` it ran out of memory after 750,000 records when it was also being searched (nothing was lost).
+
+## How far it goes
+
+`bench/stress.py` adds 150,000 records at a time and times every kind of search after each step. "Too slow" is when 1 in 20 searches takes over 100 ms, three steps in a row.
+
+| | 1 GB of memory | 256 MB of memory |
+| --- | --- | --- |
+| Counts over every record | 9 million records | 5 million |
+| Word + filters + sort, the slowest ordinary search | about 23 million (estimate; 94 ms at 20 million) | 18 million |
+| One word | 14 ms at 20 million | 23 ms at 20 million |
+
+![Search time as records are added](bench/results/stress.png)
+
+Searches during a big import are slower: 1 in 20 took over 100 ms in some steps from 450,000 records on, and in nearly every step from 5.7 million. Adding 150,000 records took 3 to 5 seconds at every size, plus up to a minute of merging files afterwards. The test ended at 20.1 million records because the disk was full. Allow about 0.5 GB of disk per million records, and a few GB spare for merging.
+
+## What works
+
+- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`), match_phrase, match_phrase_prefix, match_bool_prefix, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, match_all, match_none.
+- **Searches:** sort, from/size, search_after, `_source` filtering, post_filter, min_score. Hit counts are always exact.
+- **Aggregations**, nested as deep as you like: terms, range, histogram, date_histogram, filter, filters, missing, avg, min, max, sum, stats, value_count, cardinality (exact).
+- **Fields:** text, keyword, long, integer, short, byte, double, float, boolean, date, object, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`).
+- **Analyzers:** standard, english, whitespace, keyword, and custom ones made of standard/whitespace/keyword with lowercase, asciifolding, stop and porter_stem.
+- **Requests:** index create/get/delete/exists, `_mapping`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_delete_by_query`, `_analyze`, `_refresh`, `_cluster/health`, `_cat/indices`.
+
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: nested fields, highlighting, suggesters, query_string, function_score, percentiles, synonyms, n-grams, geo, vectors, scripts, aliases, several indexes in one search, scroll, security beyond one password, and more than one server.
+
+## Where it differs from Elasticsearch
+
+- A missing sort value comes back as `null`, not as the largest possible number.
+- A record deleted and added again starts at `_version` 1.
+- In a `terms` aggregation with `min_doc_count`, `sum_other_doc_count` counts every record left out.
+- A phrase with `slop` can't have the same word twice (an error).
+- Thai, Lao, Khmer and Burmese text is split into letters instead of phrases, and some rare symbols are skipped.
+- `refresh_interval` and shard settings are accepted and do nothing. New records can be found within a second, or at once with `?refresh=true`.
+
+## How it works
+
+- A write is confirmed once it's in a log on disk (fsync). Commits to the index happen every second, and a restart replays whatever the last commit didn't have.
+- Tantivy's fields are fixed when an index is made. So each index has spare numbered fields that new ones are assigned to, and it is rebuilt with twice as many when they run out (0.2 s for a small index, 25 s for a million records; searches carry on, writes wait).
+- Records with the same score or sort value come back in the order they were written, so paging doesn't shuffle them.
+- Index files are read through the system's file cache with read-ahead off. With it on, searches under a tight memory limit took 80 ms instead of 1.
+
+## Tests
+
+```bash
+cargo test && cargo build --release
+tests/compat.py        # 303 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
+uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
+```
+
+`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 277 give the same answer, the ten examples among them; the other 26 are the unsupported ones, and must give an error. To add a case, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+
+`bench/bench.py` has the benchmark, `bench/stress.py` the stress test and `bench/chart.py` its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.

@@ -1,0 +1,113 @@
+OK    query     match_all                          1000000 hits
+OK    query     match                              16357 hits
+OK    query     match operator and                 1437 hits
+OK    query     match minimum_should_match         2854 hits
+OK    query     match fuzziness 1                  231 hits
+OK    query     match fuzziness AUTO               330 hits
+OK    query     multi_match                        1520 hits
+DIFF  query     multi_match boosts (title^3)       ES 1520 hits, SeaSearch 1289
+DIFF  query     multi_match cross_fields           ES 42 hits, SeaSearch 32
+DIFF  query     multi_match bool_prefix            ES 36585 hits, SeaSearch 3236
+OK    query     match_phrase                       55 hits
+DIFF  query     match_phrase_prefix                ES 10 hits, SeaSearch 54
+OK    query     match_bool_prefix                  16473 hits
+OK    query     term keyword                       137401 hits
+OK    query     term {value}                       137401 hits
+OK    query     term boolean                       799747 hits
+OK    query     term number                        25131 hits
+OK    query     terms                              233624 hits
+OK    query     range number                       215304 hits
+OK    query     range date                         155207 hits
+FAIL  query     range date short format            HTTP 400 {"error": {"type": "x_content_parse_exception", "reason": "[range] failed to parse field", "cause": "type: x_content_parse_exception, reason: [range] 
+FAIL  query     range date math (now-)             HTTP 400 {"error": {"type": "x_content_parse_exception", "reason": "[range] failed to parse field", "cause": "type: x_content_parse_exception, reason: [range] 
+OK    query     prefix                             8663 hits
+OK    query     wildcard                           330 hits
+OK    query     regexp                             1300 hits
+OK    query     fuzzy                              231 hits
+FAIL  query     exists                             HTTP 400 {"error": {"type": "x_content_parse_exception", "reason": "[exists] failed to parse field", "cause": "type: not_implemented, reason: [exists] query do
+OK    query     ids                                3 hits
+DIFF  query     query_string                       ES 33 hits, SeaSearch 137599
+DIFF  query     simple_query_string                ES 63 hits, SeaSearch 0
+OK    query     bool must/filter/must_not/should   1110 hits
+FAIL  query     constant_score                     HTTP 400 {"error": {"type": "parsing_exception", "reason": "[constant_score] query doesn't support"}}
+FAIL  query     boosting                           HTTP 400 {"error": {"type": "x_content_parse_exception", "reason": "[boosting] failed to parse field", "cause": "type: not_implemented, reason: [boosting] quer
+FAIL  query     dis_max                            HTTP 400 {"error": {"type": "parsing_exception", "reason": "[dis_max] query doesn't support"}}
+FAIL  query     function_score                     HTTP 400 {"error": {"type": "parsing_exception", "reason": "[function_score] query doesn't support"}}
+FAIL  query     script_score                       HTTP 400 {"error": {"type": "parsing_exception", "reason": "[script_score] query doesn't support"}}
+OK    option    sort + from/size                   
+OK    option    sort by date                       
+DIFF  option    search_after paging                ES ["40000", "470566", "297518", "571783", "769684"] | SeaSearch ["274592", "631581", "129165", "766684", "90804"]
+OK    option    _source includes                   
+OK    option    fields                             
+FAIL  option    highlight                          missing from the response (KeyError('highlight'))
+OK    option    collapse                           
+DIFF  option    post_filter                        ES 144 | SeaSearch 1520
+DIFF  option    relevance: same top 10             0 of 10 shared
+FAIL  option    typo suggester (suggest)           missing from the response (KeyError('suggest'))
+OK    agg       terms                              
+DIFF  agg       terms on array                     ES [["eunuchry", 5782, {}], ["unpeopled", 5754, {}], ["overexpand", 5752, {}], ["broiderer", 5750, {}], ["selenotropy", 5744, {}], [" | SeaSearch [["ametria", 5591, {}], ["aidenn", 5547, {}], ["alodialism", 5483, {}], ["arrhythmy", 5438, {}], ["apophyseal", 5434, {}], ["alluv
+OK    agg       terms + avg sub-agg                
+OK    agg       avg                                
+OK    agg       min                                
+OK    agg       max                                
+OK    agg       sum                                
+FAIL  agg       stats                              missing from the response (KeyError('aggregations'))
+OK    agg       cardinality                        
+DIFF  agg       range                              ES [["*-20", 215304, {}], ["20.0-40", 299205, {}], ["40.0-*", 154383, {}]] | SeaSearch [["[0.000000,20.000000", 215304, {}], ["[20.000000,40.00000", 299205, {}], ["[40.000000,0.000000", 0, {}]]
+OK    agg       histogram                          
+OK    agg       date_histogram (month)             
+FAIL  agg       filter agg                         missing from the response (KeyError('aggregations'))
+FAIL  agg       filters agg                        missing from the response (KeyError('aggregations'))
+FAIL  agg       percentiles                        missing from the response (KeyError('aggregations'))
+FAIL  agg       top_hits                           missing from the response (KeyError('aggregations'))
+OK    index     create with mapping                
+OK    index     HEAD index exists                  
+OK    index     HEAD missing index -> 404          
+FAIL  index     GET index                          ES True | SeaSearch False HTTP 404 404 page not found
+DIFF  index     GET mapping                        ES ['addr', 'items', 'n', 'name'] | SeaSearch ['@timestamp', '_id', 'addr', 'items', 'n', 'name'] HTTP 200 {"compat": {"mappings": {"properties": {"@timestamp": {"type": "date"}, "_id": {"type": "keyword"}, "
+OK    doc       PUT _doc/id                        
+OK    doc       PUT ?refresh=true, visible at once 
+OK    doc         ...search immediately            
+FAIL  doc       GET _doc/id                        ES Red Lamp | SeaSearch bad response TypeError("string indices must be integers, not 'str'") HTTP 404 404 page not found
+OK    doc       GET missing doc -> 404             
+FAIL  doc       _mget                              ES 2 | SeaSearch bad response TypeError("string indices must be integers, not 'str'") HTTP 404 404 page not found
+DIFF  doc       _create existing -> 409            ES 201 | SeaSearch 200 HTTP 200 {"message": "ok", "id": "32", "_id": "32", "_index": "compat", "_version": 1, "_seq_no": 0, "_primary
+OK    doc       _update partial (status only)      
+DIFF  doc         ...keeps the other fields        ES {'name': 'Upd', 'n': 22} | SeaSearch {'doc': {'n': 22}} HTTP 200 {"took": 0, "timed_out": false, "hits": {"total": {"value": 1}, "max_score": 0, "hits": [{"_index": "
+FAIL  doc       _update with upsert                ES True | SeaSearch False HTTP 500 {"error": "id not found"}
+OK    doc       _update with script                
+DIFF  doc         ...script result                 ES {'name': 'Scr', 'n': 6} | SeaSearch {'script': {'source': 'ctx._source.n += 5'}} HTTP 200 {"took": 0, "timed_out": false, "hits": {"total": {"value": 1}, "max_score": 0, "hits": [{"_index": "
+OK    doc       _bulk index/update/delete          
+FAIL  doc       _bulk delete, index only in URL    ES True | SeaSearch False HTTP 500 
+DIFF  doc         ...bulk partial update result    ES {'name': 'Green Desk', 'n': 100} | SeaSearch {'doc': {'n': 100}} HTTP 200 {"took": 0, "timed_out": false, "hits": {"total": {"value": 1}, "max_score": 0, "hits": [{"_index": "
+DIFF  doc         ...bulk delete result            ES 0 | SeaSearch 1 HTTP 200 {"took": 0, "timed_out": false, "hits": {"total": {"value": 1}, "max_score": 0, "hits": [{"_index": "
+OK    doc       sub-field name.raw                 
+OK    doc       object field addr.city             
+FAIL  doc       nested query                       ES 0 | SeaSearch None HTTP 400 {"error": {"type": "parsing_exception", "reason": "[nested] query doesn't support"}}
+OK    doc       new field added on the fly         
+OK    doc         ...and searchable                
+DIFF  doc         ...dynamic colour.keyword        ES 1 | SeaSearch 0 HTTP 200 {"took": 0, "timed_out": false, "hits": {"total": {"value": 0}, "max_score": 0, "hits": []}}
+OK    doc       _delete_by_query                   
+FAIL  doc       _update_by_query                   ES True | SeaSearch False HTTP 404 404 page not found
+OK    doc       DELETE _doc                        
+FAIL  api       _count                             ES 96223 | SeaSearch bad response TypeError("string indices must be integers, not 'str'") HTTP 404 404 page not found
+FAIL  api       GET _search with body              ES 96223 | SeaSearch None HTTP 404 404 page not found
+OK    api       _msearch                           
+OK    api       _analyze                           
+OK    api       _analyze english (stemming)        
+DIFF  api       scroll                             ES True | SeaSearch False HTTP 200 {"took": 60, "timed_out": false, "hits": {"total": {"value": 1000000}, "max_score": 1, "hits": [{"_in
+FAIL  api       point in time                      ES True | SeaSearch False HTTP 404 404 page not found
+OK    api       _aliases add                       
+OK    api       search through alias               
+OK    api       _index_template                    
+FAIL  api       _cluster/health                    ES True | SeaSearch False HTTP 404 404 page not found
+FAIL  api       _cat/indices                       ES True | SeaSearch False HTTP 404 404 page not found
+FAIL  api       _reindex                           ES True | SeaSearch False HTTP 404 404 page not found
+FAIL  index     custom synonym analyzer            TEST INVALID HTTP 400 {"error": {"root_cause": [{"type": "resource_already_exists_exception", "reason": "index [compatsyn/kAaL2uCrThys0C0TXGJ9ow] already exists", "index_uu
+FAIL  index     edge_ngram analyzer                TEST INVALID HTTP 400 {"error": {"root_cause": [{"type": "resource_already_exists_exception", "reason": "index [compatng/v1gYNCv5Q0S88B1q44SqTQ] already exists", "index_uui
+FAIL  index     search_as_you_type field           TEST INVALID HTTP 400 {"error": {"root_cause": [{"type": "resource_already_exists_exception", "reason": "index [compatsayt/fbp4yf8RTFuuicl93qvT-w] already exists", "index_u
+FAIL  index     completion field                   TEST INVALID HTTP 400 {"error": {"root_cause": [{"type": "resource_already_exists_exception", "reason": "index [compatcomp/4wYs0Kq7QoaRbDKXghJe6w] already exists", "index_u
+FAIL  index     geo_point field                    TEST INVALID HTTP 400 {"error": {"root_cause": [{"type": "resource_already_exists_exception", "reason": "index [compatgeo/46JrPbFkQhuwBTWGT1dnew] already exists", "index_uu
+FAIL  index     DELETE index                       ES True | SeaSearch False HTTP 404 404 page not found
+
+same / different answer / unsupported: {'query': [22, 6, 8], 'option': [5, 3, 2], 'agg': [9, 2, 5], 'index': [3, 1, 7], 'doc': [13, 6, 6], 'api': [6, 1, 6]}  total [58, 19, 34]

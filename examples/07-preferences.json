@@ -1,0 +1,10 @@
+{
+  "query": {"bool": {
+    "must": [{"match": {"title": "keyboard"}}],
+    "should": [
+      {"constant_score": {"filter": {"term": {"in_stock": true}}, "boost": 2}},
+      {"constant_score": {"filter": {"range": {"rating": {"gte": 4}}}, "boost": 1.5}},
+      {"constant_score": {"filter": {"range": {"created_at": {"gte": "now-1y/d"}}}, "boost": 1}}
+    ]
+  }}
+}

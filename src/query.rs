@@ -1,0 +1,537 @@
+//! Elasticsearch query JSON → Tantivy query. Anything not understood is an error, never skipped.
+use crate::analysis::tokens;
+use crate::dates;
+use crate::error::{EsError, Res};
+use crate::mapping::{self, FieldDef, Mapping, Type, Typed, convert};
+use crate::phrase::Phrase;
+use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder, SINK_STATE};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
+use std::sync::Arc;
+use tantivy::query::*;
+use tantivy::schema::{Field, IndexRecordOption};
+use tantivy::{Searcher, Term};
+
+type Q = Box<dyn Query>;
+const MAX_CLAUSES: usize = 4096;
+
+pub struct Ctx<'a> {
+    pub mapping: &'a Mapping,
+    pub searcher: &'a Searcher,
+    pub now: i64,
+}
+
+fn none() -> Q { Box::new(EmptyQuery) }
+fn all() -> Q { Box::new(AllQuery) }
+fn constant(q: Q, score: f32) -> Q { Box::new(ConstScoreQuery::new(q, score)) }
+fn boosted(q: Q, boost: f32) -> Q { if boost == 1.0 { q } else { Box::new(BoostQuery::new(q, boost)) } }
+fn any(mut qs: Vec<Q>) -> Q {
+    match qs.len() { 0 => none(), 1 => qs.pop().unwrap(), _ => Box::new(BooleanQuery::with_minimum_required_clauses(qs.into_iter().map(|q| (Occur::Should, q)).collect(), 1)) }
+}
+fn best_of(mut qs: Vec<Q>, tie: f32) -> Q {
+    match qs.len() { 0 => none(), 1 => qs.pop().unwrap(), _ => Box::new(DisjunctionMaxQuery::with_tie_breaker(qs, tie)) }
+}
+
+/// What scoring needs to know about a field, counted the way Lucene does.
+#[derive(Clone, Copy, Debug)]
+struct FieldStats {
+    /// Records that have the field. (Tantivy counts every record, which misjudges fields only some records have.)
+    docs: u64,
+    /// Treat every word as being in this many records. Spellings a typo might mean share one rarity, or a rare
+    /// misspelling would outrank the word that was typed.
+    shared: Option<u64>,
+}
+struct Stats<'a> { inner: &'a dyn Bm25StatisticsProvider, field: FieldStats }
+impl Bm25StatisticsProvider for Stats<'_> {
+    fn total_num_tokens(&self, f: Field) -> tantivy::Result<u64> { self.inner.total_num_tokens(f) }
+    fn total_num_docs(&self) -> tantivy::Result<u64> { Ok(self.field.docs) }
+    fn doc_freq(&self, t: &Term) -> tantivy::Result<u64> { Ok(self.field.shared.map_or_else(|| self.inner.doc_freq(t), Ok)?.min(self.field.docs)) }
+}
+/// A query on one field, scored with that field's statistics.
+#[derive(Clone, Debug)]
+struct Scored { q: Arc<dyn Query>, stats: FieldStats }
+impl Query for Scored {
+    fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
+        match scoring {
+            EnableScoring::Enabled { searcher, statistics_provider } => self.q.weight(EnableScoring::enabled_from_statistics_provider(&Stats { inner: statistics_provider, field: self.stats }, searcher)),
+            off => self.q.weight(off),
+        }
+    }
+}
+
+struct Typos(DFA);
+impl tantivy_fst::Automaton for Typos {
+    type State = u32;
+    fn start(&self) -> u32 { self.0.initial_state() }
+    fn is_match(&self, s: &u32) -> bool { matches!(self.0.distance(*s), Distance::Exact(_)) }
+    fn can_match(&self, s: &u32) -> bool { *s != SINK_STATE }
+    fn accept(&self, s: &u32, b: u8) -> u32 { self.0.transition(*s, b) }
+}
+
+#[derive(Clone, Copy)]
+struct Fuzzy { auto: Option<(usize, usize)>, edits: u8, prefix: usize, max_expansions: usize, transpositions: bool }
+impl Fuzzy {
+    fn parse(o: &Opts) -> Res<Option<Self>> {
+        let get = |k: &str, d: usize| -> Res<usize> { o.get(k).map_or(Ok(d), |v| v.as_u64().map(|n| n as usize).ok_or_else(|| EsError::parse(format!("[{k}] must be a whole number")))) };
+        let mut f = Fuzzy { auto: None, edits: 0, prefix: get("prefix_length", 0)?, max_expansions: get("max_expansions", 50)?, transpositions: o.get("fuzzy_transpositions").or(o.get("transpositions")).is_none_or(|v| v != false) };
+        let Some(v) = o.get("fuzziness") else { return Ok(None) };
+        let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+        let bad = || EsError::parse(format!("failed to parse fuzziness [{s}]"));
+        match s.strip_prefix("AUTO") {
+            Some("") => f.auto = Some((3, 6)),
+            Some(rest) => {
+                let (a, b) = rest.strip_prefix(':').and_then(|r| r.split_once(',')).ok_or_else(bad)?;
+                f.auto = Some((a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?));
+            }
+            None => { f.edits = s.parse().ok().filter(|n| *n <= 2).ok_or_else(bad)? }
+        }
+        Ok(Some(f))
+    }
+    fn edits_for(&self, word: &str) -> u8 {
+        match self.auto { None => self.edits, Some((low, high)) => match word.chars().count() { n if n < low => 0, n if n < high => 1, _ => 2 } }
+    }
+}
+
+type Opts<'v> = Map<String, Value>;
+
+fn check(o: &Opts, query: &str, allowed: &[&str]) -> Res<()> {
+    match o.keys().find(|k| !allowed.contains(&k.as_str()) && !["boost", "_name"].contains(&k.as_str())) {
+        Some(k) => Err(EsError::parse(format!("[{query}] query does not support [{k}] in microsearch"))),
+        None => Ok(()),
+    }
+}
+fn boost(o: &Opts) -> Res<f32> {
+    o.get("boost").map_or(Ok(1.0), |b| b.as_f64().filter(|b| *b >= 0.0).map(|b| b as f32).ok_or_else(|| EsError::parse("[boost] must be a number that isn't negative")))
+}
+fn object<'v>(v: &'v Value, query: &str) -> Res<&'v Opts<'v>> { v.as_object().ok_or_else(|| EsError::parse(format!("[{query}] query malformed, expected an object"))) }
+fn text(v: &Value, query: &str) -> Res<String> {
+    match v { Value::String(s) => Ok(s.clone()), Value::Number(_) | Value::Bool(_) => Ok(v.to_string()), _ => Err(EsError::parse(format!("[{query}] needs a single value, got {v}"))) }
+}
+
+/// `{"field": {opts}}` or the short form `{"field": value}`, which becomes `{key: value}`.
+fn field_body(v: &Value, query: &str, key: &str) -> Res<(String, Opts<'static>)> {
+    let o = object(v, query)?;
+    let mut entries = o.iter().filter(|(k, _)| !["boost", "_name"].contains(&k.as_str()));
+    let (Some((field, body)), None) = (entries.next(), entries.next()) else { return Err(EsError::parse(format!("[{query}] query needs exactly one field"))) };
+    let mut opts = match body { Value::Object(b) => b.clone(), other => Map::from_iter([(key.to_string(), other.clone())]) };
+    if let Some(b) = o.get("boost") { opts.insert("boost".into(), b.clone()); }
+    Ok((field.clone(), opts))
+}
+
+/// "2", 2, "-1", "75%", "-25%"
+fn min_should_match(v: &Value, clauses: usize) -> Res<usize> {
+    let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+    let bad = || EsError::parse(format!("microsearch doesn't support minimum_should_match [{s}]"));
+    let n = match s.trim().strip_suffix('%') {
+        Some(p) => { let p: i64 = p.parse().map_err(|_| bad())?; let part = clauses as i64 * p.abs() / 100; if p < 0 { clauses as i64 - part } else { part } }
+        None => { let n: i64 = s.trim().parse().map_err(|_| bad())?; if n < 0 { clauses as i64 + n } else { n } }
+    };
+    Ok(n.max(0) as usize)
+}
+
+/// Add text to a regular expression, to be matched as it is or in either case.
+fn regex_literal(s: &str, any_case: bool, out: &mut String) {
+    for c in s.chars() {
+        let mut forms = vec![c];
+        if any_case { forms.extend(c.to_lowercase().chain(c.to_uppercase())); forms.sort(); forms.dedup() }
+        if forms.len() > 1 { out.push('[') }
+        for c in &forms { if c.is_ascii() && !c.is_ascii_alphanumeric() { out.push_str(&format!("\\x{{{:x}}}", *c as u32)) } else { out.push(*c) } }
+        if forms.len() > 1 { out.push(']') }
+    }
+}
+fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
+
+impl Ctx<'_> {
+    pub fn query(&self, v: &Value) -> Res<Q> {
+        let o = object(v, "query")?;
+        let mut it = o.iter();
+        let (Some((name, body)), None) = (it.next(), it.next()) else { return Err(EsError::parse("[query] malformed, it needs exactly one query name")) };
+        match name.as_str() {
+            "match_all" => { let o = object(body, name)?; check(o, name, &[])?; Ok(constant(all(), boost(o)?)) }
+            "match_none" => Ok(none()),
+            "bool" => self.bool(body),
+            "term" => {
+                let (field, o) = field_body(body, name, "value")?;
+                check(&o, name, &["value", "case_insensitive"])?;
+                let v = o.get("value").ok_or_else(|| EsError::parse("[term] query needs a [value]"))?;
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                if any_case(&o)? {
+                    self.need_words(f, name)?;
+                    let mut re = String::new();
+                    regex_literal(&text(v, name)?, true, &mut re);
+                    return Ok(constant(self.pattern(f, &re, name)?, boost(&o)?));
+                }
+                Ok(boosted(self.term(f, v)?, boost(&o)?))
+            }
+            "terms" => self.terms(body),
+            "range" => self.range(body),
+            "exists" => {
+                let o = object(body, name)?;
+                check(o, name, &["field"])?;
+                let f = text(o.get("field").unwrap_or(&Value::Null), name)?;
+                if f.contains('*') { return Err(EsError::unsupported("wildcards in [exists]")) }
+                if let Some(def) = self.mapping.field(&f) { def.slot()?; }
+                Ok(constant(self.raw_term(mapping::FIELDS, &f)?, boost(o)?))
+            }
+            "ids" => {
+                let o = object(body, name)?;
+                check(o, name, &["values"])?;
+                let field = self.searcher.schema().get_field(mapping::ID)?;
+                let ids = o.get("values").and_then(Value::as_array).ok_or_else(|| EsError::parse("[ids] query needs [values]"))?;
+                Ok(constant(Box::new(TermSetQuery::new(ids.iter().map(|v| Ok(Term::from_field_text(field, &text(v, name)?))).collect::<Res<Vec<_>>>()?)), boost(o)?))
+            }
+            "match" => {
+                let (field, o) = field_body(body, name, "query")?;
+                check(&o, name, &["query", "operator", "minimum_should_match", "fuzziness", "prefix_length", "max_expansions", "fuzzy_transpositions", "zero_terms_query", "lenient", "analyzer"])?;
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                Ok(boosted(self.match_field(f, &o)?, boost(&o)?))
+            }
+            "match_phrase" => {
+                let (field, o) = field_body(body, name, "query")?;
+                check(&o, name, &["query", "slop", "zero_terms_query", "analyzer"])?;
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                Ok(boosted(self.phrase(f, &o, false)?, boost(&o)?))
+            }
+            "match_phrase_prefix" => {
+                let (field, o) = field_body(body, name, "query")?;
+                check(&o, name, &["query", "slop", "max_expansions", "zero_terms_query", "analyzer"])?;
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                Ok(boosted(self.phrase(f, &o, true)?, boost(&o)?))
+            }
+            "match_bool_prefix" => {
+                let (field, o) = field_body(body, name, "query")?;
+                check(&o, name, &["query", "operator", "minimum_should_match", "analyzer"])?;
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                Ok(boosted(self.bool_prefix(f, &o)?, boost(&o)?))
+            }
+            "multi_match" => self.multi_match(body),
+            "prefix" | "wildcard" | "regexp" => {
+                let (field, mut o) = field_body(body, name, "value")?;
+                if name == "wildcard" && let Some(w) = o.remove("wildcard") { o.insert("value".into(), w); }
+                check(&o, name, if name == "regexp" { &["value"] } else { &["value", "case_insensitive"] })?;
+                let any_case = any_case(&o)?;
+                let pattern = text(o.get("value").unwrap_or(&Value::Null), name)?;
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                self.need_words(f, name)?;
+                let mut re = String::new();
+                match name.as_str() {
+                    "prefix" => { regex_literal(&pattern, any_case, &mut re); re.push_str(".*") }
+                    "wildcard" => {
+                        let mut chars = pattern.chars();
+                        while let Some(c) = chars.next() {
+                            match c { '*' => re.push_str(".*"), '?' => re.push('.'), '\\' => regex_literal(&chars.next().unwrap_or('\\').to_string(), any_case, &mut re), c => regex_literal(&c.to_string(), any_case, &mut re) }
+                        }
+                    }
+                    _ => re = pattern,
+                }
+                Ok(constant(self.pattern(f, &re, name)?, boost(&o)?))
+            }
+            "fuzzy" => {
+                let (field, mut o) = field_body(body, name, "value")?;
+                check(&o, name, &["value", "fuzziness", "prefix_length", "max_expansions", "transpositions"])?;
+                o.entry("fuzziness").or_insert("AUTO".into());
+                let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
+                self.need_words(f, name)?;
+                Ok(boosted(self.fuzzy_word(f, &text(o.get("value").unwrap_or(&Value::Null), name)?, &Fuzzy::parse(&o)?.unwrap())?, boost(&o)?))
+            }
+            "constant_score" => {
+                let o = object(body, name)?;
+                check(o, name, &["filter"])?;
+                Ok(constant(self.query(o.get("filter").ok_or_else(|| EsError::parse("[constant_score] requires a [filter]"))?)?, boost(o)?))
+            }
+            "dis_max" => {
+                let o = object(body, name)?;
+                check(o, name, &["queries", "tie_breaker"])?;
+                let qs = o.get("queries").and_then(Value::as_array).ok_or_else(|| EsError::parse("[dis_max] requires [queries]"))?;
+                Ok(boosted(best_of(qs.iter().map(|q| self.query(q)).collect::<Res<_>>()?, o.get("tie_breaker").and_then(Value::as_f64).unwrap_or(0.0) as f32), boost(o)?))
+            }
+            other => Err(EsError::parse(format!("microsearch doesn't support the [{other}] query"))),
+        }
+    }
+
+    /// A field by name. An unmapped field matches nothing, as in Elasticsearch; an object is an error.
+    fn lookup(&self, name: &str, query: &str) -> Res<Option<&FieldDef>> {
+        if name.contains('*') { return Err(EsError::unsupported(format!("wildcards in field names ([{name}] in [{query}])"))) }
+        if name.starts_with('_') { return Err(EsError::unsupported(format!("[{query}] on [{name}]"))) }
+        Ok(self.mapping.field(name))
+    }
+    fn pattern(&self, f: &FieldDef, re: &str, query: &str) -> Res<Q> {
+        Ok(Box::new(RegexQuery::from_pattern(re, self.slot(f)?).map_err(|e| EsError::parse(format!("[{query}] can't use this pattern: {e}")))?))
+    }
+    fn slot(&self, f: &FieldDef) -> Res<Field> { Ok(self.searcher.schema().get_field(f.slot()?)?) }
+    fn need_words(&self, f: &FieldDef, query: &str) -> Res<()> {
+        if matches!(f.ty, Type::Text { .. } | Type::Keyword { .. }) { return Ok(()) }
+        Err(EsError::bad(format!("Can only use {query} queries on keyword and text fields - not on [{}] which is of type [{}]", f.path, f.type_name())))
+    }
+    fn raw_term(&self, field: &str, v: &str) -> Res<Q> {
+        Ok(Box::new(TermQuery::new(Term::from_field_text(self.searcher.schema().get_field(field)?, v), IndexRecordOption::Basic)))
+    }
+    fn scored(&self, f: &FieldDef, shared: Option<u64>, q: Q) -> Res<Q> {
+        let docs = self.searcher.doc_freq(&Term::from_field_text(self.searcher.schema().get_field(mapping::FIELDS)?, &f.path))?.max(1);
+        Ok(Box::new(Scored { q: q.into(), stats: FieldStats { docs, shared } }))
+    }
+    fn word(&self, f: &FieldDef, w: &str) -> Res<Q> {
+        self.scored(f, None, Box::new(TermQuery::new(Term::from_field_text(self.slot(f)?, w), IndexRecordOption::WithFreqs)))
+    }
+
+    /// The field's exact value for a query. `Ok(None)` when no record could ever hold it, such as 4.5 in a `long`.
+    fn value_term(&self, f: &FieldDef, v: &Value) -> Res<Option<Term>> {
+        let field = self.slot(f)?;
+        if let Type::Text { .. } = f.ty { return Ok(Some(Term::from_field_text(field, &text(v, "term")?))) }
+        if let Type::Date(formats) = &f.ty && let Value::String(s) = v { return Ok(Some(Term::from_field_i64(field, dates::parse_math(s, formats, self.now, false)?))) }
+        if let Type::Int { .. } = f.ty && let Some(n) = v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())) && n.fract() != 0.0 { return Ok(None) }
+        let unlimited = match &f.ty { Type::Keyword { .. } => FieldDef { ty: Type::Keyword { ignore_above: None }, ..f.clone() }, Type::Int { name, .. } => FieldDef { ty: Type::Int { name, min: i64::MIN, max: i64::MAX }, ..f.clone() }, _ => f.clone() };
+        let typed = convert(&unlimited, v).map_err(|e| EsError::new(400, "query_shard_exception", format!("failed to create query: {}", e.reason)))?;
+        Ok(typed.map(|t| match t { Typed::Str(s) => Term::from_field_text(field, &s), Typed::Int(n) => Term::from_field_i64(field, n), Typed::Float(n) => Term::from_field_f64(field, n) }))
+    }
+
+    fn term(&self, f: &FieldDef, v: &Value) -> Res<Q> {
+        // A day in a `term` query on a date means the whole day.
+        if let (Type::Date(formats), Value::String(s)) = (&f.ty, v) {
+            let (lo, hi) = (dates::parse_math(s, formats, self.now, false)?, dates::parse_math(s, formats, self.now, true)?);
+            let field = self.slot(f)?;
+            return Ok(constant(Box::new(RangeQuery::new(Bound::Included(Term::from_field_i64(field, lo)), Bound::Included(Term::from_field_i64(field, hi)))), 1.0));
+        }
+        let Some(term) = self.value_term(f, v)? else { return Ok(none()) };
+        let record = if matches!(f.ty, Type::Text { .. }) { IndexRecordOption::WithFreqs } else { IndexRecordOption::Basic };
+        let q: Q = Box::new(TermQuery::new(term, record));
+        // Numbers and dates score 1; words, keywords and booleans by how rare they are.
+        Ok(if matches!(f.ty, Type::Text { .. } | Type::Keyword { .. } | Type::Bool) { self.scored(f, None, q)? } else { constant(q, 1.0) })
+    }
+
+    fn terms(&self, body: &Value) -> Res<Q> {
+        let o = object(body, "terms")?;
+        let mut fields = o.iter().filter(|(k, _)| !["boost", "_name"].contains(&k.as_str()));
+        let (Some((name, values)), None) = (fields.next(), fields.next()) else { return Err(EsError::parse("[terms] query needs exactly one field")) };
+        let values = values.as_array().ok_or_else(|| EsError::parse("[terms] query needs an array of values (terms lookup isn't supported)"))?;
+        let Some(f) = self.lookup(name, "terms")? else { return Ok(none()) };
+        let mut terms = vec![];
+        for v in values { terms.extend(self.value_term(f, v)?) }
+        Ok(if terms.is_empty() { none() } else { constant(Box::new(TermSetQuery::new(terms)), boost(o)?) })
+    }
+
+    fn range(&self, body: &Value) -> Res<Q> {
+        let (name, o) = field_body(body, "range", "")?;
+        check(&o, "range", &["gt", "gte", "lt", "lte", "format"])?;
+        let Some(f) = self.lookup(&name, "range")? else { return Ok(none()) };
+        let field = self.slot(f)?;
+        if o.contains_key("gt") && o.contains_key("gte") || o.contains_key("lt") && o.contains_key("lte") { return Err(EsError::parse("[range] can't have both [gt] and [gte], or both [lt] and [lte]")) }
+        let formats = match (&f.ty, o.get("format")) { (Type::Date(_), Some(s)) => dates::parse_formats(s.as_str())?, (Type::Date(d), None) => d.clone(), (_, Some(_)) => return Err(EsError::parse("[format] only works on date fields")), _ => vec![] };
+        // Whole numbers become inclusive bounds: `gt: 10.5` on a long means `gte: 11`.
+        let bound = |key: &str, open: bool, lower: bool| -> Res<Option<Bound<Term>>> {
+            let Some(v) = o.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+            let wrap = |t| if open { Bound::Excluded(t) } else { Bound::Included(t) };
+            Ok(Some(match &f.ty {
+                Type::Text { .. } => return Err(EsError::unsupported(format!("[range] on text field [{}]; use a keyword field", f.path))),
+                Type::Keyword { .. } => wrap(Term::from_field_text(field, &text(v, "range")?)),
+                Type::Float { .. } => wrap(match convert(f, v)? { Some(Typed::Float(n)) => Term::from_field_f64(field, n), _ => return Ok(None) }),
+                Type::Date(_) => {
+                    let ms = match v { Value::Number(n) => n.as_i64().ok_or_else(|| EsError::parse(format!("failed to parse date field [{v}]")))?, _ => dates::parse_math(&text(v, "range")?, &formats, self.now, open == lower)? };
+                    wrap(Term::from_field_i64(field, ms))
+                }
+                Type::Bool => wrap(match convert(f, v)? { Some(Typed::Int(n)) => Term::from_field_i64(field, n), _ => return Ok(None) }),
+                Type::Int { .. } => {
+                    if let Some(n) = v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())) { wrap(Term::from_field_i64(field, n)) } else {
+                        let n = v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).filter(|n: &f64| n.is_finite()).ok_or_else(|| EsError::parse(format!("[range] on [{}] needs a number, got {v}", f.path)))?;
+                        if n.fract() == 0.0 { wrap(Term::from_field_i64(field, n as i64)) } else { Bound::Included(Term::from_field_i64(field, if lower { n.ceil() } else { n.floor() } as i64)) }
+                    }
+                }
+            }))
+        };
+        let lower = match bound("gte", false, true)? { Some(b) => Some(b), None => bound("gt", true, true)? };
+        let upper = match bound("lte", false, false)? { Some(b) => Some(b), None => bound("lt", true, false)? };
+        let q: Q = match (lower, upper) {
+            (None, None) => self.raw_term(mapping::FIELDS, &f.path)?,
+            (l, u) => Box::new(RangeQuery::new(l.unwrap_or(Bound::Unbounded), u.unwrap_or(Bound::Unbounded))),
+        };
+        Ok(constant(q, boost(&o)?))
+    }
+
+    fn bool(&self, body: &Value) -> Res<Q> {
+        let o = object(body, "bool")?;
+        check(o, "bool", &["must", "filter", "should", "must_not", "minimum_should_match"])?;
+        let list = |key: &str| -> Res<Vec<Q>> {
+            match o.get(key) { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.query(q)).collect(), Some(one) => Ok(vec![self.query(one)?]) }
+        };
+        let (must, filter, should, must_not) = (list("must")?, list("filter")?, list("should")?, list("must_not")?);
+        if must.is_empty() && filter.is_empty() && should.is_empty() && must_not.is_empty() { return Ok(constant(all(), boost(o)?)) }
+        let required = !must.is_empty() || !filter.is_empty();
+        let min = match o.get("minimum_should_match") { Some(v) => min_should_match(v, should.len())?, None => (!should.is_empty() && !required) as usize };
+        if min > should.len() { return Ok(none()) }
+        let only_exclusions = !required && should.is_empty();
+        let mut clauses: Vec<(Occur, Q)> = must.into_iter().map(|q| (Occur::Must, q)).collect();
+        clauses.extend(filter.into_iter().map(|q| (Occur::Must, constant(q, 0.0))));
+        clauses.extend(should.into_iter().map(|q| (Occur::Should, q)));
+        clauses.extend(must_not.into_iter().map(|q| (Occur::MustNot, q)));
+        // Nothing required: start from every record.
+        if only_exclusions || (!required && min == 0) { clauses.push((Occur::Must, constant(all(), 0.0))) }
+        Ok(boosted(Box::new(BooleanQuery::with_minimum_required_clauses(clauses, min)), boost(o)?))
+    }
+
+    fn words(&self, f: &FieldDef, o: &Opts) -> Res<Vec<(usize, String)>> {
+        let Type::Text { search_analyzer, .. } = &f.ty else { unreachable!("only for text fields") };
+        let name = o.get("analyzer").and_then(Value::as_str).unwrap_or(search_analyzer);
+        let q = text(o.get("query").unwrap_or(&Value::Null), "match")?;
+        let out: Vec<_> = tokens(&self.mapping.analyzers.get(name)?, &q).into_iter().map(|t| (t.position, t.text)).collect();
+        if out.len() > MAX_CLAUSES { return Err(EsError::new(400, "too_many_clauses", format!("maxClauseCount is set to {MAX_CLAUSES}"))) }
+        Ok(out)
+    }
+    fn no_words(&self, o: &Opts) -> Q { if o.get("zero_terms_query").is_some_and(|z| z == "all") { constant(all(), 1.0) } else { none() } }
+
+    /// Combine per-word queries by `operator` and `minimum_should_match`.
+    fn combine(&self, qs: Vec<Q>, o: &Opts) -> Res<Q> {
+        let and = match o.get("operator").and_then(Value::as_str).map(str::to_lowercase).as_deref() { None | Some("or") => false, Some("and") => true, Some(x) => return Err(EsError::parse(format!("[operator] must be and/or, got [{x}]"))) };
+        if qs.is_empty() { return Ok(none()) }
+        let min = match o.get("minimum_should_match") { Some(v) if !and => min_should_match(v, qs.len())?.max(1), _ => 1 };
+        if min > qs.len() { return Ok(none()) }
+        if qs.len() == 1 { return Ok(any(qs)) }
+        let occur = if and { Occur::Must } else { Occur::Should };
+        Ok(Box::new(BooleanQuery::with_minimum_required_clauses(qs.into_iter().map(|q| (occur, q)).collect(), if and { 0 } else { min })))
+    }
+
+    fn match_field(&self, f: &FieldDef, o: &Opts) -> Res<Q> {
+        let v = o.get("query").ok_or_else(|| EsError::parse("[match] requires a [query]"))?;
+        let fuzzy = Fuzzy::parse(o)?;
+        if !matches!(f.ty, Type::Text { .. }) {
+            if let (Some(fz), Type::Keyword { .. }) = (&fuzzy, &f.ty) { return self.fuzzy_word(f, &text(v, "match")?, fz) }
+            return match self.term(f, v) { Err(_) if o.get("lenient") == Some(&Value::Bool(true)) => Ok(none()), r => r };
+        }
+        let words = self.words(f, o)?;
+        if words.is_empty() { return Ok(self.no_words(o)) }
+        let qs = words.iter().map(|(_, w)| match &fuzzy { Some(fz) => self.fuzzy_word(f, w, fz), None => self.word(f, w) }).collect::<Res<_>>()?;
+        self.combine(qs, o)
+    }
+
+    /// The word and every indexed word within the allowed number of typos, ranked closest first.
+    fn fuzzy_word(&self, f: &FieldDef, word: &str, fz: &Fuzzy) -> Res<Q> {
+        let field = self.slot(f)?;
+        let edits = fz.edits_for(word);
+        if edits == 0 { return self.word(f, word) }
+        let len = word.chars().count();
+        let prefix: String = word.chars().take(fz.prefix).collect();
+        let dfa = || LevenshteinAutomatonBuilder::new(edits, fz.transpositions).build_dfa(word);
+        let measure = dfa();
+        let mut found: BTreeMap<Vec<u8>, (u8, u64)> = BTreeMap::new();
+        for seg in self.searcher.segment_readers() {
+            let inv = seg.inverted_index(field)?;
+            let mut s = inv.terms().search(Typos(dfa())).into_stream()?;
+            while s.advance() {
+                if !s.key().starts_with(prefix.as_bytes()) { continue }
+                let Distance::Exact(d) = measure.eval(s.key()) else { continue };
+                found.entry(s.key().to_vec()).or_insert((d, 0)).1 += s.value().doc_freq as u64;
+            }
+        }
+        let mut ranked: Vec<(f32, String, u64)> = found.into_iter().filter_map(|(k, (d, df))| {
+            let t = String::from_utf8(k).ok()?;
+            Some((1.0 - d as f32 / len.min(t.chars().count()).max(1) as f32, t, df))
+        }).filter(|(b, ..)| *b > 0.0).collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        ranked.truncate(fz.max_expansions);
+        if ranked.is_empty() { return Ok(none()) }
+        let df = ranked.iter().map(|r| r.2).max().unwrap();
+        self.scored(f, Some(df), any(ranked.into_iter().map(|(b, t, _)| boosted(Box::new(TermQuery::new(Term::from_field_text(field, &t), IndexRecordOption::WithFreqs)), b)).collect()))
+    }
+
+    /// Indexed words starting with `prefix`, in order, at most `max`.
+    fn completions(&self, field: Field, prefix: &str, max: usize) -> Res<Vec<Term>> {
+        let mut found = BTreeSet::new();
+        for seg in self.searcher.segment_readers() {
+            let inv = seg.inverted_index(field)?;
+            let mut s = inv.terms().range().ge(prefix.as_bytes()).into_stream()?;
+            let mut n = 0;
+            while n < max && s.advance() && s.key().starts_with(prefix.as_bytes()) { found.insert(s.key().to_vec()); n += 1; }
+        }
+        Ok(found.into_iter().take(max).filter_map(|k| Some(Term::from_field_text(field, std::str::from_utf8(&k).ok()?))).collect())
+    }
+
+    fn phrase(&self, f: &FieldDef, o: &Opts, last_is_prefix: bool) -> Res<Q> {
+        if !matches!(f.ty, Type::Text { .. }) {
+            if last_is_prefix { return Err(EsError::bad(format!("Can only use phrase prefix queries on text fields - not on [{}] which is of type [{}]", f.path, f.type_name()))) }
+            return self.term(f, o.get("query").unwrap_or(&Value::Null));
+        }
+        let field = self.slot(f)?;
+        let words = self.words(f, o)?;
+        let slop = o.get("slop").map_or(Ok(0), |s| s.as_u64().ok_or_else(|| EsError::parse("[slop] must be a whole number")))? as u32;
+        let Some((last_pos, last)) = words.last().cloned() else { return Ok(self.no_words(o)) };
+        let mut parts: Vec<(usize, Vec<Term>)> = words.iter().map(|(p, w)| (*p, vec![Term::from_field_text(field, w)])).collect();
+        if last_is_prefix {
+            let max = o.get("max_expansions").and_then(Value::as_u64).unwrap_or(50) as usize;
+            let ends = self.completions(field, &last, max)?;
+            if ends.is_empty() { return Ok(none()) }
+            *parts.last_mut().unwrap() = (last_pos, ends);
+        }
+        if parts.len() == 1 { return Ok(any(parts.remove(0).1.into_iter().map(|t| self.scored(f, None, Box::new(TermQuery::new(t, IndexRecordOption::WithFreqs)))).collect::<Res<_>>()?)) }
+        if slop > 0 {
+            let mut seen = BTreeSet::new();
+            if parts.iter().flat_map(|(_, terms)| terms).any(|t| !seen.insert(t)) { return Err(EsError::unsupported("[slop] in a phrase that has the same word twice")) }
+        }
+        let q: Q = if slop == 0 && !last_is_prefix { Box::new(PhraseQuery::new_with_offset(parts.into_iter().map(|(p, mut t)| (p, t.remove(0))).collect())) } else { Box::new(Phrase { field, parts, slop }) };
+        self.scored(f, None, q)
+    }
+
+    fn bool_prefix(&self, f: &FieldDef, o: &Opts) -> Res<Q> {
+        if !matches!(f.ty, Type::Text { .. }) { return self.term(f, o.get("query").unwrap_or(&Value::Null)) }
+        let field = self.slot(f)?;
+        let words = self.words(f, o)?;
+        let Some(((_, last), rest)) = words.split_last() else { return Ok(none()) };
+        let mut qs = rest.iter().map(|(_, w)| self.word(f, w)).collect::<Res<Vec<Q>>>()?;
+        let mut re = String::new();
+        regex_literal(last, false, &mut re);
+        qs.push(constant(Box::new(RegexQuery::from_pattern(&(re + ".*"), field)?), 1.0));
+        self.combine(qs, o)
+    }
+
+    fn multi_match(&self, body: &Value) -> Res<Q> {
+        let o = object(body, "multi_match")?;
+        check(o, "multi_match", &["query", "fields", "type", "operator", "minimum_should_match", "tie_breaker", "fuzziness", "prefix_length", "max_expansions", "fuzzy_transpositions", "zero_terms_query", "lenient", "slop", "analyzer"])?;
+        let kind = o.get("type").map_or(Ok("best_fields"), |t| t.as_str().ok_or_else(|| EsError::parse("[multi_match] type must be a string")))?;
+        let names = match o.get("fields") { Some(Value::Array(a)) => a.iter().collect(), Some(one @ Value::String(_)) => vec![one], _ => return Err(EsError::unsupported("[multi_match] without [fields]")) };
+        let mut fields: Vec<(&FieldDef, f32)> = vec![];
+        for n in names {
+            let n = n.as_str().ok_or_else(|| EsError::parse("[multi_match] fields must be strings"))?;
+            let (name, b) = match n.split_once('^') { Some((name, b)) => (name, b.parse::<f32>().ok().filter(|b| *b >= 0.0).ok_or_else(|| EsError::parse(format!("bad boost in [{n}]")))?), None => (n, 1.0) };
+            if let Some(f) = self.lookup(name, "multi_match")? { fields.push((f, b)) }
+        }
+        if o.contains_key("fuzziness") && ["cross_fields", "phrase", "phrase_prefix"].contains(&kind) { return Err(EsError::parse(format!("Fuzziness not allowed for type [{kind}]"))) }
+        let tie = o.get("tie_breaker").map_or(Ok(None), |t| t.as_f64().map(|t| Some(t as f32)).ok_or_else(|| EsError::parse("[tie_breaker] must be a number")))?;
+        let each = |build: &dyn Fn(&FieldDef) -> Res<Q>| -> Res<Vec<Q>> { fields.iter().map(|(f, b)| Ok(boosted(build(f)?, *b))).collect() };
+        let q = match kind {
+            "best_fields" => best_of(each(&|f| self.match_field(f, o))?, tie.unwrap_or(0.0)),
+            "most_fields" => best_of(each(&|f| self.match_field(f, o))?, tie.unwrap_or(1.0)),
+            "phrase" => best_of(each(&|f| self.phrase(f, o, false))?, tie.unwrap_or(0.0)),
+            "phrase_prefix" => best_of(each(&|f| self.phrase(f, o, true))?, tie.unwrap_or(0.0)),
+            "bool_prefix" => best_of(each(&|f| self.bool_prefix(f, o))?, tie.unwrap_or(1.0)),
+            "cross_fields" => self.cross_fields(&fields, o)?,
+            other => return Err(EsError::parse(format!("microsearch doesn't support [multi_match] type [{other}]"))),
+        };
+        Ok(boosted(q, boost(o)?))
+    }
+
+    /// Treat the fields as one big field: each word may be in any of them.
+    fn cross_fields(&self, fields: &[(&FieldDef, f32)], o: &Opts) -> Res<Q> {
+        let mut text_fields = vec![];
+        for (f, b) in fields {
+            let Type::Text { search_analyzer, .. } = &f.ty else { return Err(EsError::unsupported(format!("[cross_fields] on [{}], which isn't a text field", f.path))) };
+            text_fields.push((*f, *b, search_analyzer));
+        }
+        let Some((first, _, analyzer)) = text_fields.first().copied() else { return Ok(none()) };
+        if text_fields.iter().any(|(_, _, a)| *a != analyzer) { return Err(EsError::unsupported("[cross_fields] over fields with different analyzers")) }
+        let mut qs: Vec<Q> = vec![];
+        for (_, w) in self.words(first, o)? {
+            // The word is as rare as it is in the field that has it most, and very slightly rarer in each field that has it less.
+            let mut terms = vec![];
+            for (f, b, _) in &text_fields { let t = Term::from_field_text(self.slot(f)?, &w); terms.push((self.searcher.doc_freq(&t)?, *f, *b, t)) }
+            terms.sort_by_key(|(n, ..)| std::cmp::Reverse(*n));
+            let (mut last, mut shared) = (terms[0].0, terms[0].0);
+            let mut each = vec![];
+            for (n, f, b, t) in terms {
+                if n < last { shared += 1; last = n }
+                each.push(boosted(self.scored(f, Some(shared), Box::new(TermQuery::new(t, IndexRecordOption::WithFreqs)))?, b));
+            }
+            qs.push(best_of(each, 0.0));
+        }
+        if qs.is_empty() { return Ok(self.no_words(o)) }
+        self.combine(qs, o)
+    }
+}

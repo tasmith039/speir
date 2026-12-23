@@ -1,0 +1,11 @@
+{
+  "query": {"bool": {
+    "must": [{"match": {"description": "steel"}}],
+    "filter": [
+      {"term": {"category": "Kitchen"}},
+      {"range": {"price": {"gte": 10, "lte": 60}}},
+      {"term": {"in_stock": true}}
+    ]
+  }},
+  "sort": [{"price": "asc"}, {"rating": "desc"}]
+}

@@ -1,0 +1,1 @@
+{"query": {"match": {"title": {"query": "wirless keybord", "operator": "and", "fuzziness": "AUTO"}}}}

@@ -1,0 +1,12116 @@
+{
+ "step": 150000,
+ "slow_ms": 100,
+ "stopped": "the Mac's disk filled up during the next step, while the index was merging its files",
+ "events": [
+  {
+   "records": 750000,
+   "event": "ran out of memory while loading with 256m"
+  }
+ ],
+ "steps": [
+  {
+   "records": 150000,
+   "load_s": 3.5,
+   "settle_s": 3.3,
+   "load_limit": "256m",
+   "peak_loading_mb": {
+    "anon": 205,
+    "docker": 241
+   },
+   "during_load_ms": [
+    3.84,
+    16.95
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      0.69,
+      9.82
+     ],
+     "two words (both)": [
+      0.8,
+      3.84
+     ],
+     "word + filters + sort": [
+      1.49,
+      4.83
+     ],
+     "typo": [
+      1.03,
+      1.29
+     ],
+     "autocomplete prefix": [
+      0.87,
+      1.23
+     ],
+     "counts over all records": [
+      3.49,
+      3.69
+     ],
+     "word + facets": [
+      1.43,
+      2.22
+     ]
+    },
+    "1g": {
+     "one word": [
+      0.63,
+      0.7
+     ],
+     "two words (both)": [
+      0.76,
+      0.93
+     ],
+     "word + filters + sort": [
+      0.85,
+      1.31
+     ],
+     "typo": [
+      1.05,
+      1.32
+     ],
+     "autocomplete prefix": [
+      0.81,
+      1.02
+     ],
+     "counts over all records": [
+      3.53,
+      3.82
+     ],
+     "word + facets": [
+      1.29,
+      2.2
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 70,
+     "docker": 76,
+     "cache": 21
+    },
+    "1g": {
+     "anon": 45,
+     "docker": 52,
+     "cache": 21
+    }
+   },
+   "write_ms": 12.59,
+   "count": 150000,
+   "disk_mb": 88
+  },
+  {
+   "records": 300000,
+   "load_s": 3.8,
+   "settle_s": 3.2,
+   "load_limit": "256m",
+   "peak_loading_mb": {
+    "anon": 205,
+    "docker": 229
+   },
+   "during_load_ms": [
+    8.87,
+    23.88
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      0.78,
+      5.43
+     ],
+     "two words (both)": [
+      1.08,
+      2.47
+     ],
+     "word + filters + sort": [
+      2.09,
+      3.16
+     ],
+     "typo": [
+      1.4,
+      1.68
+     ],
+     "autocomplete prefix": [
+      0.91,
+      1.19
+     ],
+     "counts over all records": [
+      6.02,
+      6.39
+     ],
+     "word + facets": [
+      1.94,
+      3.07
+     ]
+    },
+    "1g": {
+     "one word": [
+      0.73,
+      0.89
+     ],
+     "two words (both)": [
+      0.98,
+      1.26
+     ],
+     "word + filters + sort": [
+      1.06,
+      2.25
+     ],
+     "typo": [
+      1.28,
+      1.54
+     ],
+     "autocomplete prefix": [
+      0.81,
+      1.17
+     ],
+     "counts over all records": [
+      6.04,
+      6.48
+     ],
+     "word + facets": [
+      1.85,
+      3.11
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 80,
+     "docker": 117,
+     "cache": 32
+    },
+    "1g": {
+     "anon": 65,
+     "docker": 93,
+     "cache": 32
+    }
+   },
+   "write_ms": 12.1,
+   "count": 300000,
+   "disk_mb": 175
+  },
+  {
+   "records": 450000,
+   "load_s": 3.0,
+   "settle_s": 7.5,
+   "load_limit": "256m",
+   "peak_loading_mb": {
+    "anon": 229,
+    "docker": 244
+   },
+   "during_load_ms": [
+    20.47,
+    160.82
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      0.88,
+      4.83
+     ],
+     "two words (both)": [
+      1.33,
+      1.9
+     ],
+     "word + filters + sort": [
+      1.78,
+      3.1
+     ],
+     "typo": [
+      1.29,
+      1.62
+     ],
+     "autocomplete prefix": [
+      1.07,
+      1.42
+     ],
+     "counts over all records": [
+      6.46,
+      7.14
+     ],
+     "word + facets": [
+      1.9,
+      2.59
+     ]
+    },
+    "1g": {
+     "one word": [
+      0.73,
+      0.92
+     ],
+     "two words (both)": [
+      1.11,
+      1.38
+     ],
+     "word + filters + sort": [
+      1.27,
+      2.76
+     ],
+     "typo": [
+      1.07,
+      1.5
+     ],
+     "autocomplete prefix": [
+      0.93,
+      1.26
+     ],
+     "counts over all records": [
+      6.66,
+      7.1
+     ],
+     "word + facets": [
+      1.82,
+      2.65
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 80,
+     "docker": 94,
+     "cache": 119
+    },
+    "1g": {
+     "anon": 61,
+     "docker": 73,
+     "cache": 119
+    }
+   },
+   "write_ms": 11.67,
+   "count": 450000,
+   "disk_mb": 246
+  },
+  {
+   "records": 600000,
+   "load_s": 3.5,
+   "settle_s": 3.2,
+   "load_limit": "256m",
+   "peak_loading_mb": {
+    "anon": 209,
+    "docker": 244
+   },
+   "during_load_ms": [
+    14.57,
+    53.98
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.12,
+      6.05
+     ],
+     "two words (both)": [
+      1.56,
+      2.69
+     ],
+     "word + filters + sort": [
+      2.56,
+      3.96
+     ],
+     "typo": [
+      1.61,
+      2.06
+     ],
+     "autocomplete prefix": [
+      0.97,
+      1.58
+     ],
+     "counts over all records": [
+      9.18,
+      9.7
+     ],
+     "word + facets": [
+      2.4,
+      3.68
+     ]
+    },
+    "1g": {
+     "one word": [
+      0.86,
+      1.16
+     ],
+     "two words (both)": [
+      1.46,
+      1.7
+     ],
+     "word + filters + sort": [
+      1.65,
+      3.74
+     ],
+     "typo": [
+      1.62,
+      3.09
+     ],
+     "autocomplete prefix": [
+      0.96,
+      1.51
+     ],
+     "counts over all records": [
+      9.15,
+      9.8
+     ],
+     "word + facets": [
+      2.35,
+      3.51
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 79,
+     "docker": 103,
+     "cache": 43
+    },
+    "1g": {
+     "anon": 70,
+     "docker": 90,
+     "cache": 43
+    }
+   },
+   "write_ms": 11.77,
+   "count": 600000,
+   "disk_mb": 334
+  },
+  {
+   "records": 750000,
+   "load_s": 3.9,
+   "settle_s": 3.3,
+   "load_limit": "256m",
+   "peak_loading_mb": {
+    "anon": 238,
+    "docker": 242
+   },
+   "during_load_ms": [
+    28.58,
+    105.63
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.21,
+      9.2
+     ],
+     "two words (both)": [
+      1.73,
+      3.18
+     ],
+     "word + filters + sort": [
+      2.7,
+      4.62
+     ],
+     "typo": [
+      1.83,
+      2.12
+     ],
+     "autocomplete prefix": [
+      1.06,
+      1.72
+     ],
+     "counts over all records": [
+      10.74,
+      11.65
+     ],
+     "word + facets": [
+      2.76,
+      4.61
+     ]
+    },
+    "1g": {
+     "one word": [
+      0.92,
+      1.32
+     ],
+     "two words (both)": [
+      1.69,
+      2.06
+     ],
+     "word + filters + sort": [
+      1.81,
+      4.37
+     ],
+     "typo": [
+      1.81,
+      2.3
+     ],
+     "autocomplete prefix": [
+      1.24,
+      1.72
+     ],
+     "counts over all records": [
+      11.35,
+      12.0
+     ],
+     "word + facets": [
+      2.79,
+      4.15
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 97,
+     "docker": 106,
+     "cache": 34
+    },
+    "1g": {
+     "anon": 102,
+     "docker": 111,
+     "cache": 34
+    }
+   },
+   "write_ms": 11.91,
+   "count": 750000,
+   "disk_mb": 418
+  },
+  {
+   "records": 900000,
+   "load_s": 4.3,
+   "settle_s": 4.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 465,
+    "docker": 470
+   },
+   "during_load_ms": [
+    48.62,
+    154.31
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.1,
+      11.43
+     ],
+     "two words (both)": [
+      1.86,
+      3.58
+     ],
+     "word + filters + sort": [
+      2.94,
+      5.35
+     ],
+     "typo": [
+      2.2,
+      3.54
+     ],
+     "autocomplete prefix": [
+      1.09,
+      1.68
+     ],
+     "counts over all records": [
+      13.65,
+      14.52
+     ],
+     "word + facets": [
+      3.08,
+      5.22
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.02,
+      1.47
+     ],
+     "two words (both)": [
+      1.85,
+      2.39
+     ],
+     "word + filters + sort": [
+      2.01,
+      4.85
+     ],
+     "typo": [
+      2.18,
+      2.47
+     ],
+     "autocomplete prefix": [
+      1.26,
+      1.94
+     ],
+     "counts over all records": [
+      14.14,
+      14.88
+     ],
+     "word + facets": [
+      3.09,
+      5.22
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 171,
+     "docker": 176,
+     "cache": 51
+    },
+    "1g": {
+     "anon": 175,
+     "docker": 184,
+     "cache": 51
+    }
+   },
+   "write_ms": 14.47,
+   "count": 900000,
+   "disk_mb": 518
+  },
+  {
+   "records": 1050000,
+   "load_s": 2.8,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 264,
+    "docker": 281
+   },
+   "during_load_ms": [
+    10.53,
+    39.29
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.33,
+      2.57
+     ],
+     "two words (both)": [
+      2.04,
+      3.42
+     ],
+     "word + filters + sort": [
+      2.63,
+      5.79
+     ],
+     "typo": [
+      1.94,
+      2.43
+     ],
+     "autocomplete prefix": [
+      1.31,
+      1.9
+     ],
+     "counts over all records": [
+      13.35,
+      14.07
+     ],
+     "word + facets": [
+      2.84,
+      4.53
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.0,
+      1.32
+     ],
+     "two words (both)": [
+      1.84,
+      2.38
+     ],
+     "word + filters + sort": [
+      2.33,
+      5.88
+     ],
+     "typo": [
+      1.77,
+      2.07
+     ],
+     "autocomplete prefix": [
+      1.14,
+      1.62
+     ],
+     "counts over all records": [
+      14.12,
+      14.65
+     ],
+     "word + facets": [
+      2.83,
+      4.45
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 93,
+     "docker": 115,
+     "cache": 127
+    },
+    "1g": {
+     "anon": 103,
+     "docker": 124,
+     "cache": 128
+    }
+   },
+   "write_ms": 12.59,
+   "count": 1050000,
+   "disk_mb": 571
+  },
+  {
+   "records": 1200000,
+   "load_s": 2.7,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 279,
+    "docker": 343
+   },
+   "during_load_ms": [
+    6.75,
+    25.26
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.15,
+      5.77
+     ],
+     "two words (both)": [
+      2.11,
+      3.79
+     ],
+     "word + filters + sort": [
+      3.08,
+      6.76
+     ],
+     "typo": [
+      1.88,
+      2.91
+     ],
+     "autocomplete prefix": [
+      1.23,
+      1.95
+     ],
+     "counts over all records": [
+      15.26,
+      16.7
+     ],
+     "word + facets": [
+      3.25,
+      5.22
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.08,
+      1.68
+     ],
+     "two words (both)": [
+      2.11,
+      2.74
+     ],
+     "word + filters + sort": [
+      2.4,
+      6.13
+     ],
+     "typo": [
+      1.95,
+      2.19
+     ],
+     "autocomplete prefix": [
+      1.29,
+      1.85
+     ],
+     "counts over all records": [
+      15.38,
+      15.95
+     ],
+     "word + facets": [
+      3.19,
+      5.14
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 103,
+     "docker": 146,
+     "cache": 98
+    },
+    "1g": {
+     "anon": 91,
+     "docker": 116,
+     "cache": 99
+    }
+   },
+   "write_ms": 14.05,
+   "count": 1200000,
+   "disk_mb": 654
+  },
+  {
+   "records": 1350000,
+   "load_s": 2.9,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 276,
+    "docker": 339
+   },
+   "during_load_ms": [
+    9.16,
+    32.0
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.42,
+      8.4
+     ],
+     "two words (both)": [
+      2.26,
+      3.64
+     ],
+     "word + filters + sort": [
+      3.39,
+      7.12
+     ],
+     "typo": [
+      2.05,
+      2.64
+     ],
+     "autocomplete prefix": [
+      1.37,
+      1.93
+     ],
+     "counts over all records": [
+      16.66,
+      19.18
+     ],
+     "word + facets": [
+      3.39,
+      5.38
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.08,
+      1.57
+     ],
+     "two words (both)": [
+      2.33,
+      2.93
+     ],
+     "word + filters + sort": [
+      2.84,
+      6.86
+     ],
+     "typo": [
+      1.99,
+      2.38
+     ],
+     "autocomplete prefix": [
+      1.21,
+      1.86
+     ],
+     "counts over all records": [
+      16.9,
+      17.95
+     ],
+     "word + facets": [
+      3.23,
+      5.11
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 101,
+     "docker": 134,
+     "cache": 120
+    },
+    "1g": {
+     "anon": 114,
+     "docker": 150,
+     "cache": 120
+    }
+   },
+   "write_ms": 12.86,
+   "count": 1350000,
+   "disk_mb": 731
+  },
+  {
+   "records": 1500000,
+   "load_s": 2.8,
+   "settle_s": 5.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 259,
+    "docker": 311
+   },
+   "during_load_ms": [
+    6.78,
+    17.15
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.37,
+      8.48
+     ],
+     "two words (both)": [
+      2.3,
+      3.54
+     ],
+     "word + filters + sort": [
+      3.57,
+      8.15
+     ],
+     "typo": [
+      1.83,
+      2.8
+     ],
+     "autocomplete prefix": [
+      1.35,
+      1.95
+     ],
+     "counts over all records": [
+      17.21,
+      18.54
+     ],
+     "word + facets": [
+      3.1,
+      5.42
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.1,
+      1.73
+     ],
+     "two words (both)": [
+      2.38,
+      3.14
+     ],
+     "word + filters + sort": [
+      2.73,
+      7.32
+     ],
+     "typo": [
+      1.69,
+      2.23
+     ],
+     "autocomplete prefix": [
+      1.29,
+      1.87
+     ],
+     "counts over all records": [
+      17.56,
+      18.23
+     ],
+     "word + facets": [
+      3.29,
+      5.04
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 87,
+     "docker": 96,
+     "cache": 119
+    },
+    "1g": {
+     "anon": 90,
+     "docker": 99,
+     "cache": 119
+    }
+   },
+   "write_ms": 13.12,
+   "count": 1500000,
+   "disk_mb": 805
+  },
+  {
+   "records": 1650000,
+   "load_s": 2.7,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 280,
+    "docker": 314
+   },
+   "during_load_ms": [
+    5.74,
+    22.14
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.26,
+      8.09
+     ],
+     "two words (both)": [
+      2.42,
+      3.55
+     ],
+     "word + filters + sort": [
+      3.48,
+      8.26
+     ],
+     "typo": [
+      1.66,
+      2.57
+     ],
+     "autocomplete prefix": [
+      1.27,
+      1.91
+     ],
+     "counts over all records": [
+      18.65,
+      21.02
+     ],
+     "word + facets": [
+      3.32,
+      4.8
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.14,
+      1.84
+     ],
+     "two words (both)": [
+      2.34,
+      3.03
+     ],
+     "word + filters + sort": [
+      2.97,
+      7.98
+     ],
+     "typo": [
+      1.78,
+      1.96
+     ],
+     "autocomplete prefix": [
+      1.44,
+      1.87
+     ],
+     "counts over all records": [
+      18.66,
+      20.53
+     ],
+     "word + facets": [
+      3.26,
+      5.38
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 121,
+     "docker": 131,
+     "cache": 119
+    },
+    "1g": {
+     "anon": 114,
+     "docker": 129,
+     "cache": 119
+    }
+   },
+   "write_ms": 12.81,
+   "count": 1650000,
+   "disk_mb": 881
+  },
+  {
+   "records": 1800000,
+   "load_s": 3.0,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 271,
+    "docker": 307
+   },
+   "during_load_ms": [
+    8.54,
+    20.65
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.51,
+      7.49
+     ],
+     "two words (both)": [
+      2.72,
+      4.02
+     ],
+     "word + filters + sort": [
+      3.8,
+      8.98
+     ],
+     "typo": [
+      2.02,
+      2.75
+     ],
+     "autocomplete prefix": [
+      1.52,
+      2.15
+     ],
+     "counts over all records": [
+      19.76,
+      21.1
+     ],
+     "word + facets": [
+      3.6,
+      5.91
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.16,
+      1.96
+     ],
+     "two words (both)": [
+      2.57,
+      3.64
+     ],
+     "word + filters + sort": [
+      3.05,
+      8.91
+     ],
+     "typo": [
+      1.88,
+      2.11
+     ],
+     "autocomplete prefix": [
+      1.26,
+      1.95
+     ],
+     "counts over all records": [
+      19.85,
+      22.04
+     ],
+     "word + facets": [
+      3.44,
+      5.52
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 118,
+     "docker": 166,
+     "cache": 73
+    },
+    "1g": {
+     "anon": 137,
+     "docker": 182,
+     "cache": 74
+    }
+   },
+   "write_ms": 13.01,
+   "count": 1800000,
+   "disk_mb": 964
+  },
+  {
+   "records": 1950000,
+   "load_s": 2.7,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 267,
+    "docker": 320
+   },
+   "during_load_ms": [
+    7.91,
+    14.5
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.56,
+      10.23
+     ],
+     "two words (both)": [
+      2.94,
+      4.74
+     ],
+     "word + filters + sort": [
+      3.92,
+      9.66
+     ],
+     "typo": [
+      2.23,
+      3.2
+     ],
+     "autocomplete prefix": [
+      1.49,
+      2.35
+     ],
+     "counts over all records": [
+      23.02,
+      24.14
+     ],
+     "word + facets": [
+      3.97,
+      6.37
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.32,
+      2.1
+     ],
+     "two words (both)": [
+      2.76,
+      3.7
+     ],
+     "word + filters + sort": [
+      3.45,
+      9.27
+     ],
+     "typo": [
+      2.31,
+      2.73
+     ],
+     "autocomplete prefix": [
+      1.43,
+      2.47
+     ],
+     "counts over all records": [
+      23.01,
+      23.76
+     ],
+     "word + facets": [
+      3.94,
+      6.53
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 123,
+     "docker": 133,
+     "cache": 103
+    },
+    "1g": {
+     "anon": 142,
+     "docker": 150,
+     "cache": 103
+    }
+   },
+   "write_ms": 15.87,
+   "count": 1950000,
+   "disk_mb": 1052
+  },
+  {
+   "records": 2100000,
+   "load_s": 3.0,
+   "settle_s": 6.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 287,
+    "docker": 327
+   },
+   "during_load_ms": [
+    9.95,
+    26.75
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.58,
+      10.32
+     ],
+     "two words (both)": [
+      2.98,
+      4.23
+     ],
+     "word + filters + sort": [
+      4.05,
+      10.52
+     ],
+     "typo": [
+      2.14,
+      3.71
+     ],
+     "autocomplete prefix": [
+      1.46,
+      2.22
+     ],
+     "counts over all records": [
+      24.17,
+      25.57
+     ],
+     "word + facets": [
+      3.69,
+      6.25
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.34,
+      2.34
+     ],
+     "two words (both)": [
+      2.91,
+      4.41
+     ],
+     "word + filters + sort": [
+      3.54,
+      10.14
+     ],
+     "typo": [
+      1.99,
+      2.29
+     ],
+     "autocomplete prefix": [
+      1.26,
+      2.17
+     ],
+     "counts over all records": [
+      24.03,
+      25.16
+     ],
+     "word + facets": [
+      3.98,
+      6.19
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 141,
+     "docker": 151,
+     "cache": 99
+    },
+    "1g": {
+     "anon": 153,
+     "docker": 166,
+     "cache": 99
+    }
+   },
+   "write_ms": 12.96,
+   "count": 2100000,
+   "disk_mb": 1123
+  },
+  {
+   "records": 2250000,
+   "load_s": 2.6,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 284,
+    "docker": 322
+   },
+   "during_load_ms": [
+    7.33,
+    16.36
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.72,
+      11.17
+     ],
+     "two words (both)": [
+      3.1,
+      4.58
+     ],
+     "word + filters + sort": [
+      4.14,
+      11.05
+     ],
+     "typo": [
+      2.39,
+      3.6
+     ],
+     "autocomplete prefix": [
+      1.54,
+      2.52
+     ],
+     "counts over all records": [
+      25.98,
+      28.51
+     ],
+     "word + facets": [
+      4.31,
+      7.32
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.43,
+      2.43
+     ],
+     "two words (both)": [
+      2.96,
+      4.12
+     ],
+     "word + filters + sort": [
+      3.87,
+      10.8
+     ],
+     "typo": [
+      2.32,
+      2.64
+     ],
+     "autocomplete prefix": [
+      1.5,
+      2.43
+     ],
+     "counts over all records": [
+      25.8,
+      27.73
+     ],
+     "word + facets": [
+      4.2,
+      7.11
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 149,
+     "docker": 160,
+     "cache": 96
+    },
+    "1g": {
+     "anon": 151,
+     "docker": 164,
+     "cache": 97
+    }
+   },
+   "write_ms": 13.22,
+   "count": 2250000,
+   "disk_mb": 1210
+  },
+  {
+   "records": 2400000,
+   "load_s": 2.8,
+   "settle_s": 11.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 299,
+    "docker": 339
+   },
+   "during_load_ms": [
+    9.09,
+    76.26
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.57,
+      7.66
+     ],
+     "two words (both)": [
+      3.12,
+      4.44
+     ],
+     "word + filters + sort": [
+      4.33,
+      11.62
+     ],
+     "typo": [
+      1.68,
+      2.79
+     ],
+     "autocomplete prefix": [
+      1.37,
+      2.19
+     ],
+     "counts over all records": [
+      24.33,
+      26.45
+     ],
+     "word + facets": [
+      3.52,
+      5.37
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.34,
+      2.56
+     ],
+     "two words (both)": [
+      2.97,
+      4.01
+     ],
+     "word + filters + sort": [
+      3.53,
+      10.93
+     ],
+     "typo": [
+      1.8,
+      2.03
+     ],
+     "autocomplete prefix": [
+      1.41,
+      2.19
+     ],
+     "counts over all records": [
+      25.68,
+      31.56
+     ],
+     "word + facets": [
+      3.62,
+      5.57
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 133,
+     "docker": 142,
+     "cache": 109
+    },
+    "1g": {
+     "anon": 104,
+     "docker": 116,
+     "cache": 109
+    }
+   },
+   "write_ms": 13.81,
+   "count": 2400000,
+   "disk_mb": 1267
+  },
+  {
+   "records": 2550000,
+   "load_s": 2.8,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 288,
+    "docker": 331
+   },
+   "during_load_ms": [
+    8.27,
+    25.31
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.77,
+      8.78
+     ],
+     "two words (both)": [
+      3.24,
+      4.74
+     ],
+     "word + filters + sort": [
+      4.52,
+      12.29
+     ],
+     "typo": [
+      2.18,
+      3.96
+     ],
+     "autocomplete prefix": [
+      1.52,
+      2.23
+     ],
+     "counts over all records": [
+      28.49,
+      33.66
+     ],
+     "word + facets": [
+      4.01,
+      7.08
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.53,
+      2.66
+     ],
+     "two words (both)": [
+      3.35,
+      4.68
+     ],
+     "word + filters + sort": [
+      4.09,
+      11.94
+     ],
+     "typo": [
+      2.16,
+      2.77
+     ],
+     "autocomplete prefix": [
+      1.46,
+      2.4
+     ],
+     "counts over all records": [
+      28.08,
+      34.01
+     ],
+     "word + facets": [
+      4.04,
+      6.42
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 122,
+     "docker": 138,
+     "cache": 96
+    },
+    "1g": {
+     "anon": 102,
+     "docker": 117,
+     "cache": 97
+    }
+   },
+   "write_ms": 13.42,
+   "count": 2550000,
+   "disk_mb": 1359
+  },
+  {
+   "records": 2700000,
+   "load_s": 3.0,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 285,
+    "docker": 321
+   },
+   "during_load_ms": [
+    9.92,
+    21.84
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.75,
+      9.89
+     ],
+     "two words (both)": [
+      3.44,
+      5.03
+     ],
+     "word + filters + sort": [
+      4.98,
+      12.87
+     ],
+     "typo": [
+      2.38,
+      3.3
+     ],
+     "autocomplete prefix": [
+      1.69,
+      2.41
+     ],
+     "counts over all records": [
+      29.47,
+      31.71
+     ],
+     "word + facets": [
+      4.38,
+      7.33
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.61,
+      2.72
+     ],
+     "two words (both)": [
+      3.44,
+      4.61
+     ],
+     "word + filters + sort": [
+      4.32,
+      13.02
+     ],
+     "typo": [
+      2.35,
+      2.96
+     ],
+     "autocomplete prefix": [
+      1.38,
+      2.56
+     ],
+     "counts over all records": [
+      29.04,
+      31.35
+     ],
+     "word + facets": [
+      4.31,
+      7.32
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 126,
+     "docker": 159,
+     "cache": 68
+    },
+    "1g": {
+     "anon": 120,
+     "docker": 154,
+     "cache": 69
+    }
+   },
+   "write_ms": 11.98,
+   "count": 2700000,
+   "disk_mb": 1439
+  },
+  {
+   "records": 2850000,
+   "load_s": 3.1,
+   "settle_s": 5.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 280,
+    "docker": 341
+   },
+   "during_load_ms": [
+    14.85,
+    111.02
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.83,
+      10.38
+     ],
+     "two words (both)": [
+      3.68,
+      5.09
+     ],
+     "word + filters + sort": [
+      5.06,
+      13.38
+     ],
+     "typo": [
+      2.12,
+      3.37
+     ],
+     "autocomplete prefix": [
+      1.56,
+      2.46
+     ],
+     "counts over all records": [
+      28.77,
+      31.92
+     ],
+     "word + facets": [
+      4.26,
+      6.65
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.51,
+      2.86
+     ],
+     "two words (both)": [
+      3.32,
+      4.8
+     ],
+     "word + filters + sort": [
+      4.47,
+      13.96
+     ],
+     "typo": [
+      2.03,
+      2.34
+     ],
+     "autocomplete prefix": [
+      1.45,
+      2.58
+     ],
+     "counts over all records": [
+      28.93,
+      30.67
+     ],
+     "word + facets": [
+      4.12,
+      6.99
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 119,
+     "docker": 130,
+     "cache": 115
+    },
+    "1g": {
+     "anon": 86,
+     "docker": 96,
+     "cache": 115
+    }
+   },
+   "write_ms": 12.79,
+   "count": 2850000,
+   "disk_mb": 1510
+  },
+  {
+   "records": 3000000,
+   "load_s": 2.8,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 297,
+    "docker": 333
+   },
+   "during_load_ms": [
+    8.32,
+    24.88
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.02,
+      11.76
+     ],
+     "two words (both)": [
+      3.69,
+      5.41
+     ],
+     "word + filters + sort": [
+      4.97,
+      14.3
+     ],
+     "typo": [
+      2.5,
+      3.68
+     ],
+     "autocomplete prefix": [
+      1.66,
+      2.77
+     ],
+     "counts over all records": [
+      31.48,
+      33.43
+     ],
+     "word + facets": [
+      4.84,
+      8.24
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.65,
+      2.99
+     ],
+     "two words (both)": [
+      3.62,
+      4.95
+     ],
+     "word + filters + sort": [
+      4.61,
+      14.06
+     ],
+     "typo": [
+      2.53,
+      3.02
+     ],
+     "autocomplete prefix": [
+      1.62,
+      2.74
+     ],
+     "counts over all records": [
+      33.76,
+      35.51
+     ],
+     "word + facets": [
+      4.88,
+      7.64
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 124,
+     "docker": 148,
+     "cache": 97
+    },
+    "1g": {
+     "anon": 138,
+     "docker": 161,
+     "cache": 98
+    }
+   },
+   "write_ms": 13.83,
+   "count": 3000000,
+   "disk_mb": 1602
+  },
+  {
+   "records": 3150000,
+   "load_s": 2.8,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 293,
+    "docker": 346
+   },
+   "during_load_ms": [
+    15.64,
+    87.41
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.93,
+      9.17
+     ],
+     "two words (both)": [
+      3.89,
+      5.72
+     ],
+     "word + filters + sort": [
+      5.48,
+      15.6
+     ],
+     "typo": [
+      2.63,
+      3.75
+     ],
+     "autocomplete prefix": [
+      1.67,
+      2.76
+     ],
+     "counts over all records": [
+      33.45,
+      35.85
+     ],
+     "word + facets": [
+      5.4,
+      8.64
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.72,
+      3.06
+     ],
+     "two words (both)": [
+      3.77,
+      5.33
+     ],
+     "word + filters + sort": [
+      4.79,
+      14.38
+     ],
+     "typo": [
+      2.77,
+      3.17
+     ],
+     "autocomplete prefix": [
+      1.64,
+      2.89
+     ],
+     "counts over all records": [
+      33.89,
+      36.23
+     ],
+     "word + facets": [
+      4.86,
+      8.6
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 85,
+     "docker": 127,
+     "cache": 77
+    },
+    "1g": {
+     "anon": 139,
+     "docker": 186,
+     "cache": 79
+    }
+   },
+   "write_ms": 13.24,
+   "count": 3150000,
+   "disk_mb": 1682
+  },
+  {
+   "records": 3300000,
+   "load_s": 3.1,
+   "settle_s": 6.9,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 291,
+    "docker": 351
+   },
+   "during_load_ms": [
+    16.96,
+    155.03
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.78,
+      11.37
+     ],
+     "two words (both)": [
+      4.03,
+      6.31
+     ],
+     "word + filters + sort": [
+      5.56,
+      15.82
+     ],
+     "typo": [
+      2.32,
+      4.15
+     ],
+     "autocomplete prefix": [
+      1.73,
+      2.74
+     ],
+     "counts over all records": [
+      34.69,
+      37.01
+     ],
+     "word + facets": [
+      4.63,
+      7.57
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.7,
+      3.04
+     ],
+     "two words (both)": [
+      3.71,
+      5.39
+     ],
+     "word + filters + sort": [
+      5.01,
+      15.07
+     ],
+     "typo": [
+      2.28,
+      2.68
+     ],
+     "autocomplete prefix": [
+      1.58,
+      2.57
+     ],
+     "counts over all records": [
+      35.61,
+      37.18
+     ],
+     "word + facets": [
+      4.89,
+      7.77
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 138,
+     "docker": 154,
+     "cache": 101
+    },
+    "1g": {
+     "anon": 141,
+     "docker": 163,
+     "cache": 101
+    }
+   },
+   "write_ms": 16.03,
+   "count": 3300000,
+   "disk_mb": 1752
+  },
+  {
+   "records": 3450000,
+   "load_s": 2.8,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 272,
+    "docker": 322
+   },
+   "during_load_ms": [
+    9.18,
+    29.16
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.99,
+      11.33
+     ],
+     "two words (both)": [
+      4.25,
+      5.86
+     ],
+     "word + filters + sort": [
+      5.54,
+      16.53
+     ],
+     "typo": [
+      2.49,
+      3.76
+     ],
+     "autocomplete prefix": [
+      1.65,
+      2.83
+     ],
+     "counts over all records": [
+      36.08,
+      38.74
+     ],
+     "word + facets": [
+      5.11,
+      8.87
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.78,
+      3.15
+     ],
+     "two words (both)": [
+      3.85,
+      5.59
+     ],
+     "word + filters + sort": [
+      5.12,
+      15.58
+     ],
+     "typo": [
+      2.43,
+      3.01
+     ],
+     "autocomplete prefix": [
+      1.62,
+      2.79
+     ],
+     "counts over all records": [
+      36.99,
+      40.3
+     ],
+     "word + facets": [
+      5.02,
+      8.32
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 116,
+     "docker": 130,
+     "cache": 100
+    },
+    "1g": {
+     "anon": 158,
+     "docker": 173,
+     "cache": 100
+    }
+   },
+   "write_ms": 13.36,
+   "count": 3450000,
+   "disk_mb": 1831
+  },
+  {
+   "records": 3600000,
+   "load_s": 2.7,
+   "settle_s": 27.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 253,
+    "docker": 305
+   },
+   "during_load_ms": [
+    11.94,
+    31.77
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.07,
+      28.29
+     ],
+     "two words (both)": [
+      6.19,
+      43.56
+     ],
+     "word + filters + sort": [
+      7.4,
+      17.96
+     ],
+     "typo": [
+      2.18,
+      7.09
+     ],
+     "autocomplete prefix": [
+      1.78,
+      3.03
+     ],
+     "counts over all records": [
+      38.89,
+      48.0
+     ],
+     "word + facets": [
+      4.47,
+      7.4
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.46,
+      4.23
+     ],
+     "two words (both)": [
+      4.85,
+      9.92
+     ],
+     "word + filters + sort": [
+      6.75,
+      37.92
+     ],
+     "typo": [
+      4.06,
+      15.84
+     ],
+     "autocomplete prefix": [
+      1.87,
+      3.95
+     ],
+     "counts over all records": [
+      40.75,
+      52.04
+     ],
+     "word + facets": [
+      4.22,
+      8.41
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 136,
+     "docker": 178,
+     "cache": 78
+    },
+    "1g": {
+     "anon": 137,
+     "docker": 181,
+     "cache": 78
+    }
+   },
+   "write_ms": 20.36,
+   "count": 3600000,
+   "disk_mb": 1873
+  },
+  {
+   "records": 3750000,
+   "load_s": 3.1,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 282,
+    "docker": 368
+   },
+   "during_load_ms": [
+    16.73,
+    134.2
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.04,
+      6.57
+     ],
+     "two words (both)": [
+      4.21,
+      6.29
+     ],
+     "word + filters + sort": [
+      5.9,
+      17.98
+     ],
+     "typo": [
+      2.07,
+      3.96
+     ],
+     "autocomplete prefix": [
+      1.61,
+      2.53
+     ],
+     "counts over all records": [
+      40.02,
+      42.71
+     ],
+     "word + facets": [
+      4.22,
+      7.32
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.8,
+      3.38
+     ],
+     "two words (both)": [
+      3.88,
+      5.71
+     ],
+     "word + filters + sort": [
+      5.44,
+      16.82
+     ],
+     "typo": [
+      2.1,
+      2.47
+     ],
+     "autocomplete prefix": [
+      1.58,
+      2.53
+     ],
+     "counts over all records": [
+      40.15,
+      43.27
+     ],
+     "word + facets": [
+      4.28,
+      7.26
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 149,
+     "docker": 161,
+     "cache": 95
+    },
+    "1g": {
+     "anon": 156,
+     "docker": 176,
+     "cache": 96
+    }
+   },
+   "write_ms": 13.9,
+   "count": 3750000,
+   "disk_mb": 1952
+  },
+  {
+   "records": 3900000,
+   "load_s": 2.7,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 288,
+    "docker": 343
+   },
+   "during_load_ms": [
+    10.7,
+    24.61
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.09,
+      11.12
+     ],
+     "two words (both)": [
+      4.83,
+      6.52
+     ],
+     "word + filters + sort": [
+      6.73,
+      18.2
+     ],
+     "typo": [
+      2.58,
+      3.78
+     ],
+     "autocomplete prefix": [
+      1.8,
+      2.92
+     ],
+     "counts over all records": [
+      42.33,
+      45.13
+     ],
+     "word + facets": [
+      5.05,
+      16.8
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.95,
+      3.58
+     ],
+     "two words (both)": [
+      4.73,
+      6.6
+     ],
+     "word + filters + sort": [
+      5.62,
+      17.52
+     ],
+     "typo": [
+      2.57,
+      3.89
+     ],
+     "autocomplete prefix": [
+      1.75,
+      2.82
+     ],
+     "counts over all records": [
+      42.45,
+      43.88
+     ],
+     "word + facets": [
+      4.63,
+      8.45
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 156,
+     "docker": 193,
+     "cache": 63
+    },
+    "1g": {
+     "anon": 156,
+     "docker": 193,
+     "cache": 73
+    }
+   },
+   "write_ms": 13.85,
+   "count": 3900000,
+   "disk_mb": 2044
+  },
+  {
+   "records": 4050000,
+   "load_s": 3.1,
+   "settle_s": 5.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 290,
+    "docker": 350
+   },
+   "during_load_ms": [
+    15.72,
+    147.66
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      1.97,
+      12.72
+     ],
+     "two words (both)": [
+      4.5,
+      6.87
+     ],
+     "word + filters + sort": [
+      6.14,
+      18.87
+     ],
+     "typo": [
+      2.38,
+      4.32
+     ],
+     "autocomplete prefix": [
+      1.77,
+      2.92
+     ],
+     "counts over all records": [
+      42.3,
+      45.27
+     ],
+     "word + facets": [
+      4.78,
+      13.34
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.95,
+      3.59
+     ],
+     "two words (both)": [
+      4.42,
+      6.43
+     ],
+     "word + filters + sort": [
+      5.96,
+      18.57
+     ],
+     "typo": [
+      2.3,
+      2.84
+     ],
+     "autocomplete prefix": [
+      1.58,
+      2.77
+     ],
+     "counts over all records": [
+      41.41,
+      45.13
+     ],
+     "word + facets": [
+      4.66,
+      8.2
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 172,
+     "docker": 186,
+     "cache": 70
+    },
+    "1g": {
+     "anon": 169,
+     "docker": 181,
+     "cache": 72
+    }
+   },
+   "write_ms": 13.88,
+   "count": 4050000,
+   "disk_mb": 2112
+  },
+  {
+   "records": 4200000,
+   "load_s": 2.9,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 301,
+    "docker": 346
+   },
+   "during_load_ms": [
+    13.52,
+    180.18
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.2,
+      11.88
+     ],
+     "two words (both)": [
+      4.72,
+      6.83
+     ],
+     "word + filters + sort": [
+      6.72,
+      19.94
+     ],
+     "typo": [
+      2.47,
+      4.09
+     ],
+     "autocomplete prefix": [
+      1.72,
+      2.93
+     ],
+     "counts over all records": [
+      43.74,
+      58.44
+     ],
+     "word + facets": [
+      5.18,
+      16.43
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.92,
+      3.74
+     ],
+     "two words (both)": [
+      4.73,
+      6.78
+     ],
+     "word + filters + sort": [
+      6.59,
+      20.31
+     ],
+     "typo": [
+      2.39,
+      4.05
+     ],
+     "autocomplete prefix": [
+      1.78,
+      3.17
+     ],
+     "counts over all records": [
+      43.48,
+      46.61
+     ],
+     "word + facets": [
+      4.92,
+      8.46
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 114,
+     "docker": 151,
+     "cache": 49
+    },
+    "1g": {
+     "anon": 177,
+     "docker": 217,
+     "cache": 75
+    }
+   },
+   "write_ms": 13.65,
+   "count": 4200000,
+   "disk_mb": 2194
+  },
+  {
+   "records": 4350000,
+   "load_s": 2.7,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 294,
+    "docker": 360
+   },
+   "during_load_ms": [
+    17.8,
+    62.94
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.38,
+      12.74
+     ],
+     "two words (both)": [
+      4.92,
+      7.44
+     ],
+     "word + filters + sort": [
+      6.92,
+      20.34
+     ],
+     "typo": [
+      2.96,
+      4.92
+     ],
+     "autocomplete prefix": [
+      1.79,
+      3.04
+     ],
+     "counts over all records": [
+      46.34,
+      49.95
+     ],
+     "word + facets": [
+      5.53,
+      17.58
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.2,
+      4.13
+     ],
+     "two words (both)": [
+      5.14,
+      7.23
+     ],
+     "word + filters + sort": [
+      6.57,
+      20.55
+     ],
+     "typo": [
+      2.88,
+      4.38
+     ],
+     "autocomplete prefix": [
+      1.91,
+      3.2
+     ],
+     "counts over all records": [
+      46.61,
+      49.26
+     ],
+     "word + facets": [
+      5.26,
+      9.38
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 107,
+     "docker": 145,
+     "cache": 45
+    },
+    "1g": {
+     "anon": 176,
+     "docker": 212,
+     "cache": 81
+    }
+   },
+   "write_ms": 13.01,
+   "count": 4350000,
+   "disk_mb": 2282
+  },
+  {
+   "records": 4500000,
+   "load_s": 3.0,
+   "settle_s": 10.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 308,
+    "docker": 346
+   },
+   "during_load_ms": [
+    12.92,
+    148.56
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.02,
+      9.92
+     ],
+     "two words (both)": [
+      5.1,
+      7.44
+     ],
+     "word + filters + sort": [
+      6.72,
+      20.51
+     ],
+     "typo": [
+      2.11,
+      3.76
+     ],
+     "autocomplete prefix": [
+      1.74,
+      2.88
+     ],
+     "counts over all records": [
+      44.46,
+      47.93
+     ],
+     "word + facets": [
+      4.67,
+      8.32
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.89,
+      3.87
+     ],
+     "two words (both)": [
+      4.86,
+      6.91
+     ],
+     "word + filters + sort": [
+      6.51,
+      20.3
+     ],
+     "typo": [
+      2.02,
+      2.65
+     ],
+     "autocomplete prefix": [
+      1.65,
+      2.91
+     ],
+     "counts over all records": [
+      44.22,
+      47.14
+     ],
+     "word + facets": [
+      4.64,
+      8.08
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 159,
+     "docker": 174,
+     "cache": 74
+    },
+    "1g": {
+     "anon": 172,
+     "docker": 188,
+     "cache": 75
+    }
+   },
+   "write_ms": 13.59,
+   "count": 4500000,
+   "disk_mb": 2338
+  },
+  {
+   "records": 4650000,
+   "load_s": 2.7,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 280,
+    "docker": 319
+   },
+   "during_load_ms": [
+    12.18,
+    25.81
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.21,
+      11.48
+     ],
+     "two words (both)": [
+      5.03,
+      7.8
+     ],
+     "word + filters + sort": [
+      7.48,
+      21.84
+     ],
+     "typo": [
+      2.55,
+      3.92
+     ],
+     "autocomplete prefix": [
+      1.92,
+      3.04
+     ],
+     "counts over all records": [
+      47.43,
+      50.12
+     ],
+     "word + facets": [
+      5.5,
+      17.12
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.2,
+      3.95
+     ],
+     "two words (both)": [
+      5.19,
+      7.38
+     ],
+     "word + filters + sort": [
+      6.81,
+      20.92
+     ],
+     "typo": [
+      2.53,
+      3.29
+     ],
+     "autocomplete prefix": [
+      1.77,
+      2.86
+     ],
+     "counts over all records": [
+      50.11,
+      52.79
+     ],
+     "word + facets": [
+      5.01,
+      9.18
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 117,
+     "docker": 148,
+     "cache": 67
+    },
+    "1g": {
+     "anon": 93,
+     "docker": 116,
+     "cache": 81
+    }
+   },
+   "write_ms": 13.46,
+   "count": 4650000,
+   "disk_mb": 2426
+  },
+  {
+   "records": 4800000,
+   "load_s": 3.6,
+   "settle_s": 6.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 297,
+    "docker": 348
+   },
+   "during_load_ms": [
+    20.38,
+    111.42
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.1,
+      9.82
+     ],
+     "two words (both)": [
+      5.11,
+      7.8
+     ],
+     "word + filters + sort": [
+      7.18,
+      22.05
+     ],
+     "typo": [
+      1.96,
+      4.51
+     ],
+     "autocomplete prefix": [
+      1.73,
+      2.89
+     ],
+     "counts over all records": [
+      45.76,
+      49.11
+     ],
+     "word + facets": [
+      4.78,
+      8.12
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.97,
+      4.02
+     ],
+     "two words (both)": [
+      4.81,
+      7.25
+     ],
+     "word + filters + sort": [
+      7.03,
+      21.1
+     ],
+     "typo": [
+      1.95,
+      2.64
+     ],
+     "autocomplete prefix": [
+      1.7,
+      2.9
+     ],
+     "counts over all records": [
+      46.57,
+      50.44
+     ],
+     "word + facets": [
+      4.62,
+      8.03
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 147,
+     "docker": 160,
+     "cache": 78
+    },
+    "1g": {
+     "anon": 170,
+     "docker": 187,
+     "cache": 79
+    }
+   },
+   "write_ms": 12.48,
+   "count": 4800000,
+   "disk_mb": 2489
+  },
+  {
+   "records": 4950000,
+   "load_s": 2.8,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 305,
+    "docker": 347
+   },
+   "during_load_ms": [
+    11.96,
+    25.23
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.31,
+      9.16
+     ],
+     "two words (both)": [
+      5.33,
+      7.33
+     ],
+     "word + filters + sort": [
+      7.35,
+      23.11
+     ],
+     "typo": [
+      2.3,
+      3.68
+     ],
+     "autocomplete prefix": [
+      1.74,
+      3.09
+     ],
+     "counts over all records": [
+      48.35,
+      66.95
+     ],
+     "word + facets": [
+      5.55,
+      15.91
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.19,
+      4.09
+     ],
+     "two words (both)": [
+      5.29,
+      7.65
+     ],
+     "word + filters + sort": [
+      7.63,
+      23.03
+     ],
+     "typo": [
+      2.31,
+      4.1
+     ],
+     "autocomplete prefix": [
+      1.91,
+      3.08
+     ],
+     "counts over all records": [
+      50.64,
+      55.84
+     ],
+     "word + facets": [
+      5.26,
+      8.68
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 165,
+     "docker": 192,
+     "cache": 64
+    },
+    "1g": {
+     "anon": 161,
+     "docker": 189,
+     "cache": 82
+    }
+   },
+   "write_ms": 12.72,
+   "count": 4950000,
+   "disk_mb": 2577
+  },
+  {
+   "records": 5100000,
+   "load_s": 3.0,
+   "settle_s": 6.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 273,
+    "docker": 321
+   },
+   "during_load_ms": [
+    12.93,
+    99.8
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.13,
+      14.48
+     ],
+     "two words (both)": [
+      5.43,
+      8.83
+     ],
+     "word + filters + sort": [
+      7.43,
+      23.16
+     ],
+     "typo": [
+      1.9,
+      4.25
+     ],
+     "autocomplete prefix": [
+      1.71,
+      3.06
+     ],
+     "counts over all records": [
+      50.34,
+      54.52
+     ],
+     "word + facets": [
+      4.88,
+      13.94
+     ]
+    },
+    "1g": {
+     "one word": [
+      1.87,
+      4.07
+     ],
+     "two words (both)": [
+      5.14,
+      7.46
+     ],
+     "word + filters + sort": [
+      7.32,
+      23.05
+     ],
+     "typo": [
+      1.89,
+      2.6
+     ],
+     "autocomplete prefix": [
+      1.55,
+      2.93
+     ],
+     "counts over all records": [
+      52.35,
+      56.24
+     ],
+     "word + facets": [
+      4.84,
+      8.06
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 172,
+     "docker": 187,
+     "cache": 69
+    },
+    "1g": {
+     "anon": 172,
+     "docker": 190,
+     "cache": 81
+    }
+   },
+   "write_ms": 12.34,
+   "count": 5100000,
+   "disk_mb": 2648
+  },
+  {
+   "records": 5250000,
+   "load_s": 3.0,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 282,
+    "docker": 311
+   },
+   "during_load_ms": [
+    14.66,
+    30.84
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.09,
+      9.02
+     ],
+     "two words (both)": [
+      5.67,
+      8.36
+     ],
+     "word + filters + sort": [
+      7.85,
+      24.28
+     ],
+     "typo": [
+      2.54,
+      5.06
+     ],
+     "autocomplete prefix": [
+      1.98,
+      3.47
+     ],
+     "counts over all records": [
+      54.26,
+      110.76
+     ],
+     "word + facets": [
+      5.73,
+      18.21
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.33,
+      4.49
+     ],
+     "two words (both)": [
+      5.45,
+      8.4
+     ],
+     "word + filters + sort": [
+      8.14,
+      24.51
+     ],
+     "typo": [
+      2.52,
+      4.31
+     ],
+     "autocomplete prefix": [
+      1.95,
+      3.32
+     ],
+     "counts over all records": [
+      52.31,
+      56.12
+     ],
+     "word + facets": [
+      5.47,
+      9.44
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 176,
+     "docker": 207,
+     "cache": 49
+    },
+    "1g": {
+     "anon": 106,
+     "docker": 139,
+     "cache": 87
+    }
+   },
+   "write_ms": 13.55,
+   "count": 5250000,
+   "disk_mb": 2736
+  },
+  {
+   "records": 5400000,
+   "load_s": 2.9,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 294,
+    "docker": 337
+   },
+   "during_load_ms": [
+    16.15,
+    350.65
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.5,
+      10.2
+     ],
+     "two words (both)": [
+      5.85,
+      8.33
+     ],
+     "word + filters + sort": [
+      8.22,
+      25.11
+     ],
+     "typo": [
+      2.57,
+      4.49
+     ],
+     "autocomplete prefix": [
+      2.01,
+      3.57
+     ],
+     "counts over all records": [
+      188.26,
+      314.69
+     ],
+     "word + facets": [
+      5.85,
+      17.58
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.27,
+      4.47
+     ],
+     "two words (both)": [
+      5.83,
+      8.27
+     ],
+     "word + filters + sort": [
+      8.03,
+      25.37
+     ],
+     "typo": [
+      2.68,
+      4.41
+     ],
+     "autocomplete prefix": [
+      1.96,
+      3.43
+     ],
+     "counts over all records": [
+      55.31,
+      59.95
+     ],
+     "word + facets": [
+      5.94,
+      10.11
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 119,
+     "docker": 146,
+     "cache": 41
+    },
+    "1g": {
+     "anon": 176,
+     "docker": 202,
+     "cache": 91
+    }
+   },
+   "write_ms": 12.55,
+   "count": 5400000,
+   "disk_mb": 2819
+  },
+  {
+   "records": 5550000,
+   "load_s": 3.1,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 295,
+    "docker": 330
+   },
+   "during_load_ms": [
+    15.18,
+    81.6
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.61,
+      18.59
+     ],
+     "two words (both)": [
+      6.1,
+      8.76
+     ],
+     "word + filters + sort": [
+      8.42,
+      25.58
+     ],
+     "typo": [
+      2.58,
+      5.6
+     ],
+     "autocomplete prefix": [
+      2.02,
+      3.42
+     ],
+     "counts over all records": [
+      93.43,
+      254.79
+     ],
+     "word + facets": [
+      6.25,
+      17.96
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.33,
+      4.57
+     ],
+     "two words (both)": [
+      5.72,
+      8.82
+     ],
+     "word + filters + sort": [
+      8.32,
+      25.29
+     ],
+     "typo": [
+      2.64,
+      4.68
+     ],
+     "autocomplete prefix": [
+      1.92,
+      3.54
+     ],
+     "counts over all records": [
+      56.96,
+      60.07
+     ],
+     "word + facets": [
+      5.84,
+      9.79
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 155,
+     "docker": 178,
+     "cache": 73
+    },
+    "1g": {
+     "anon": 101,
+     "docker": 132,
+     "cache": 92
+    }
+   },
+   "write_ms": 13.26,
+   "count": 5550000,
+   "disk_mb": 2895
+  },
+  {
+   "records": 5700000,
+   "load_s": 2.9,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 295,
+    "docker": 334
+   },
+   "during_load_ms": [
+    23.08,
+    439.61
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.79,
+      13.59
+     ],
+     "two words (both)": [
+      6.28,
+      8.83
+     ],
+     "word + filters + sort": [
+      8.98,
+      27.22
+     ],
+     "typo": [
+      2.82,
+      4.86
+     ],
+     "autocomplete prefix": [
+      2.0,
+      3.65
+     ],
+     "counts over all records": [
+      199.8,
+      498.13
+     ],
+     "word + facets": [
+      6.7,
+      18.83
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.74,
+      5.51
+     ],
+     "two words (both)": [
+      6.46,
+      8.82
+     ],
+     "word + filters + sort": [
+      8.76,
+      25.64
+     ],
+     "typo": [
+      2.8,
+      4.44
+     ],
+     "autocomplete prefix": [
+      1.81,
+      3.5
+     ],
+     "counts over all records": [
+      57.04,
+      61.76
+     ],
+     "word + facets": [
+      6.13,
+      10.42
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 165,
+     "docker": 201,
+     "cache": 55
+    },
+    "1g": {
+     "anon": 187,
+     "docker": 218,
+     "cache": 96
+    }
+   },
+   "write_ms": 13.47,
+   "count": 5700000,
+   "disk_mb": 2978
+  },
+  {
+   "records": 5850000,
+   "load_s": 2.9,
+   "settle_s": 5.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 297,
+    "docker": 355
+   },
+   "during_load_ms": [
+    19.12,
+    221.3
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.58,
+      20.45
+     ],
+     "two words (both)": [
+      6.47,
+      9.09
+     ],
+     "word + filters + sort": [
+      8.56,
+      26.93
+     ],
+     "typo": [
+      2.98,
+      4.61
+     ],
+     "autocomplete prefix": [
+      2.13,
+      3.71
+     ],
+     "counts over all records": [
+      60.25,
+      114.61
+     ],
+     "word + facets": [
+      6.44,
+      16.98
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.4,
+      4.85
+     ],
+     "two words (both)": [
+      6.52,
+      8.71
+     ],
+     "word + filters + sort": [
+      8.71,
+      27.77
+     ],
+     "typo": [
+      2.85,
+      4.96
+     ],
+     "autocomplete prefix": [
+      2.08,
+      3.7
+     ],
+     "counts over all records": [
+      59.23,
+      141.45
+     ],
+     "word + facets": [
+      6.18,
+      11.12
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 180,
+     "docker": 196,
+     "cache": 60
+    },
+    "1g": {
+     "anon": 117,
+     "docker": 131,
+     "cache": 97
+    }
+   },
+   "write_ms": 15.46,
+   "count": 5850000,
+   "disk_mb": 3054
+  },
+  {
+   "records": 6000000,
+   "load_s": 3.7,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 283,
+    "docker": 324
+   },
+   "during_load_ms": [
+    41.13,
+    201.77
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.87,
+      23.73
+     ],
+     "two words (both)": [
+      7.66,
+      13.92
+     ],
+     "word + filters + sort": [
+      12.37,
+      29.08
+     ],
+     "typo": [
+      3.23,
+      9.11
+     ],
+     "autocomplete prefix": [
+      2.47,
+      7.86
+     ],
+     "counts over all records": [
+      84.42,
+      356.71
+     ],
+     "word + facets": [
+      7.17,
+      23.55
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.68,
+      5.87
+     ],
+     "two words (both)": [
+      7.06,
+      16.08
+     ],
+     "word + filters + sort": [
+      11.74,
+      29.61
+     ],
+     "typo": [
+      3.26,
+      7.6
+     ],
+     "autocomplete prefix": [
+      2.24,
+      5.48
+     ],
+     "counts over all records": [
+      61.89,
+      67.42
+     ],
+     "word + facets": [
+      7.52,
+      15.01
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 96,
+     "docker": 118,
+     "cache": 63
+    },
+    "1g": {
+     "anon": 97,
+     "docker": 118,
+     "cache": 101
+    }
+   },
+   "write_ms": 16.21,
+   "count": 6000000,
+   "disk_mb": 3137
+  },
+  {
+   "records": 6150000,
+   "load_s": 3.1,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 293,
+    "docker": 345
+   },
+   "during_load_ms": [
+    18.77,
+    78.28
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.03,
+      16.65
+     ],
+     "two words (both)": [
+      7.15,
+      14.35
+     ],
+     "word + filters + sort": [
+      10.27,
+      30.58
+     ],
+     "typo": [
+      3.21,
+      6.76
+     ],
+     "autocomplete prefix": [
+      2.48,
+      6.27
+     ],
+     "counts over all records": [
+      72.11,
+      320.41
+     ],
+     "word + facets": [
+      7.16,
+      17.96
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.0,
+      11.53
+     ],
+     "two words (both)": [
+      7.24,
+      14.2
+     ],
+     "word + filters + sort": [
+      9.43,
+      30.63
+     ],
+     "typo": [
+      3.18,
+      13.43
+     ],
+     "autocomplete prefix": [
+      2.23,
+      6.71
+     ],
+     "counts over all records": [
+      61.74,
+      68.61
+     ],
+     "word + facets": [
+      8.05,
+      18.57
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 134,
+     "cache": 66
+    },
+    "1g": {
+     "anon": 87,
+     "docker": 106,
+     "cache": 103
+    }
+   },
+   "write_ms": 16.61,
+   "count": 6150000,
+   "disk_mb": 3216
+  },
+  {
+   "records": 6300000,
+   "load_s": 3.2,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 300,
+    "docker": 331
+   },
+   "during_load_ms": [
+    31.87,
+    197.89
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.49,
+      17.39
+     ],
+     "two words (both)": [
+      7.16,
+      16.35
+     ],
+     "word + filters + sort": [
+      11.01,
+      29.58
+     ],
+     "typo": [
+      2.85,
+      7.91
+     ],
+     "autocomplete prefix": [
+      2.16,
+      5.19
+     ],
+     "counts over all records": [
+      99.3,
+      355.21
+     ],
+     "word + facets": [
+      7.51,
+      18.76
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.26,
+      7.67
+     ],
+     "two words (both)": [
+      7.98,
+      17.63
+     ],
+     "word + filters + sort": [
+      11.21,
+      31.19
+     ],
+     "typo": [
+      2.85,
+      9.02
+     ],
+     "autocomplete prefix": [
+      2.21,
+      4.12
+     ],
+     "counts over all records": [
+      65.58,
+      71.26
+     ],
+     "word + facets": [
+      7.75,
+      18.58
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 133,
+     "cache": 51
+    },
+    "1g": {
+     "anon": 88,
+     "docker": 110,
+     "cache": 102
+    }
+   },
+   "write_ms": 15.69,
+   "count": 6300000,
+   "disk_mb": 3287
+  },
+  {
+   "records": 6450000,
+   "load_s": 3.1,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 275,
+    "docker": 334
+   },
+   "during_load_ms": [
+    27.62,
+    60.47
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      2.97,
+      12.34
+     ],
+     "two words (both)": [
+      7.19,
+      13.89
+     ],
+     "word + filters + sort": [
+      10.93,
+      30.65
+     ],
+     "typo": [
+      3.2,
+      12.86
+     ],
+     "autocomplete prefix": [
+      2.34,
+      5.79
+     ],
+     "counts over all records": [
+      358.22,
+      617.6
+     ],
+     "word + facets": [
+      8.28,
+      22.94
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.05,
+      9.73
+     ],
+     "two words (both)": [
+      7.72,
+      15.23
+     ],
+     "word + filters + sort": [
+      10.93,
+      30.53
+     ],
+     "typo": [
+      3.15,
+      10.98
+     ],
+     "autocomplete prefix": [
+      2.21,
+      6.82
+     ],
+     "counts over all records": [
+      67.54,
+      74.26
+     ],
+     "word + facets": [
+      7.7,
+      15.97
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 106,
+     "docker": 137,
+     "cache": 55
+    },
+    "1g": {
+     "anon": 103,
+     "docker": 128,
+     "cache": 107
+    }
+   },
+   "write_ms": 17.02,
+   "count": 6450000,
+   "disk_mb": 3375
+  },
+  {
+   "records": 6600000,
+   "load_s": 3.3,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 302,
+    "docker": 347
+   },
+   "during_load_ms": [
+    30.78,
+    174.24
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.57,
+      15.44
+     ],
+     "two words (both)": [
+      7.5,
+      12.65
+     ],
+     "word + filters + sort": [
+      11.75,
+      29.65
+     ],
+     "typo": [
+      3.39,
+      6.94
+     ],
+     "autocomplete prefix": [
+      2.31,
+      8.07
+     ],
+     "counts over all records": [
+      170.38,
+      581.11
+     ],
+     "word + facets": [
+      8.56,
+      22.46
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.78,
+      10.94
+     ],
+     "two words (both)": [
+      7.29,
+      13.41
+     ],
+     "word + filters + sort": [
+      11.18,
+      31.59
+     ],
+     "typo": [
+      3.6,
+      9.19
+     ],
+     "autocomplete prefix": [
+      2.35,
+      10.72
+     ],
+     "counts over all records": [
+      68.16,
+      73.83
+     ],
+     "word + facets": [
+      7.31,
+      16.24
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 91,
+     "docker": 116,
+     "cache": 82
+    },
+    "1g": {
+     "anon": 90,
+     "docker": 117,
+     "cache": 111
+    }
+   },
+   "write_ms": 16.33,
+   "count": 6600000,
+   "disk_mb": 3458
+  },
+  {
+   "records": 6750000,
+   "load_s": 3.6,
+   "settle_s": 30.0,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 290,
+    "docker": 350
+   },
+   "during_load_ms": [
+    34.93,
+    231.79
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.01,
+      35.94
+     ],
+     "two words (both)": [
+      7.89,
+      18.23
+     ],
+     "word + filters + sort": [
+      13.65,
+      33.89
+     ],
+     "typo": [
+      2.85,
+      10.32
+     ],
+     "autocomplete prefix": [
+      2.11,
+      4.29
+     ],
+     "counts over all records": [
+      67.45,
+      73.71
+     ],
+     "word + facets": [
+      6.67,
+      24.12
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.79,
+      5.84
+     ],
+     "two words (both)": [
+      7.89,
+      16.45
+     ],
+     "word + filters + sort": [
+      10.63,
+      29.54
+     ],
+     "typo": [
+      2.9,
+      7.92
+     ],
+     "autocomplete prefix": [
+      2.11,
+      3.85
+     ],
+     "counts over all records": [
+      70.72,
+      77.48
+     ],
+     "word + facets": [
+      6.53,
+      16.17
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 77,
+     "docker": 105,
+     "cache": 101
+    },
+    "1g": {
+     "anon": 116,
+     "docker": 140,
+     "cache": 106
+    }
+   },
+   "write_ms": 14.83,
+   "count": 6750000,
+   "disk_mb": 3496
+  },
+  {
+   "records": 6900000,
+   "load_s": 3.2,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 282,
+    "docker": 339
+   },
+   "during_load_ms": [
+    35.81,
+    299.47
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.34,
+      13.77
+     ],
+     "two words (both)": [
+      7.58,
+      15.35
+     ],
+     "word + filters + sort": [
+      11.15,
+      33.86
+     ],
+     "typo": [
+      3.16,
+      9.21
+     ],
+     "autocomplete prefix": [
+      2.2,
+      13.01
+     ],
+     "counts over all records": [
+      312.67,
+      615.72
+     ],
+     "word + facets": [
+      7.17,
+      27.41
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.02,
+      6.07
+     ],
+     "two words (both)": [
+      7.7,
+      15.86
+     ],
+     "word + filters + sort": [
+      11.42,
+      32.27
+     ],
+     "typo": [
+      3.11,
+      6.66
+     ],
+     "autocomplete prefix": [
+      2.24,
+      8.72
+     ],
+     "counts over all records": [
+      71.38,
+      80.42
+     ],
+     "word + facets": [
+      6.73,
+      13.99
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 100,
+     "docker": 141,
+     "cache": 71
+    },
+    "1g": {
+     "anon": 99,
+     "docker": 131,
+     "cache": 110
+    }
+   },
+   "write_ms": 14.81,
+   "count": 6900000,
+   "disk_mb": 3579
+  },
+  {
+   "records": 7050000,
+   "load_s": 3.0,
+   "settle_s": 6.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 308,
+    "docker": 361
+   },
+   "during_load_ms": [
+    35.2,
+    260.27
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.17,
+      19.55
+     ],
+     "two words (both)": [
+      8.11,
+      14.69
+     ],
+     "word + filters + sort": [
+      11.45,
+      34.89
+     ],
+     "typo": [
+      3.15,
+      10.4
+     ],
+     "autocomplete prefix": [
+      2.46,
+      5.03
+     ],
+     "counts over all records": [
+      100.18,
+      281.94
+     ],
+     "word + facets": [
+      6.99,
+      20.01
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.98,
+      5.8
+     ],
+     "two words (both)": [
+      8.23,
+      15.02
+     ],
+     "word + filters + sort": [
+      12.03,
+      33.64
+     ],
+     "typo": [
+      3.0,
+      11.47
+     ],
+     "autocomplete prefix": [
+      2.4,
+      9.04
+     ],
+     "counts over all records": [
+      72.61,
+      81.04
+     ],
+     "word + facets": [
+      7.3,
+      16.17
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 132,
+     "cache": 59
+    },
+    "1g": {
+     "anon": 180,
+     "docker": 200,
+     "cache": 112
+    }
+   },
+   "write_ms": 13.22,
+   "count": 7050000,
+   "disk_mb": 3655
+  },
+  {
+   "records": 7200000,
+   "load_s": 3.4,
+   "settle_s": 8.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 316,
+    "docker": 366
+   },
+   "during_load_ms": [
+    28.65,
+    937.99
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.1,
+      14.78
+     ],
+     "two words (both)": [
+      7.54,
+      15.27
+     ],
+     "word + filters + sort": [
+      10.74,
+      33.41
+     ],
+     "typo": [
+      2.59,
+      10.12
+     ],
+     "autocomplete prefix": [
+      2.21,
+      5.32
+     ],
+     "counts over all records": [
+      324.18,
+      658.36
+     ],
+     "word + facets": [
+      6.84,
+      17.08
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.8,
+      10.52
+     ],
+     "two words (both)": [
+      7.63,
+      17.37
+     ],
+     "word + filters + sort": [
+      11.63,
+      32.28
+     ],
+     "typo": [
+      2.87,
+      6.81
+     ],
+     "autocomplete prefix": [
+      2.22,
+      8.98
+     ],
+     "counts over all records": [
+      75.37,
+      83.04
+     ],
+     "word + facets": [
+      6.59,
+      15.02
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 112,
+     "docker": 157,
+     "cache": 50
+    },
+    "1g": {
+     "anon": 119,
+     "docker": 168,
+     "cache": 110
+    }
+   },
+   "write_ms": 13.39,
+   "count": 7200000,
+   "disk_mb": 3724
+  },
+  {
+   "records": 7350000,
+   "load_s": 3.0,
+   "settle_s": 5.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 321,
+    "docker": 396
+   },
+   "during_load_ms": [
+    41.36,
+    356.43
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.34,
+      16.95
+     ],
+     "two words (both)": [
+      8.18,
+      16.51
+     ],
+     "word + filters + sort": [
+      12.09,
+      35.37
+     ],
+     "typo": [
+      2.88,
+      6.21
+     ],
+     "autocomplete prefix": [
+      2.38,
+      5.03
+     ],
+     "counts over all records": [
+      228.65,
+      540.93
+     ],
+     "word + facets": [
+      7.26,
+      19.55
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.9,
+      9.13
+     ],
+     "two words (both)": [
+      8.37,
+      13.22
+     ],
+     "word + filters + sort": [
+      11.6,
+      34.75
+     ],
+     "typo": [
+      2.76,
+      5.76
+     ],
+     "autocomplete prefix": [
+      2.25,
+      6.56
+     ],
+     "counts over all records": [
+      75.98,
+      85.04
+     ],
+     "word + facets": [
+      6.69,
+      13.91
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 100,
+     "docker": 135,
+     "cache": 69
+    },
+    "1g": {
+     "anon": 105,
+     "docker": 139,
+     "cache": 112
+    }
+   },
+   "write_ms": 14.53,
+   "count": 7350000,
+   "disk_mb": 3802
+  },
+  {
+   "records": 7500000,
+   "load_s": 3.6,
+   "settle_s": 5.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 321,
+    "docker": 391
+   },
+   "during_load_ms": [
+    54.25,
+    462.74
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.36,
+      19.23
+     ],
+     "two words (both)": [
+      8.67,
+      17.27
+     ],
+     "word + filters + sort": [
+      11.72,
+      35.42
+     ],
+     "typo": [
+      2.5,
+      6.35
+     ],
+     "autocomplete prefix": [
+      2.26,
+      6.06
+     ],
+     "counts over all records": [
+      87.98,
+      383.29
+     ],
+     "word + facets": [
+      7.51,
+      20.9
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.82,
+      8.75
+     ],
+     "two words (both)": [
+      8.45,
+      15.18
+     ],
+     "word + filters + sort": [
+      12.42,
+      34.91
+     ],
+     "typo": [
+      2.54,
+      10.6
+     ],
+     "autocomplete prefix": [
+      2.42,
+      4.49
+     ],
+     "counts over all records": [
+      73.69,
+      81.15
+     ],
+     "word + facets": [
+      6.7,
+      14.37
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 97,
+     "docker": 115,
+     "cache": 72
+    },
+    "1g": {
+     "anon": 83,
+     "docker": 104,
+     "cache": 111
+    }
+   },
+   "write_ms": 16.26,
+   "count": 7500000,
+   "disk_mb": 3873
+  },
+  {
+   "records": 7650000,
+   "load_s": 3.2,
+   "settle_s": 4.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 297,
+    "docker": 352
+   },
+   "during_load_ms": [
+    27.66,
+    298.0
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.78,
+      16.12
+     ],
+     "two words (both)": [
+      8.72,
+      15.81
+     ],
+     "word + filters + sort": [
+      12.67,
+      37.23
+     ],
+     "typo": [
+      2.73,
+      8.66
+     ],
+     "autocomplete prefix": [
+      2.28,
+      8.66
+     ],
+     "counts over all records": [
+      235.58,
+      677.37
+     ],
+     "word + facets": [
+      7.85,
+      26.58
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.33,
+      11.32
+     ],
+     "two words (both)": [
+      9.13,
+      17.27
+     ],
+     "word + filters + sort": [
+      13.8,
+      36.79
+     ],
+     "typo": [
+      4.14,
+      35.93
+     ],
+     "autocomplete prefix": [
+      2.72,
+      6.68
+     ],
+     "counts over all records": [
+      77.78,
+      88.23
+     ],
+     "word + facets": [
+      6.61,
+      12.52
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 116,
+     "docker": 146,
+     "cache": 80
+    },
+    "1g": {
+     "anon": 184,
+     "docker": 217,
+     "cache": 115
+    }
+   },
+   "write_ms": 15.38,
+   "count": 7650000,
+   "disk_mb": 3956
+  },
+  {
+   "records": 7800000,
+   "load_s": 3.2,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 302,
+    "docker": 374
+   },
+   "during_load_ms": [
+    28.72,
+    338.9
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.21,
+      10.55
+     ],
+     "two words (both)": [
+      8.02,
+      11.28
+     ],
+     "word + filters + sort": [
+      11.06,
+      34.7
+     ],
+     "typo": [
+      3.11,
+      6.21
+     ],
+     "autocomplete prefix": [
+      2.26,
+      4.01
+     ],
+     "counts over all records": [
+      143.67,
+      513.28
+     ],
+     "word + facets": [
+      8.37,
+      19.2
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.15,
+      6.64
+     ],
+     "two words (both)": [
+      7.8,
+      11.51
+     ],
+     "word + filters + sort": [
+      11.19,
+      34.18
+     ],
+     "typo": [
+      3.25,
+      5.79
+     ],
+     "autocomplete prefix": [
+      2.29,
+      4.31
+     ],
+     "counts over all records": [
+      77.23,
+      84.56
+     ],
+     "word + facets": [
+      6.8,
+      12.68
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 166,
+     "docker": 190,
+     "cache": 66
+    },
+    "1g": {
+     "anon": 181,
+     "docker": 211,
+     "cache": 121
+    }
+   },
+   "write_ms": 13.8,
+   "count": 7800000,
+   "disk_mb": 4044
+  },
+  {
+   "records": 7950000,
+   "load_s": 3.2,
+   "settle_s": 6.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 310,
+    "docker": 373
+   },
+   "during_load_ms": [
+    47.92,
+    324.32
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.22,
+      14.15
+     ],
+     "two words (both)": [
+      7.92,
+      11.83
+     ],
+     "word + filters + sort": [
+      10.92,
+      35.22
+     ],
+     "typo": [
+      2.65,
+      5.13
+     ],
+     "autocomplete prefix": [
+      2.25,
+      4.28
+     ],
+     "counts over all records": [
+      251.59,
+      653.6
+     ],
+     "word + facets": [
+      7.17,
+      21.59
+     ]
+    },
+    "1g": {
+     "one word": [
+      2.96,
+      6.98
+     ],
+     "two words (both)": [
+      7.98,
+      11.44
+     ],
+     "word + filters + sort": [
+      11.07,
+      35.26
+     ],
+     "typo": [
+      2.81,
+      5.2
+     ],
+     "autocomplete prefix": [
+      2.35,
+      4.09
+     ],
+     "counts over all records": [
+      75.85,
+      80.61
+     ],
+     "word + facets": [
+      6.59,
+      11.98
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 117,
+     "docker": 134,
+     "cache": 63
+    },
+    "1g": {
+     "anon": 116,
+     "docker": 135,
+     "cache": 120
+    }
+   },
+   "write_ms": 13.04,
+   "count": 7950000,
+   "disk_mb": 4115
+  },
+  {
+   "records": 8100000,
+   "load_s": 2.9,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 318,
+    "docker": 375
+   },
+   "during_load_ms": [
+    31.4,
+    386.47
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.31,
+      13.93
+     ],
+     "two words (both)": [
+      8.33,
+      11.86
+     ],
+     "word + filters + sort": [
+      11.03,
+      35.92
+     ],
+     "typo": [
+      3.3,
+      5.49
+     ],
+     "autocomplete prefix": [
+      2.55,
+      4.64
+     ],
+     "counts over all records": [
+      692.14,
+      749.32
+     ],
+     "word + facets": [
+      8.89,
+      30.96
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.04,
+      6.53
+     ],
+     "two words (both)": [
+      8.14,
+      11.52
+     ],
+     "word + filters + sort": [
+      11.28,
+      35.74
+     ],
+     "typo": [
+      3.03,
+      5.73
+     ],
+     "autocomplete prefix": [
+      2.44,
+      4.38
+     ],
+     "counts over all records": [
+      79.95,
+      88.73
+     ],
+     "word + facets": [
+      7.3,
+      13.57
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 102,
+     "docker": 167,
+     "cache": 48
+    },
+    "1g": {
+     "anon": 108,
+     "docker": 181,
+     "cache": 125
+    }
+   },
+   "write_ms": 13.87,
+   "count": 8100000,
+   "disk_mb": 4203
+  },
+  {
+   "records": 8250000,
+   "load_s": 3.1,
+   "settle_s": 6.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 324,
+    "docker": 430
+   },
+   "during_load_ms": [
+    87.15,
+    439.23
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.31,
+      19.58
+     ],
+     "two words (both)": [
+      8.48,
+      12.27
+     ],
+     "word + filters + sort": [
+      11.02,
+      36.35
+     ],
+     "typo": [
+      2.95,
+      5.42
+     ],
+     "autocomplete prefix": [
+      2.33,
+      4.25
+     ],
+     "counts over all records": [
+      303.24,
+      747.93
+     ],
+     "word + facets": [
+      8.37,
+      22.64
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.97,
+      11.24
+     ],
+     "two words (both)": [
+      8.78,
+      20.57
+     ],
+     "word + filters + sort": [
+      13.85,
+      40.0
+     ],
+     "typo": [
+      3.01,
+      5.29
+     ],
+     "autocomplete prefix": [
+      2.48,
+      4.52
+     ],
+     "counts over all records": [
+      83.17,
+      88.44
+     ],
+     "word + facets": [
+      6.82,
+      13.09
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 100,
+     "docker": 125,
+     "cache": 56
+    },
+    "1g": {
+     "anon": 205,
+     "docker": 230,
+     "cache": 124
+    }
+   },
+   "write_ms": 13.36,
+   "count": 8250000,
+   "disk_mb": 4274
+  },
+  {
+   "records": 8400000,
+   "load_s": 3.2,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 308,
+    "docker": 373
+   },
+   "during_load_ms": [
+    36.03,
+    258.93
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.61,
+      15.65
+     ],
+     "two words (both)": [
+      8.5,
+      12.08
+     ],
+     "word + filters + sort": [
+      11.4,
+      37.93
+     ],
+     "typo": [
+      3.17,
+      5.99
+     ],
+     "autocomplete prefix": [
+      2.26,
+      4.57
+     ],
+     "counts over all records": [
+      513.23,
+      758.88
+     ],
+     "word + facets": [
+      7.98,
+      22.71
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.17,
+      6.77
+     ],
+     "two words (both)": [
+      8.48,
+      12.09
+     ],
+     "word + filters + sort": [
+      11.27,
+      37.7
+     ],
+     "typo": [
+      3.36,
+      5.57
+     ],
+     "autocomplete prefix": [
+      2.47,
+      4.67
+     ],
+     "counts over all records": [
+      83.65,
+      90.91
+     ],
+     "word + facets": [
+      8.16,
+      21.86
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 155,
+     "docker": 190,
+     "cache": 66
+    },
+    "1g": {
+     "anon": 197,
+     "docker": 230,
+     "cache": 130
+    }
+   },
+   "write_ms": 13.75,
+   "count": 8400000,
+   "disk_mb": 4362
+  },
+  {
+   "records": 8550000,
+   "load_s": 3.3,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 310,
+    "docker": 377
+   },
+   "during_load_ms": [
+    43.37,
+    373.98
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.59,
+      17.68
+     ],
+     "two words (both)": [
+      9.05,
+      15.04
+     ],
+     "word + filters + sort": [
+      15.5,
+      43.06
+     ],
+     "typo": [
+      3.57,
+      10.3
+     ],
+     "autocomplete prefix": [
+      2.61,
+      10.24
+     ],
+     "counts over all records": [
+      453.63,
+      786.31
+     ],
+     "word + facets": [
+      8.26,
+      30.24
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.49,
+      7.06
+     ],
+     "two words (both)": [
+      9.65,
+      16.05
+     ],
+     "word + filters + sort": [
+      13.67,
+      39.57
+     ],
+     "typo": [
+      3.57,
+      10.94
+     ],
+     "autocomplete prefix": [
+      2.69,
+      12.24
+     ],
+     "counts over all records": [
+      88.91,
+      103.35
+     ],
+     "word + facets": [
+      8.53,
+      18.85
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 104,
+     "docker": 137,
+     "cache": 69
+    },
+    "1g": {
+     "anon": 151,
+     "docker": 184,
+     "cache": 134
+    }
+   },
+   "write_ms": 15.1,
+   "count": 8550000,
+   "disk_mb": 4445
+  },
+  {
+   "records": 8700000,
+   "load_s": 3.5,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 313,
+    "docker": 364
+   },
+   "during_load_ms": [
+    41.37,
+    690.75
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.93,
+      25.25
+     ],
+     "two words (both)": [
+      9.32,
+      18.13
+     ],
+     "word + filters + sort": [
+      14.08,
+      43.06
+     ],
+     "typo": [
+      3.67,
+      10.14
+     ],
+     "autocomplete prefix": [
+      2.63,
+      11.81
+     ],
+     "counts over all records": [
+      359.92,
+      743.06
+     ],
+     "word + facets": [
+      9.5,
+      23.58
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.59,
+      11.92
+     ],
+     "two words (both)": [
+      9.02,
+      13.59
+     ],
+     "word + filters + sort": [
+      13.84,
+      39.81
+     ],
+     "typo": [
+      3.55,
+      9.71
+     ],
+     "autocomplete prefix": [
+      2.64,
+      5.31
+     ],
+     "counts over all records": [
+      86.71,
+      97.0
+     ],
+     "word + facets": [
+      8.39,
+      16.31
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 102,
+     "docker": 132,
+     "cache": 81
+    },
+    "1g": {
+     "anon": 105,
+     "docker": 133,
+     "cache": 135
+    }
+   },
+   "write_ms": 15.2,
+   "count": 8700000,
+   "disk_mb": 4521
+  },
+  {
+   "records": 8850000,
+   "load_s": 3.3,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 293,
+    "docker": 356
+   },
+   "during_load_ms": [
+    31.59,
+    331.14
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.67,
+      21.05
+     ],
+     "two words (both)": [
+      9.82,
+      21.3
+     ],
+     "word + filters + sort": [
+      13.32,
+      41.91
+     ],
+     "typo": [
+      3.49,
+      13.89
+     ],
+     "autocomplete prefix": [
+      3.08,
+      11.76
+     ],
+     "counts over all records": [
+      448.79,
+      783.39
+     ],
+     "word + facets": [
+      8.59,
+      22.32
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.27,
+      7.5
+     ],
+     "two words (both)": [
+      8.94,
+      12.62
+     ],
+     "word + filters + sort": [
+      12.83,
+      39.48
+     ],
+     "typo": [
+      3.3,
+      6.1
+     ],
+     "autocomplete prefix": [
+      2.71,
+      5.44
+     ],
+     "counts over all records": [
+      87.87,
+      93.7
+     ],
+     "word + facets": [
+      7.81,
+      14.48
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 94,
+     "docker": 117,
+     "cache": 83
+    },
+    "1g": {
+     "anon": 171,
+     "docker": 192,
+     "cache": 135
+    }
+   },
+   "write_ms": 14.29,
+   "count": 8850000,
+   "disk_mb": 4595
+  },
+  {
+   "records": 9000000,
+   "load_s": 3.1,
+   "settle_s": 6.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 316,
+    "docker": 375
+   },
+   "during_load_ms": [
+    30.02,
+    336.05
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.38,
+      14.41
+     ],
+     "two words (both)": [
+      8.93,
+      12.97
+     ],
+     "word + filters + sort": [
+      13.54,
+      41.13
+     ],
+     "typo": [
+      3.15,
+      5.87
+     ],
+     "autocomplete prefix": [
+      2.37,
+      4.69
+     ],
+     "counts over all records": [
+      444.25,
+      802.54
+     ],
+     "word + facets": [
+      8.92,
+      21.24
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.43,
+      9.24
+     ],
+     "two words (both)": [
+      9.82,
+      18.05
+     ],
+     "word + filters + sort": [
+      14.27,
+      41.26
+     ],
+     "typo": [
+      3.31,
+      12.63
+     ],
+     "autocomplete prefix": [
+      2.7,
+      5.13
+     ],
+     "counts over all records": [
+      92.76,
+      101.18
+     ],
+     "word + facets": [
+      8.24,
+      14.29
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 114,
+     "docker": 139,
+     "cache": 71
+    },
+    "1g": {
+     "anon": 182,
+     "docker": 205,
+     "cache": 136
+    }
+   },
+   "write_ms": 13.69,
+   "count": 9000000,
+   "disk_mb": 4670
+  },
+  {
+   "records": 9150000,
+   "load_s": 3.3,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 307,
+    "docker": 368
+   },
+   "during_load_ms": [
+    28.85,
+    290.15
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.77,
+      21.34
+     ],
+     "two words (both)": [
+      9.76,
+      17.72
+     ],
+     "word + filters + sort": [
+      14.65,
+      42.31
+     ],
+     "typo": [
+      3.44,
+      11.18
+     ],
+     "autocomplete prefix": [
+      2.66,
+      10.46
+     ],
+     "counts over all records": [
+      481.44,
+      838.99
+     ],
+     "word + facets": [
+      9.93,
+      25.28
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.45,
+      12.82
+     ],
+     "two words (both)": [
+      10.25,
+      16.27
+     ],
+     "word + filters + sort": [
+      14.96,
+      41.93
+     ],
+     "typo": [
+      3.4,
+      7.92
+     ],
+     "autocomplete prefix": [
+      2.93,
+      12.7
+     ],
+     "counts over all records": [
+      94.27,
+      102.68
+     ],
+     "word + facets": [
+      8.57,
+      16.92
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 103,
+     "docker": 127,
+     "cache": 92
+    },
+    "1g": {
+     "anon": 172,
+     "docker": 203,
+     "cache": 140
+    }
+   },
+   "write_ms": 14.31,
+   "count": 9150000,
+   "disk_mb": 4754
+  },
+  {
+   "records": 9300000,
+   "load_s": 3.2,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 331,
+    "docker": 386
+   },
+   "during_load_ms": [
+    32.3,
+    593.33
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.28,
+      14.25
+     ],
+     "two words (both)": [
+      10.23,
+      17.96
+     ],
+     "word + filters + sort": [
+      14.67,
+      44.74
+     ],
+     "typo": [
+      3.94,
+      9.77
+     ],
+     "autocomplete prefix": [
+      2.63,
+      5.56
+     ],
+     "counts over all records": [
+      534.09,
+      856.99
+     ],
+     "word + facets": [
+      10.24,
+      32.5
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.76,
+      9.65
+     ],
+     "two words (both)": [
+      9.69,
+      18.57
+     ],
+     "word + filters + sort": [
+      14.84,
+      45.43
+     ],
+     "typo": [
+      4.12,
+      13.42
+     ],
+     "autocomplete prefix": [
+      2.96,
+      8.54
+     ],
+     "counts over all records": [
+      97.7,
+      108.85
+     ],
+     "word + facets": [
+      9.18,
+      18.19
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 105,
+     "docker": 131,
+     "cache": 76
+    },
+    "1g": {
+     "anon": 101,
+     "docker": 125,
+     "cache": 145
+    }
+   },
+   "write_ms": 16.17,
+   "count": 9300000,
+   "disk_mb": 4841
+  },
+  {
+   "records": 9450000,
+   "load_s": 3.4,
+   "settle_s": 10.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 308,
+    "docker": 368
+   },
+   "during_load_ms": [
+    33.36,
+    871.58
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.99,
+      23.18
+     ],
+     "two words (both)": [
+      9.85,
+      18.27
+     ],
+     "word + filters + sort": [
+      15.15,
+      44.03
+     ],
+     "typo": [
+      3.17,
+      12.88
+     ],
+     "autocomplete prefix": [
+      2.66,
+      5.54
+     ],
+     "counts over all records": [
+      351.93,
+      701.51
+     ],
+     "word + facets": [
+      9.11,
+      25.84
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.33,
+      11.51
+     ],
+     "two words (both)": [
+      10.17,
+      16.74
+     ],
+     "word + filters + sort": [
+      14.4,
+      43.07
+     ],
+     "typo": [
+      3.29,
+      7.41
+     ],
+     "autocomplete prefix": [
+      2.84,
+      10.75
+     ],
+     "counts over all records": [
+      92.23,
+      102.38
+     ],
+     "word + facets": [
+      8.65,
+      18.46
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 112,
+     "docker": 130,
+     "cache": 70
+    },
+    "1g": {
+     "anon": 117,
+     "docker": 143,
+     "cache": 140
+    }
+   },
+   "write_ms": 14.63,
+   "count": 9450000,
+   "disk_mb": 4898
+  },
+  {
+   "records": 9600000,
+   "load_s": 3.4,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 301,
+    "docker": 357
+   },
+   "during_load_ms": [
+    45.68,
+    203.5
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.93,
+      18.77
+     ],
+     "two words (both)": [
+      10.65,
+      18.38
+     ],
+     "word + filters + sort": [
+      14.62,
+      44.36
+     ],
+     "typo": [
+      3.48,
+      11.58
+     ],
+     "autocomplete prefix": [
+      2.83,
+      6.53
+     ],
+     "counts over all records": [
+      476.08,
+      841.31
+     ],
+     "word + facets": [
+      8.76,
+      20.91
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.16,
+      7.95
+     ],
+     "two words (both)": [
+      9.62,
+      13.87
+     ],
+     "word + filters + sort": [
+      13.05,
+      44.88
+     ],
+     "typo": [
+      3.59,
+      7.97
+     ],
+     "autocomplete prefix": [
+      2.59,
+      4.74
+     ],
+     "counts over all records": [
+      95.53,
+      107.22
+     ],
+     "word + facets": [
+      8.46,
+      15.88
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 104,
+     "docker": 135,
+     "cache": 69
+    },
+    "1g": {
+     "anon": 222,
+     "docker": 251,
+     "cache": 145
+    }
+   },
+   "write_ms": 16.63,
+   "count": 9600000,
+   "disk_mb": 4986
+  },
+  {
+   "records": 9750000,
+   "load_s": 3.4,
+   "settle_s": 4.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 278,
+    "docker": 340
+   },
+   "during_load_ms": [
+    41.91,
+    385.98
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.8,
+      18.14
+     ],
+     "two words (both)": [
+      9.68,
+      14.38
+     ],
+     "word + filters + sort": [
+      15.55,
+      52.43
+     ],
+     "typo": [
+      3.58,
+      7.67
+     ],
+     "autocomplete prefix": [
+      2.58,
+      5.32
+     ],
+     "counts over all records": [
+      609.79,
+      877.08
+     ],
+     "word + facets": [
+      9.02,
+      23.41
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.7,
+      8.43
+     ],
+     "two words (both)": [
+      9.57,
+      14.21
+     ],
+     "word + filters + sort": [
+      13.31,
+      43.26
+     ],
+     "typo": [
+      3.81,
+      6.61
+     ],
+     "autocomplete prefix": [
+      2.92,
+      5.44
+     ],
+     "counts over all records": [
+      95.5,
+      104.4
+     ],
+     "word + facets": [
+      8.48,
+      15.85
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 152,
+     "docker": 191,
+     "cache": 65
+    },
+    "1g": {
+     "anon": 97,
+     "docker": 130,
+     "cache": 149
+    }
+   },
+   "write_ms": 15.15,
+   "count": 9750000,
+   "disk_mb": 5069
+  },
+  {
+   "records": 9900000,
+   "load_s": 3.4,
+   "settle_s": 28.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 317,
+    "docker": 379
+   },
+   "during_load_ms": [
+    52.92,
+    885.74
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.73,
+      45.06
+     ],
+     "two words (both)": [
+      10.09,
+      15.39
+     ],
+     "word + filters + sort": [
+      14.93,
+      44.06
+     ],
+     "typo": [
+      2.99,
+      8.53
+     ],
+     "autocomplete prefix": [
+      2.82,
+      4.69
+     ],
+     "counts over all records": [
+      93.35,
+      98.97
+     ],
+     "word + facets": [
+      7.75,
+      20.45
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.38,
+      7.1
+     ],
+     "two words (both)": [
+      9.71,
+      14.13
+     ],
+     "word + filters + sort": [
+      13.24,
+      45.42
+     ],
+     "typo": [
+      3.11,
+      6.17
+     ],
+     "autocomplete prefix": [
+      2.6,
+      4.72
+     ],
+     "counts over all records": [
+      102.73,
+      109.38
+     ],
+     "word + facets": [
+      7.51,
+      14.77
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 91,
+     "docker": 105,
+     "cache": 106
+    },
+    "1g": {
+     "anon": 99,
+     "docker": 116,
+     "cache": 143
+    }
+   },
+   "write_ms": 14.15,
+   "count": 9900000,
+   "disk_mb": 5107
+  },
+  {
+   "records": 10050000,
+   "load_s": 2.9,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 304,
+    "docker": 374
+   },
+   "during_load_ms": [
+    33.18,
+    507.81
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.82,
+      13.64
+     ],
+     "two words (both)": [
+      9.66,
+      14.04
+     ],
+     "word + filters + sort": [
+      13.57,
+      44.12
+     ],
+     "typo": [
+      2.89,
+      5.94
+     ],
+     "autocomplete prefix": [
+      2.5,
+      4.55
+     ],
+     "counts over all records": [
+      479.44,
+      833.65
+     ],
+     "word + facets": [
+      7.61,
+      18.88
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.36,
+      7.47
+     ],
+     "two words (both)": [
+      9.89,
+      14.29
+     ],
+     "word + filters + sort": [
+      13.41,
+      45.35
+     ],
+     "typo": [
+      2.87,
+      6.02
+     ],
+     "autocomplete prefix": [
+      2.56,
+      4.7
+     ],
+     "counts over all records": [
+      95.78,
+      100.76
+     ],
+     "word + facets": [
+      7.38,
+      14.03
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 109,
+     "docker": 144,
+     "cache": 78
+    },
+    "1g": {
+     "anon": 173,
+     "docker": 213,
+     "cache": 144
+    }
+   },
+   "write_ms": 14.15,
+   "count": 10050000,
+   "disk_mb": 5181
+  },
+  {
+   "records": 10200000,
+   "load_s": 3.0,
+   "settle_s": 6.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 297,
+    "docker": 395
+   },
+   "during_load_ms": [
+    30.08,
+    381.32
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.71,
+      18.41
+     ],
+     "two words (both)": [
+      9.69,
+      14.53
+     ],
+     "word + filters + sort": [
+      13.95,
+      45.56
+     ],
+     "typo": [
+      2.76,
+      5.53
+     ],
+     "autocomplete prefix": [
+      2.56,
+      4.71
+     ],
+     "counts over all records": [
+      551.65,
+      926.52
+     ],
+     "word + facets": [
+      7.81,
+      19.92
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.43,
+      7.51
+     ],
+     "two words (both)": [
+      9.67,
+      14.65
+     ],
+     "word + filters + sort": [
+      13.46,
+      45.52
+     ],
+     "typo": [
+      2.82,
+      5.91
+     ],
+     "autocomplete prefix": [
+      2.62,
+      4.58
+     ],
+     "counts over all records": [
+      101.93,
+      107.89
+     ],
+     "word + facets": [
+      7.68,
+      14.32
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 138,
+     "cache": 80
+    },
+    "1g": {
+     "anon": 139,
+     "docker": 164,
+     "cache": 146
+    }
+   },
+   "write_ms": 13.17,
+   "count": 10200000,
+   "disk_mb": 5257
+  },
+  {
+   "records": 10350000,
+   "load_s": 3.0,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 298,
+    "docker": 360
+   },
+   "during_load_ms": [
+    33.67,
+    312.38
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.83,
+      15.22
+     ],
+     "two words (both)": [
+      9.94,
+      14.55
+     ],
+     "word + filters + sort": [
+      13.63,
+      45.35
+     ],
+     "typo": [
+      2.92,
+      6.01
+     ],
+     "autocomplete prefix": [
+      2.55,
+      5.03
+     ],
+     "counts over all records": [
+      422.07,
+      813.9
+     ],
+     "word + facets": [
+      8.24,
+      19.18
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.55,
+      7.62
+     ],
+     "two words (both)": [
+      9.96,
+      15.1
+     ],
+     "word + filters + sort": [
+      13.8,
+      46.66
+     ],
+     "typo": [
+      2.95,
+      5.9
+     ],
+     "autocomplete prefix": [
+      2.64,
+      4.85
+     ],
+     "counts over all records": [
+      100.99,
+      105.14
+     ],
+     "word + facets": [
+      7.58,
+      14.15
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 110,
+     "docker": 128,
+     "cache": 77
+    },
+    "1g": {
+     "anon": 194,
+     "docker": 217,
+     "cache": 150
+    }
+   },
+   "write_ms": 14.22,
+   "count": 10350000,
+   "disk_mb": 5340
+  },
+  {
+   "records": 10500000,
+   "load_s": 3.1,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 297,
+    "docker": 351
+   },
+   "during_load_ms": [
+    47.38,
+    216.34
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.96,
+      14.31
+     ],
+     "two words (both)": [
+      9.97,
+      15.09
+     ],
+     "word + filters + sort": [
+      13.91,
+      46.74
+     ],
+     "typo": [
+      3.1,
+      5.86
+     ],
+     "autocomplete prefix": [
+      2.68,
+      4.97
+     ],
+     "counts over all records": [
+      831.18,
+      923.33
+     ],
+     "word + facets": [
+      7.98,
+      17.0
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.62,
+      7.92
+     ],
+     "two words (both)": [
+      10.08,
+      14.59
+     ],
+     "word + filters + sort": [
+      13.85,
+      47.07
+     ],
+     "typo": [
+      3.19,
+      6.11
+     ],
+     "autocomplete prefix": [
+      2.72,
+      5.03
+     ],
+     "counts over all records": [
+      103.32,
+      109.18
+     ],
+     "word + facets": [
+      7.75,
+      14.68
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 129,
+     "docker": 148,
+     "cache": 79
+    },
+    "1g": {
+     "anon": 230,
+     "docker": 248,
+     "cache": 151
+    }
+   },
+   "write_ms": 13.67,
+   "count": 10500000,
+   "disk_mb": 5417
+  },
+  {
+   "records": 10650000,
+   "load_s": 3.2,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 296,
+    "docker": 383
+   },
+   "during_load_ms": [
+    54.66,
+    1065.41
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.83,
+      16.08
+     ],
+     "two words (both)": [
+      10.36,
+      15.28
+     ],
+     "word + filters + sort": [
+      16.24,
+      47.93
+     ],
+     "typo": [
+      3.34,
+      7.13
+     ],
+     "autocomplete prefix": [
+      2.7,
+      5.21
+     ],
+     "counts over all records": [
+      875.15,
+      950.71
+     ],
+     "word + facets": [
+      8.75,
+      21.35
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.83,
+      8.12
+     ],
+     "two words (both)": [
+      10.2,
+      15.45
+     ],
+     "word + filters + sort": [
+      14.31,
+      47.78
+     ],
+     "typo": [
+      3.12,
+      6.37
+     ],
+     "autocomplete prefix": [
+      2.69,
+      5.0
+     ],
+     "counts over all records": [
+      105.82,
+      111.49
+     ],
+     "word + facets": [
+      8.22,
+      15.22
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 132,
+     "docker": 197,
+     "cache": 58
+    },
+    "1g": {
+     "anon": 123,
+     "docker": 195,
+     "cache": 155
+    }
+   },
+   "write_ms": 14.49,
+   "count": 10650000,
+   "disk_mb": 5501
+  },
+  {
+   "records": 10800000,
+   "load_s": 3.3,
+   "settle_s": 4.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 269,
+    "docker": 384
+   },
+   "during_load_ms": [
+    36.38,
+    587.35
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      3.98,
+      17.17
+     ],
+     "two words (both)": [
+      10.34,
+      14.93
+     ],
+     "word + filters + sort": [
+      14.13,
+      48.03
+     ],
+     "typo": [
+      3.45,
+      7.38
+     ],
+     "autocomplete prefix": [
+      2.74,
+      5.3
+     ],
+     "counts over all records": [
+      877.2,
+      961.19
+     ],
+     "word + facets": [
+      8.96,
+      21.84
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.65,
+      8.2
+     ],
+     "two words (both)": [
+      10.65,
+      15.55
+     ],
+     "word + filters + sort": [
+      14.56,
+      48.0
+     ],
+     "typo": [
+      3.4,
+      6.18
+     ],
+     "autocomplete prefix": [
+      2.84,
+      5.42
+     ],
+     "counts over all records": [
+      105.77,
+      112.6
+     ],
+     "word + facets": [
+      8.59,
+      16.63
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 123,
+     "docker": 148,
+     "cache": 78
+    },
+    "1g": {
+     "anon": 104,
+     "docker": 131,
+     "cache": 158
+    }
+   },
+   "write_ms": 14.17,
+   "count": 10800000,
+   "disk_mb": 5583
+  },
+  {
+   "records": 10950000,
+   "load_s": 3.0,
+   "settle_s": 4.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 305,
+    "docker": 355
+   },
+   "during_load_ms": [
+    29.34,
+    812.64
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.43,
+      18.86
+     ],
+     "two words (both)": [
+      10.84,
+      15.67
+     ],
+     "word + filters + sort": [
+      15.23,
+      49.09
+     ],
+     "typo": [
+      3.65,
+      9.31
+     ],
+     "autocomplete prefix": [
+      2.82,
+      5.53
+     ],
+     "counts over all records": [
+      895.04,
+      967.96
+     ],
+     "word + facets": [
+      8.94,
+      22.85
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.78,
+      8.24
+     ],
+     "two words (both)": [
+      10.65,
+      15.63
+     ],
+     "word + filters + sort": [
+      14.49,
+      49.05
+     ],
+     "typo": [
+      3.39,
+      6.6
+     ],
+     "autocomplete prefix": [
+      2.76,
+      5.72
+     ],
+     "counts over all records": [
+      107.73,
+      113.16
+     ],
+     "word + facets": [
+      8.81,
+      16.22
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 101,
+     "docker": 144,
+     "cache": 67
+    },
+    "1g": {
+     "anon": 123,
+     "docker": 167,
+     "cache": 160
+    }
+   },
+   "write_ms": 13.72,
+   "count": 10950000,
+   "disk_mb": 5660
+  },
+  {
+   "records": 11100000,
+   "load_s": 3.2,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 314,
+    "docker": 382
+   },
+   "during_load_ms": [
+    55.99,
+    713.22
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.39,
+      15.69
+     ],
+     "two words (both)": [
+      10.83,
+      15.71
+     ],
+     "word + filters + sort": [
+      14.65,
+      48.66
+     ],
+     "typo": [
+      3.54,
+      6.43
+     ],
+     "autocomplete prefix": [
+      2.87,
+      5.45
+     ],
+     "counts over all records": [
+      584.08,
+      904.53
+     ],
+     "word + facets": [
+      9.36,
+      22.12
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.91,
+      8.41
+     ],
+     "two words (both)": [
+      10.69,
+      15.36
+     ],
+     "word + filters + sort": [
+      14.57,
+      49.37
+     ],
+     "typo": [
+      3.6,
+      6.71
+     ],
+     "autocomplete prefix": [
+      2.8,
+      5.47
+     ],
+     "counts over all records": [
+      111.98,
+      116.94
+     ],
+     "word + facets": [
+      9.08,
+      16.73
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 105,
+     "docker": 122,
+     "cache": 79
+    },
+    "1g": {
+     "anon": 104,
+     "docker": 121,
+     "cache": 164
+    }
+   },
+   "write_ms": 14.56,
+   "count": 11100000,
+   "disk_mb": 5744
+  },
+  {
+   "records": 11250000,
+   "load_s": 3.2,
+   "settle_s": 5.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 293,
+    "docker": 352
+   },
+   "during_load_ms": [
+    43.49,
+    612.6
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.2,
+      40.32
+     ],
+     "two words (both)": [
+      11.04,
+      16.77
+     ],
+     "word + filters + sort": [
+      14.88,
+      49.82
+     ],
+     "typo": [
+      3.63,
+      8.9
+     ],
+     "autocomplete prefix": [
+      2.75,
+      5.53
+     ],
+     "counts over all records": [
+      563.03,
+      977.3
+     ],
+     "word + facets": [
+      9.27,
+      20.85
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.93,
+      8.77
+     ],
+     "two words (both)": [
+      10.83,
+      15.74
+     ],
+     "word + filters + sort": [
+      15.1,
+      50.24
+     ],
+     "typo": [
+      3.52,
+      6.99
+     ],
+     "autocomplete prefix": [
+      2.9,
+      5.73
+     ],
+     "counts over all records": [
+      112.93,
+      121.24
+     ],
+     "word + facets": [
+      9.02,
+      17.07
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 159,
+     "docker": 177,
+     "cache": 79
+    },
+    "1g": {
+     "anon": 94,
+     "docker": 112,
+     "cache": 165
+    }
+   },
+   "write_ms": 13.91,
+   "count": 11250000,
+   "disk_mb": 5820
+  },
+  {
+   "records": 11400000,
+   "load_s": 3.1,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 300,
+    "docker": 354
+   },
+   "during_load_ms": [
+    48.16,
+    567.02
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.2,
+      18.98
+     ],
+     "two words (both)": [
+      11.02,
+      15.96
+     ],
+     "word + filters + sort": [
+      14.76,
+      50.29
+     ],
+     "typo": [
+      3.83,
+      7.19
+     ],
+     "autocomplete prefix": [
+      2.88,
+      5.93
+     ],
+     "counts over all records": [
+      515.98,
+      893.43
+     ],
+     "word + facets": [
+      9.67,
+      23.74
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.93,
+      8.57
+     ],
+     "two words (both)": [
+      10.9,
+      15.91
+     ],
+     "word + filters + sort": [
+      14.91,
+      50.09
+     ],
+     "typo": [
+      3.62,
+      7.18
+     ],
+     "autocomplete prefix": [
+      2.84,
+      5.39
+     ],
+     "counts over all records": [
+      112.29,
+      119.45
+     ],
+     "word + facets": [
+      8.95,
+      17.27
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 154,
+     "docker": 169,
+     "cache": 87
+    },
+    "1g": {
+     "anon": 111,
+     "docker": 127,
+     "cache": 169
+    }
+   },
+   "write_ms": 14.63,
+   "count": 11400000,
+   "disk_mb": 5903
+  },
+  {
+   "records": 11550000,
+   "load_s": 3.3,
+   "settle_s": 11.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 296,
+    "docker": 344
+   },
+   "during_load_ms": [
+    33.95,
+    534.42
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.19,
+      14.84
+     ],
+     "two words (both)": [
+      11.23,
+      16.53
+     ],
+     "word + filters + sort": [
+      14.92,
+      51.26
+     ],
+     "typo": [
+      3.05,
+      7.05
+     ],
+     "autocomplete prefix": [
+      2.74,
+      5.3
+     ],
+     "counts over all records": [
+      534.65,
+      834.69
+     ],
+     "word + facets": [
+      9.14,
+      23.73
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.91,
+      8.53
+     ],
+     "two words (both)": [
+      10.95,
+      16.01
+     ],
+     "word + filters + sort": [
+      15.24,
+      50.39
+     ],
+     "typo": [
+      3.1,
+      6.94
+     ],
+     "autocomplete prefix": [
+      2.79,
+      5.44
+     ],
+     "counts over all records": [
+      106.53,
+      117.6
+     ],
+     "word + facets": [
+      8.7,
+      15.46
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 138,
+     "docker": 152,
+     "cache": 97
+    },
+    "1g": {
+     "anon": 94,
+     "docker": 106,
+     "cache": 163
+    }
+   },
+   "write_ms": 14.65,
+   "count": 11550000,
+   "disk_mb": 5960
+  },
+  {
+   "records": 11700000,
+   "load_s": 3.3,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 289,
+    "docker": 335
+   },
+   "during_load_ms": [
+    31.94,
+    462.3
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.29,
+      21.66
+     ],
+     "two words (both)": [
+      11.69,
+      16.97
+     ],
+     "word + filters + sort": [
+      16.97,
+      55.99
+     ],
+     "typo": [
+      3.47,
+      7.87
+     ],
+     "autocomplete prefix": [
+      2.83,
+      5.62
+     ],
+     "counts over all records": [
+      763.0,
+      1019.4
+     ],
+     "word + facets": [
+      9.32,
+      23.38
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.98,
+      8.48
+     ],
+     "two words (both)": [
+      11.09,
+      16.8
+     ],
+     "word + filters + sort": [
+      15.37,
+      51.76
+     ],
+     "typo": [
+      3.45,
+      6.85
+     ],
+     "autocomplete prefix": [
+      2.93,
+      5.34
+     ],
+     "counts over all records": [
+      114.5,
+      119.91
+     ],
+     "word + facets": [
+      8.84,
+      16.61
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 151,
+     "docker": 179,
+     "cache": 77
+    },
+    "1g": {
+     "anon": 116,
+     "docker": 138,
+     "cache": 169
+    }
+   },
+   "write_ms": 13.82,
+   "count": 11700000,
+   "disk_mb": 6048
+  },
+  {
+   "records": 11850000,
+   "load_s": 3.1,
+   "settle_s": 6.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 274,
+    "docker": 336
+   },
+   "during_load_ms": [
+    34.33,
+    596.06
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.12,
+      15.33
+     ],
+     "two words (both)": [
+      11.01,
+      16.66
+     ],
+     "word + filters + sort": [
+      15.77,
+      52.02
+     ],
+     "typo": [
+      3.12,
+      5.97
+     ],
+     "autocomplete prefix": [
+      2.85,
+      5.29
+     ],
+     "counts over all records": [
+      410.08,
+      749.4
+     ],
+     "word + facets": [
+      9.41,
+      29.61
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.98,
+      8.73
+     ],
+     "two words (both)": [
+      11.23,
+      17.38
+     ],
+     "word + filters + sort": [
+      15.59,
+      51.67
+     ],
+     "typo": [
+      3.26,
+      6.58
+     ],
+     "autocomplete prefix": [
+      2.95,
+      5.54
+     ],
+     "counts over all records": [
+      113.79,
+      122.62
+     ],
+     "word + facets": [
+      9.04,
+      16.82
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 101,
+     "docker": 118,
+     "cache": 98
+    },
+    "1g": {
+     "anon": 111,
+     "docker": 131,
+     "cache": 168
+    }
+   },
+   "write_ms": 14.53,
+   "count": 11850000,
+   "disk_mb": 6119
+  },
+  {
+   "records": 12000000,
+   "load_s": 3.0,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 288,
+    "docker": 344
+   },
+   "during_load_ms": [
+    21.42,
+    473.19
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.31,
+      17.39
+     ],
+     "two words (both)": [
+      11.29,
+      16.79
+     ],
+     "word + filters + sort": [
+      17.0,
+      53.45
+     ],
+     "typo": [
+      3.58,
+      6.97
+     ],
+     "autocomplete prefix": [
+      3.0,
+      6.24
+     ],
+     "counts over all records": [
+      414.11,
+      774.35
+     ],
+     "word + facets": [
+      9.74,
+      25.53
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.9,
+      8.88
+     ],
+     "two words (both)": [
+      11.56,
+      16.69
+     ],
+     "word + filters + sort": [
+      15.85,
+      53.5
+     ],
+     "typo": [
+      3.57,
+      7.62
+     ],
+     "autocomplete prefix": [
+      2.91,
+      5.65
+     ],
+     "counts over all records": [
+      116.15,
+      123.41
+     ],
+     "word + facets": [
+      9.49,
+      17.22
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 108,
+     "docker": 128,
+     "cache": 86
+    },
+    "1g": {
+     "anon": 96,
+     "docker": 117,
+     "cache": 174
+    }
+   },
+   "write_ms": 14.46,
+   "count": 12000000,
+   "disk_mb": 6207
+  },
+  {
+   "records": 12150000,
+   "load_s": 2.9,
+   "settle_s": 6.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 291,
+    "docker": 327
+   },
+   "during_load_ms": [
+    39.35,
+    417.77
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.25,
+      26.16
+     ],
+     "two words (both)": [
+      11.5,
+      16.65
+     ],
+     "word + filters + sort": [
+      15.97,
+      52.72
+     ],
+     "typo": [
+      3.25,
+      6.89
+     ],
+     "autocomplete prefix": [
+      2.95,
+      5.53
+     ],
+     "counts over all records": [
+      447.09,
+      983.59
+     ],
+     "word + facets": [
+      9.6,
+      26.98
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.9,
+      8.95
+     ],
+     "two words (both)": [
+      11.47,
+      16.86
+     ],
+     "word + filters + sort": [
+      15.95,
+      53.36
+     ],
+     "typo": [
+      3.38,
+      6.61
+     ],
+     "autocomplete prefix": [
+      2.89,
+      5.76
+     ],
+     "counts over all records": [
+      118.55,
+      126.12
+     ],
+     "word + facets": [
+      9.07,
+      17.1
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 94,
+     "docker": 110,
+     "cache": 88
+    },
+    "1g": {
+     "anon": 98,
+     "docker": 113,
+     "cache": 173
+    }
+   },
+   "write_ms": 14.62,
+   "count": 12150000,
+   "disk_mb": 6279
+  },
+  {
+   "records": 12300000,
+   "load_s": 2.8,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 272,
+    "docker": 327
+   },
+   "during_load_ms": [
+    43.05,
+    299.78
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.52,
+      10.46
+     ],
+     "two words (both)": [
+      12.05,
+      17.53
+     ],
+     "word + filters + sort": [
+      18.58,
+      55.63
+     ],
+     "typo": [
+      3.76,
+      7.98
+     ],
+     "autocomplete prefix": [
+      3.0,
+      5.76
+     ],
+     "counts over all records": [
+      1029.57,
+      1084.76
+     ],
+     "word + facets": [
+      10.27,
+      26.06
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.18,
+      9.17
+     ],
+     "two words (both)": [
+      11.59,
+      17.39
+     ],
+     "word + filters + sort": [
+      16.46,
+      54.35
+     ],
+     "typo": [
+      3.73,
+      7.3
+     ],
+     "autocomplete prefix": [
+      2.94,
+      5.74
+     ],
+     "counts over all records": [
+      118.66,
+      126.04
+     ],
+     "word + facets": [
+      9.83,
+      17.3
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 120,
+     "docker": 160,
+     "cache": 89
+    },
+    "1g": {
+     "anon": 175,
+     "docker": 212,
+     "cache": 179
+    }
+   },
+   "write_ms": 14.6,
+   "count": 12300000,
+   "disk_mb": 6367
+  },
+  {
+   "records": 12450000,
+   "load_s": 3.1,
+   "settle_s": 27.1,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 299,
+    "docker": 358
+   },
+   "during_load_ms": [
+    92.78,
+    614.03
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.41,
+      25.14
+     ],
+     "two words (both)": [
+      11.61,
+      17.01
+     ],
+     "word + filters + sort": [
+      16.67,
+      54.85
+     ],
+     "typo": [
+      3.06,
+      9.23
+     ],
+     "autocomplete prefix": [
+      3.21,
+      5.48
+     ],
+     "counts over all records": [
+      721.87,
+      1052.36
+     ],
+     "word + facets": [
+      8.82,
+      19.37
+     ]
+    },
+    "1g": {
+     "one word": [
+      3.9,
+      8.77
+     ],
+     "two words (both)": [
+      11.49,
+      17.41
+     ],
+     "word + filters + sort": [
+      16.34,
+      56.51
+     ],
+     "typo": [
+      2.97,
+      6.28
+     ],
+     "autocomplete prefix": [
+      2.82,
+      5.12
+     ],
+     "counts over all records": [
+      126.51,
+      153.13
+     ],
+     "word + facets": [
+      8.18,
+      16.82
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 86,
+     "docker": 121,
+     "cache": 87
+    },
+    "1g": {
+     "anon": 142,
+     "docker": 183,
+     "cache": 171
+    }
+   },
+   "write_ms": 14.55,
+   "count": 12450000,
+   "disk_mb": 6403
+  },
+  {
+   "records": 12600000,
+   "load_s": 3.0,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 258,
+    "docker": 326
+   },
+   "during_load_ms": [
+    28.88,
+    281.52
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.44,
+      19.02
+     ],
+     "two words (both)": [
+      11.55,
+      17.11
+     ],
+     "word + filters + sort": [
+      16.14,
+      55.57
+     ],
+     "typo": [
+      3.37,
+      7.13
+     ],
+     "autocomplete prefix": [
+      3.02,
+      5.73
+     ],
+     "counts over all records": [
+      1060.55,
+      1145.27
+     ],
+     "word + facets": [
+      9.37,
+      20.52
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.27,
+      9.41
+     ],
+     "two words (both)": [
+      11.85,
+      17.21
+     ],
+     "word + filters + sort": [
+      16.5,
+      55.75
+     ],
+     "typo": [
+      3.41,
+      6.03
+     ],
+     "autocomplete prefix": [
+      2.95,
+      5.56
+     ],
+     "counts over all records": [
+      127.11,
+      130.94
+     ],
+     "word + facets": [
+      9.0,
+      17.21
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 145,
+     "cache": 100
+    },
+    "1g": {
+     "anon": 104,
+     "docker": 138,
+     "cache": 178
+    }
+   },
+   "write_ms": 14.34,
+   "count": 12600000,
+   "disk_mb": 6491
+  },
+  {
+   "records": 12750000,
+   "load_s": 2.9,
+   "settle_s": 19.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 257,
+    "docker": 322
+   },
+   "during_load_ms": [
+    46.81,
+    442.99
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.38,
+      102.35
+     ],
+     "two words (both)": [
+      12.02,
+      32.87
+     ],
+     "word + filters + sort": [
+      16.6,
+      56.11
+     ],
+     "typo": [
+      2.64,
+      5.8
+     ],
+     "autocomplete prefix": [
+      2.87,
+      5.09
+     ],
+     "counts over all records": [
+      1057.78,
+      1125.1
+     ],
+     "word + facets": [
+      8.27,
+      16.47
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.02,
+      9.14
+     ],
+     "two words (both)": [
+      11.85,
+      18.02
+     ],
+     "word + filters + sort": [
+      16.68,
+      57.13
+     ],
+     "typo": [
+      2.68,
+      5.79
+     ],
+     "autocomplete prefix": [
+      2.95,
+      5.41
+     ],
+     "counts over all records": [
+      119.42,
+      127.17
+     ],
+     "word + facets": [
+      7.96,
+      16.52
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 127,
+     "docker": 150,
+     "cache": 67
+    },
+    "1g": {
+     "anon": 122,
+     "docker": 144,
+     "cache": 171
+    }
+   },
+   "write_ms": 13.61,
+   "count": 12750000,
+   "disk_mb": 6536
+  },
+  {
+   "records": 12900000,
+   "load_s": 3.2,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 259,
+    "docker": 315
+   },
+   "during_load_ms": [
+    30.91,
+    301.63
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.38,
+      15.3
+     ],
+     "two words (both)": [
+      12.2,
+      18.27
+     ],
+     "word + filters + sort": [
+      16.59,
+      56.25
+     ],
+     "typo": [
+      3.22,
+      6.34
+     ],
+     "autocomplete prefix": [
+      2.92,
+      5.41
+     ],
+     "counts over all records": [
+      1082.82,
+      1215.47
+     ],
+     "word + facets": [
+      9.09,
+      29.78
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.46,
+      9.67
+     ],
+     "two words (both)": [
+      12.38,
+      20.53
+     ],
+     "word + filters + sort": [
+      17.44,
+      59.25
+     ],
+     "typo": [
+      3.64,
+      8.52
+     ],
+     "autocomplete prefix": [
+      3.06,
+      5.78
+     ],
+     "counts over all records": [
+      120.95,
+      130.83
+     ],
+     "word + facets": [
+      8.39,
+      16.78
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 131,
+     "docker": 151,
+     "cache": 65
+    },
+    "1g": {
+     "anon": 208,
+     "docker": 230,
+     "cache": 177
+    }
+   },
+   "write_ms": 13.55,
+   "count": 12900000,
+   "disk_mb": 6624
+  },
+  {
+   "records": 13050000,
+   "load_s": 3.3,
+   "settle_s": 5.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 304,
+    "docker": 364
+   },
+   "during_load_ms": [
+    31.39,
+    902.13
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.55,
+      11.53
+     ],
+     "two words (both)": [
+      12.09,
+      17.71
+     ],
+     "word + filters + sort": [
+      17.02,
+      56.92
+     ],
+     "typo": [
+      2.9,
+      6.03
+     ],
+     "autocomplete prefix": [
+      3.04,
+      5.64
+     ],
+     "counts over all records": [
+      1123.53,
+      1160.42
+     ],
+     "word + facets": [
+      8.52,
+      18.88
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.31,
+      9.31
+     ],
+     "two words (both)": [
+      12.16,
+      17.46
+     ],
+     "word + filters + sort": [
+      16.93,
+      57.6
+     ],
+     "typo": [
+      2.85,
+      5.91
+     ],
+     "autocomplete prefix": [
+      2.86,
+      5.62
+     ],
+     "counts over all records": [
+      121.37,
+      131.55
+     ],
+     "word + facets": [
+      8.03,
+      16.32
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 129,
+     "docker": 147,
+     "cache": 72
+    },
+    "1g": {
+     "anon": 128,
+     "docker": 158,
+     "cache": 177
+    }
+   },
+   "write_ms": 13.73,
+   "count": 13050000,
+   "disk_mb": 6697
+  },
+  {
+   "records": 13200000,
+   "load_s": 3.2,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 280,
+    "docker": 337
+   },
+   "during_load_ms": [
+    68.46,
+    573.66
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.51,
+      13.92
+     ],
+     "two words (both)": [
+      12.37,
+      18.29
+     ],
+     "word + filters + sort": [
+      20.24,
+      60.34
+     ],
+     "typo": [
+      3.21,
+      6.64
+     ],
+     "autocomplete prefix": [
+      2.96,
+      5.63
+     ],
+     "counts over all records": [
+      1097.78,
+      1201.18
+     ],
+     "word + facets": [
+      8.96,
+      18.87
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.49,
+      9.48
+     ],
+     "two words (both)": [
+      12.02,
+      18.21
+     ],
+     "word + filters + sort": [
+      16.83,
+      58.17
+     ],
+     "typo": [
+      3.34,
+      6.77
+     ],
+     "autocomplete prefix": [
+      3.06,
+      5.69
+     ],
+     "counts over all records": [
+      122.65,
+      127.49
+     ],
+     "word + facets": [
+      8.36,
+      16.94
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 129,
+     "docker": 151,
+     "cache": 75
+    },
+    "1g": {
+     "anon": 209,
+     "docker": 236,
+     "cache": 183
+    }
+   },
+   "write_ms": 14.64,
+   "count": 13200000,
+   "disk_mb": 6785
+  },
+  {
+   "records": 13350000,
+   "load_s": 3.3,
+   "settle_s": 5.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 289,
+    "docker": 338
+   },
+   "during_load_ms": [
+    53.73,
+    849.11
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.63,
+      15.61
+     ],
+     "two words (both)": [
+      12.44,
+      18.61
+     ],
+     "word + filters + sort": [
+      17.11,
+      58.9
+     ],
+     "typo": [
+      3.1,
+      6.98
+     ],
+     "autocomplete prefix": [
+      3.08,
+      5.88
+     ],
+     "counts over all records": [
+      1143.4,
+      1177.19
+     ],
+     "word + facets": [
+      8.83,
+      19.62
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.15,
+      9.21
+     ],
+     "two words (both)": [
+      12.42,
+      18.34
+     ],
+     "word + filters + sort": [
+      17.56,
+      58.28
+     ],
+     "typo": [
+      3.07,
+      6.37
+     ],
+     "autocomplete prefix": [
+      2.99,
+      5.6
+     ],
+     "counts over all records": [
+      123.3,
+      127.11
+     ],
+     "word + facets": [
+      8.52,
+      16.88
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 118,
+     "docker": 133,
+     "cache": 93
+    },
+    "1g": {
+     "anon": 115,
+     "docker": 130,
+     "cache": 182
+    }
+   },
+   "write_ms": 13.07,
+   "count": 13350000,
+   "disk_mb": 6857
+  },
+  {
+   "records": 13500000,
+   "load_s": 3.0,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 255,
+    "docker": 295
+   },
+   "during_load_ms": [
+    35.41,
+    283.28
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.78,
+      13.19
+     ],
+     "two words (both)": [
+      12.31,
+      18.81
+     ],
+     "word + filters + sort": [
+      19.76,
+      59.54
+     ],
+     "typo": [
+      3.54,
+      7.9
+     ],
+     "autocomplete prefix": [
+      3.22,
+      6.22
+     ],
+     "counts over all records": [
+      1115.34,
+      1156.38
+     ],
+     "word + facets": [
+      9.4,
+      21.88
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.29,
+      9.73
+     ],
+     "two words (both)": [
+      12.37,
+      18.25
+     ],
+     "word + filters + sort": [
+      17.71,
+      59.55
+     ],
+     "typo": [
+      3.46,
+      6.62
+     ],
+     "autocomplete prefix": [
+      3.09,
+      5.84
+     ],
+     "counts over all records": [
+      130.53,
+      135.53
+     ],
+     "word + facets": [
+      8.81,
+      17.7
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 110,
+     "docker": 142,
+     "cache": 70
+    },
+    "1g": {
+     "anon": 106,
+     "docker": 132,
+     "cache": 188
+    }
+   },
+   "write_ms": 14.6,
+   "count": 13500000,
+   "disk_mb": 6945
+  },
+  {
+   "records": 13650000,
+   "load_s": 3.4,
+   "settle_s": 5.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 298,
+    "docker": 338
+   },
+   "during_load_ms": [
+    65.1,
+    636.42
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.76,
+      16.8
+     ],
+     "two words (both)": [
+      12.67,
+      19.65
+     ],
+     "word + filters + sort": [
+      17.17,
+      60.34
+     ],
+     "typo": [
+      3.16,
+      7.26
+     ],
+     "autocomplete prefix": [
+      3.11,
+      5.68
+     ],
+     "counts over all records": [
+      1119.98,
+      1193.66
+     ],
+     "word + facets": [
+      9.41,
+      24.66
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.2,
+      9.91
+     ],
+     "two words (both)": [
+      12.85,
+      19.31
+     ],
+     "word + filters + sort": [
+      17.66,
+      59.5
+     ],
+     "typo": [
+      3.38,
+      6.5
+     ],
+     "autocomplete prefix": [
+      3.24,
+      6.03
+     ],
+     "counts over all records": [
+      131.85,
+      137.85
+     ],
+     "word + facets": [
+      9.16,
+      17.37
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 167,
+     "docker": 186,
+     "cache": 70
+    },
+    "1g": {
+     "anon": 239,
+     "docker": 262,
+     "cache": 188
+    }
+   },
+   "write_ms": 14.09,
+   "count": 13650000,
+   "disk_mb": 7016
+  },
+  {
+   "records": 13800000,
+   "load_s": 3.0,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 265,
+    "docker": 292
+   },
+   "during_load_ms": [
+    37.26,
+    103.67
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.95,
+      11.45
+     ],
+     "two words (both)": [
+      12.93,
+      19.31
+     ],
+     "word + filters + sort": [
+      18.66,
+      62.95
+     ],
+     "typo": [
+      3.65,
+      6.66
+     ],
+     "autocomplete prefix": [
+      3.14,
+      5.99
+     ],
+     "counts over all records": [
+      1115.06,
+      1200.54
+     ],
+     "word + facets": [
+      9.73,
+      21.34
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.42,
+      10.05
+     ],
+     "two words (both)": [
+      13.04,
+      19.77
+     ],
+     "word + filters + sort": [
+      18.2,
+      61.02
+     ],
+     "typo": [
+      3.62,
+      7.28
+     ],
+     "autocomplete prefix": [
+      3.2,
+      6.26
+     ],
+     "counts over all records": [
+      136.8,
+      142.8
+     ],
+     "word + facets": [
+      9.07,
+      18.71
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 163,
+     "docker": 181,
+     "cache": 75
+    },
+    "1g": {
+     "anon": 125,
+     "docker": 145,
+     "cache": 193
+    }
+   },
+   "write_ms": 14.0,
+   "count": 13800000,
+   "disk_mb": 7104
+  },
+  {
+   "records": 13950000,
+   "load_s": 3.3,
+   "settle_s": 10.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 277,
+    "docker": 318
+   },
+   "during_load_ms": [
+    72.31,
+    565.04
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.62,
+      14.43
+     ],
+     "two words (both)": [
+      12.9,
+      19.24
+     ],
+     "word + filters + sort": [
+      17.91,
+      61.79
+     ],
+     "typo": [
+      2.82,
+      6.73
+     ],
+     "autocomplete prefix": [
+      3.0,
+      5.58
+     ],
+     "counts over all records": [
+      1139.76,
+      1225.18
+     ],
+     "word + facets": [
+      9.02,
+      19.05
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.24,
+      10.2
+     ],
+     "two words (both)": [
+      12.63,
+      19.8
+     ],
+     "word + filters + sort": [
+      17.94,
+      61.87
+     ],
+     "typo": [
+      2.83,
+      6.13
+     ],
+     "autocomplete prefix": [
+      2.98,
+      5.5
+     ],
+     "counts over all records": [
+      128.91,
+      134.77
+     ],
+     "word + facets": [
+      8.98,
+      16.67
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 81,
+     "docker": 104,
+     "cache": 112
+    },
+    "1g": {
+     "anon": 166,
+     "docker": 186,
+     "cache": 188
+    }
+   },
+   "write_ms": 12.76,
+   "count": 13950000,
+   "disk_mb": 7162
+  },
+  {
+   "records": 14100000,
+   "load_s": 2.9,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 254,
+    "docker": 292
+   },
+   "during_load_ms": [
+    72.34,
+    364.95
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.87,
+      18.55
+     ],
+     "two words (both)": [
+      13.25,
+      20.0
+     ],
+     "word + filters + sort": [
+      18.09,
+      63.62
+     ],
+     "typo": [
+      3.35,
+      8.01
+     ],
+     "autocomplete prefix": [
+      3.1,
+      6.11
+     ],
+     "counts over all records": [
+      1151.59,
+      1170.2
+     ],
+     "word + facets": [
+      9.54,
+      21.06
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.4,
+      9.81
+     ],
+     "two words (both)": [
+      13.18,
+      19.6
+     ],
+     "word + filters + sort": [
+      18.57,
+      62.69
+     ],
+     "typo": [
+      3.38,
+      6.31
+     ],
+     "autocomplete prefix": [
+      3.03,
+      5.88
+     ],
+     "counts over all records": [
+      132.16,
+      138.92
+     ],
+     "word + facets": [
+      9.15,
+      18.3
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 122,
+     "docker": 149,
+     "cache": 100
+    },
+    "1g": {
+     "anon": 128,
+     "docker": 156,
+     "cache": 193
+    }
+   },
+   "write_ms": 13.44,
+   "count": 14100000,
+   "disk_mb": 7250
+  },
+  {
+   "records": 14250000,
+   "load_s": 4.7,
+   "settle_s": 5.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 281,
+    "docker": 319
+   },
+   "during_load_ms": [
+    159.39,
+    1137.26
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.05,
+      21.39
+     ],
+     "two words (both)": [
+      13.46,
+      20.19
+     ],
+     "word + filters + sort": [
+      18.73,
+      63.47
+     ],
+     "typo": [
+      3.34,
+      7.22
+     ],
+     "autocomplete prefix": [
+      3.14,
+      5.82
+     ],
+     "counts over all records": [
+      1204.49,
+      1259.24
+     ],
+     "word + facets": [
+      9.81,
+      18.71
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.45,
+      9.98
+     ],
+     "two words (both)": [
+      12.85,
+      20.14
+     ],
+     "word + filters + sort": [
+      18.6,
+      62.7
+     ],
+     "typo": [
+      3.01,
+      6.55
+     ],
+     "autocomplete prefix": [
+      3.19,
+      5.78
+     ],
+     "counts over all records": [
+      130.98,
+      139.31
+     ],
+     "word + facets": [
+      8.97,
+      17.99
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 111,
+     "docker": 124,
+     "cache": 103
+    },
+    "1g": {
+     "anon": 184,
+     "docker": 202,
+     "cache": 193
+    }
+   },
+   "write_ms": 14.74,
+   "count": 14250000,
+   "disk_mb": 7321
+  },
+  {
+   "records": 14400000,
+   "load_s": 3.2,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 268,
+    "docker": 297
+   },
+   "during_load_ms": [
+    43.47,
+    200.84
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.94,
+      17.2
+     ],
+     "two words (both)": [
+      13.35,
+      20.06
+     ],
+     "word + filters + sort": [
+      21.73,
+      67.25
+     ],
+     "typo": [
+      3.52,
+      7.97
+     ],
+     "autocomplete prefix": [
+      3.21,
+      6.03
+     ],
+     "counts over all records": [
+      1259.11,
+      1311.03
+     ],
+     "word + facets": [
+      10.76,
+      35.29
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.81,
+      10.55
+     ],
+     "two words (both)": [
+      13.35,
+      20.38
+     ],
+     "word + filters + sort": [
+      18.72,
+      62.41
+     ],
+     "typo": [
+      3.56,
+      7.05
+     ],
+     "autocomplete prefix": [
+      3.17,
+      5.88
+     ],
+     "counts over all records": [
+      138.9,
+      145.84
+     ],
+     "word + facets": [
+      9.53,
+      18.56
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 105,
+     "docker": 126,
+     "cache": 73
+    },
+    "1g": {
+     "anon": 102,
+     "docker": 120,
+     "cache": 198
+    }
+   },
+   "write_ms": 14.76,
+   "count": 14400000,
+   "disk_mb": 7409
+  },
+  {
+   "records": 14550000,
+   "load_s": 3.2,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 273,
+    "docker": 325
+   },
+   "during_load_ms": [
+    23.99,
+    803.38
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.92,
+      15.12
+     ],
+     "two words (both)": [
+      13.61,
+      20.95
+     ],
+     "word + filters + sort": [
+      18.85,
+      64.17
+     ],
+     "typo": [
+      3.38,
+      8.65
+     ],
+     "autocomplete prefix": [
+      3.21,
+      5.97
+     ],
+     "counts over all records": [
+      1245.82,
+      1327.9
+     ],
+     "word + facets": [
+      10.28,
+      21.59
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.76,
+      11.44
+     ],
+     "two words (both)": [
+      13.59,
+      19.98
+     ],
+     "word + filters + sort": [
+      18.54,
+      63.94
+     ],
+     "typo": [
+      3.27,
+      6.38
+     ],
+     "autocomplete prefix": [
+      3.21,
+      6.05
+     ],
+     "counts over all records": [
+      132.95,
+      140.09
+     ],
+     "word + facets": [
+      9.45,
+      18.35
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 166,
+     "docker": 181,
+     "cache": 74
+    },
+    "1g": {
+     "anon": 117,
+     "docker": 132,
+     "cache": 198
+    }
+   },
+   "write_ms": 14.8,
+   "count": 14550000,
+   "disk_mb": 7481
+  },
+  {
+   "records": 14700000,
+   "load_s": 3.1,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 274,
+    "docker": 312
+   },
+   "during_load_ms": [
+    42.67,
+    151.25
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.1,
+      20.36
+     ],
+     "two words (both)": [
+      13.8,
+      20.81
+     ],
+     "word + filters + sort": [
+      19.44,
+      64.88
+     ],
+     "typo": [
+      3.71,
+      10.38
+     ],
+     "autocomplete prefix": [
+      3.29,
+      6.31
+     ],
+     "counts over all records": [
+      1258.98,
+      1325.38
+     ],
+     "word + facets": [
+      10.15,
+      24.78
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.7,
+      11.34
+     ],
+     "two words (both)": [
+      13.93,
+      20.57
+     ],
+     "word + filters + sort": [
+      19.29,
+      64.68
+     ],
+     "typo": [
+      3.67,
+      7.59
+     ],
+     "autocomplete prefix": [
+      3.27,
+      6.21
+     ],
+     "counts over all records": [
+      137.46,
+      173.53
+     ],
+     "word + facets": [
+      10.03,
+      20.74
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 109,
+     "docker": 129,
+     "cache": 83
+    },
+    "1g": {
+     "anon": 199,
+     "docker": 223,
+     "cache": 203
+    }
+   },
+   "write_ms": 14.8,
+   "count": 14700000,
+   "disk_mb": 7569
+  },
+  {
+   "records": 14850000,
+   "load_s": 3.3,
+   "settle_s": 6.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 271,
+    "docker": 325
+   },
+   "during_load_ms": [
+    50.36,
+    596.66
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.94,
+      17.37
+     ],
+     "two words (both)": [
+      14.04,
+      20.39
+     ],
+     "word + filters + sort": [
+      19.33,
+      65.26
+     ],
+     "typo": [
+      3.71,
+      7.58
+     ],
+     "autocomplete prefix": [
+      3.19,
+      6.2
+     ],
+     "counts over all records": [
+      1265.43,
+      1320.9
+     ],
+     "word + facets": [
+      10.16,
+      22.61
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.58,
+      10.33
+     ],
+     "two words (both)": [
+      13.53,
+      20.58
+     ],
+     "word + filters + sort": [
+      19.2,
+      65.1
+     ],
+     "typo": [
+      3.4,
+      6.83
+     ],
+     "autocomplete prefix": [
+      3.18,
+      6.15
+     ],
+     "counts over all records": [
+      134.07,
+      174.15
+     ],
+     "word + facets": [
+      9.58,
+      18.72
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 114,
+     "docker": 143,
+     "cache": 75
+    },
+    "1g": {
+     "anon": 140,
+     "docker": 184,
+     "cache": 203
+    }
+   },
+   "write_ms": 13.85,
+   "count": 14850000,
+   "disk_mb": 7641
+  },
+  {
+   "records": 15000000,
+   "load_s": 3.3,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 264,
+    "docker": 359
+   },
+   "during_load_ms": [
+    41.93,
+    747.22
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.32,
+      16.1
+     ],
+     "two words (both)": [
+      13.83,
+      21.37
+     ],
+     "word + filters + sort": [
+      19.78,
+      66.63
+     ],
+     "typo": [
+      4.34,
+      8.65
+     ],
+     "autocomplete prefix": [
+      3.16,
+      6.46
+     ],
+     "counts over all records": [
+      1282.7,
+      1346.57
+     ],
+     "word + facets": [
+      10.66,
+      25.03
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.95,
+      10.94
+     ],
+     "two words (both)": [
+      13.79,
+      20.91
+     ],
+     "word + filters + sort": [
+      19.34,
+      66.41
+     ],
+     "typo": [
+      3.8,
+      7.41
+     ],
+     "autocomplete prefix": [
+      3.29,
+      6.35
+     ],
+     "counts over all records": [
+      141.89,
+      149.91
+     ],
+     "word + facets": [
+      10.13,
+      19.58
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 129,
+     "docker": 151,
+     "cache": 78
+    },
+    "1g": {
+     "anon": 190,
+     "docker": 217,
+     "cache": 208
+    }
+   },
+   "write_ms": 14.34,
+   "count": 15000000,
+   "disk_mb": 7729
+  },
+  {
+   "records": 15150000,
+   "load_s": 3.7,
+   "settle_s": 25.0,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 264,
+    "docker": 295
+   },
+   "during_load_ms": [
+    34.2,
+    787.12
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.98,
+      33.83
+     ],
+     "two words (both)": [
+      13.71,
+      21.28
+     ],
+     "word + filters + sort": [
+      19.44,
+      66.73
+     ],
+     "typo": [
+      3.16,
+      10.27
+     ],
+     "autocomplete prefix": [
+      3.35,
+      5.92
+     ],
+     "counts over all records": [
+      1289.09,
+      1348.03
+     ],
+     "word + facets": [
+      9.71,
+      19.95
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.07,
+      11.41
+     ],
+     "two words (both)": [
+      13.66,
+      21.47
+     ],
+     "word + filters + sort": [
+      19.9,
+      66.98
+     ],
+     "typo": [
+      3.14,
+      6.85
+     ],
+     "autocomplete prefix": [
+      3.29,
+      5.95
+     ],
+     "counts over all records": [
+      141.04,
+      166.39
+     ],
+     "word + facets": [
+      9.93,
+      19.99
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 133,
+     "docker": 159,
+     "cache": 73
+    },
+    "1g": {
+     "anon": 137,
+     "docker": 172,
+     "cache": 201
+    }
+   },
+   "write_ms": 18.96,
+   "count": 15150000,
+   "disk_mb": 7766
+  },
+  {
+   "records": 15300000,
+   "load_s": 4.5,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 287,
+    "docker": 384
+   },
+   "during_load_ms": [
+    62.91,
+    1249.35
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.38,
+      39.96
+     ],
+     "two words (both)": [
+      15.95,
+      24.59
+     ],
+     "word + filters + sort": [
+      21.82,
+      71.68
+     ],
+     "typo": [
+      3.5,
+      12.29
+     ],
+     "autocomplete prefix": [
+      3.83,
+      7.07
+     ],
+     "counts over all records": [
+      1349.19,
+      1561.65
+     ],
+     "word + facets": [
+      10.23,
+      50.56
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.86,
+      10.97
+     ],
+     "two words (both)": [
+      14.72,
+      22.14
+     ],
+     "word + filters + sort": [
+      21.67,
+      71.97
+     ],
+     "typo": [
+      4.19,
+      13.01
+     ],
+     "autocomplete prefix": [
+      3.58,
+      7.51
+     ],
+     "counts over all records": [
+      156.34,
+      166.73
+     ],
+     "word + facets": [
+      9.95,
+      19.64
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 133,
+     "docker": 156,
+     "cache": 77
+    },
+    "1g": {
+     "anon": 128,
+     "docker": 156,
+     "cache": 207
+    }
+   },
+   "write_ms": 18.8,
+   "count": 15300000,
+   "disk_mb": 7854
+  },
+  {
+   "records": 15450000,
+   "load_s": 4.1,
+   "settle_s": 7.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 310,
+    "docker": 379
+   },
+   "during_load_ms": [
+    55.1,
+    1522.45
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.2,
+      35.58
+     ],
+     "two words (both)": [
+      14.41,
+      21.58
+     ],
+     "word + filters + sort": [
+      20.08,
+      73.06
+     ],
+     "typo": [
+      3.08,
+      11.48
+     ],
+     "autocomplete prefix": [
+      3.16,
+      5.8
+     ],
+     "counts over all records": [
+      1310.14,
+      1363.68
+     ],
+     "word + facets": [
+      9.54,
+      21.3
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.74,
+      10.51
+     ],
+     "two words (both)": [
+      13.57,
+      20.58
+     ],
+     "word + filters + sort": [
+      20.15,
+      68.84
+     ],
+     "typo": [
+      3.07,
+      6.23
+     ],
+     "autocomplete prefix": [
+      3.36,
+      6.08
+     ],
+     "counts over all records": [
+      144.65,
+      154.3
+     ],
+     "word + facets": [
+      9.34,
+      18.85
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 133,
+     "docker": 153,
+     "cache": 81
+    },
+    "1g": {
+     "anon": 197,
+     "docker": 216,
+     "cache": 207
+    }
+   },
+   "write_ms": 13.33,
+   "count": 15450000,
+   "disk_mb": 7926
+  },
+  {
+   "records": 15600000,
+   "load_s": 3.2,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 294,
+    "docker": 327
+   },
+   "during_load_ms": [
+    62.05,
+    641.63
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.33,
+      24.76
+     ],
+     "two words (both)": [
+      14.21,
+      21.31
+     ],
+     "word + filters + sort": [
+      20.24,
+      69.05
+     ],
+     "typo": [
+      4.02,
+      9.96
+     ],
+     "autocomplete prefix": [
+      3.49,
+      6.91
+     ],
+     "counts over all records": [
+      1304.77,
+      1334.66
+     ],
+     "word + facets": [
+      10.24,
+      23.51
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.06,
+      10.65
+     ],
+     "two words (both)": [
+      14.33,
+      21.4
+     ],
+     "word + filters + sort": [
+      20.46,
+      70.1
+     ],
+     "typo": [
+      3.62,
+      7.25
+     ],
+     "autocomplete prefix": [
+      3.24,
+      6.36
+     ],
+     "counts over all records": [
+      144.89,
+      152.09
+     ],
+     "word + facets": [
+      9.67,
+      19.65
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 126,
+     "docker": 145,
+     "cache": 111
+    },
+    "1g": {
+     "anon": 96,
+     "docker": 113,
+     "cache": 213
+    }
+   },
+   "write_ms": 14.19,
+   "count": 15600000,
+   "disk_mb": 8014
+  },
+  {
+   "records": 15750000,
+   "load_s": 3.4,
+   "settle_s": 5.8,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 290,
+    "docker": 332
+   },
+   "during_load_ms": [
+    102.8,
+    1261.85
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.99,
+      15.28
+     ],
+     "two words (both)": [
+      14.05,
+      20.97
+     ],
+     "word + filters + sort": [
+      20.35,
+      69.99
+     ],
+     "typo": [
+      3.46,
+      7.82
+     ],
+     "autocomplete prefix": [
+      3.19,
+      6.29
+     ],
+     "counts over all records": [
+      1331.68,
+      1415.39
+     ],
+     "word + facets": [
+      10.35,
+      28.33
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.96,
+      11.11
+     ],
+     "two words (both)": [
+      14.05,
+      21.24
+     ],
+     "word + filters + sort": [
+      19.69,
+      68.83
+     ],
+     "typo": [
+      3.21,
+      9.11
+     ],
+     "autocomplete prefix": [
+      3.12,
+      6.21
+     ],
+     "counts over all records": [
+      149.74,
+      161.76
+     ],
+     "word + facets": [
+      9.77,
+      18.9
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 112,
+     "docker": 132,
+     "cache": 77
+    },
+    "1g": {
+     "anon": 120,
+     "docker": 141,
+     "cache": 212
+    }
+   },
+   "write_ms": 14.42,
+   "count": 15750000,
+   "disk_mb": 8086
+  },
+  {
+   "records": 15900000,
+   "load_s": 2.9,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 283,
+    "docker": 316
+   },
+   "during_load_ms": [
+    61.2,
+    333.53
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.26,
+      13.43
+     ],
+     "two words (both)": [
+      14.47,
+      21.94
+     ],
+     "word + filters + sort": [
+      20.83,
+      69.06
+     ],
+     "typo": [
+      3.83,
+      8.22
+     ],
+     "autocomplete prefix": [
+      3.5,
+      6.68
+     ],
+     "counts over all records": [
+      1325.3,
+      1425.65
+     ],
+     "word + facets": [
+      10.7,
+      23.07
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.87,
+      11.13
+     ],
+     "two words (both)": [
+      14.41,
+      21.7
+     ],
+     "word + filters + sort": [
+      20.72,
+      69.46
+     ],
+     "typo": [
+      3.63,
+      7.28
+     ],
+     "autocomplete prefix": [
+      3.15,
+      6.42
+     ],
+     "counts over all records": [
+      153.33,
+      159.91
+     ],
+     "word + facets": [
+      9.97,
+      19.97
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 117,
+     "docker": 137,
+     "cache": 81
+    },
+    "1g": {
+     "anon": 240,
+     "docker": 262,
+     "cache": 217
+    }
+   },
+   "write_ms": 14.59,
+   "count": 15900000,
+   "disk_mb": 8173
+  },
+  {
+   "records": 16050000,
+   "load_s": 3.1,
+   "settle_s": 5.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 275,
+    "docker": 314
+   },
+   "during_load_ms": [
+    53.86,
+    1392.27
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.58,
+      26.42
+     ],
+     "two words (both)": [
+      14.53,
+      21.8
+     ],
+     "word + filters + sort": [
+      21.59,
+      70.71
+     ],
+     "typo": [
+      3.47,
+      44.74
+     ],
+     "autocomplete prefix": [
+      3.35,
+      7.12
+     ],
+     "counts over all records": [
+      1363.87,
+      1433.06
+     ],
+     "word + facets": [
+      10.27,
+      36.13
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.71,
+      10.97
+     ],
+     "two words (both)": [
+      14.41,
+      22.21
+     ],
+     "word + filters + sort": [
+      20.27,
+      69.57
+     ],
+     "typo": [
+      3.21,
+      7.05
+     ],
+     "autocomplete prefix": [
+      3.17,
+      6.59
+     ],
+     "counts over all records": [
+      155.4,
+      161.84
+     ],
+     "word + facets": [
+      10.03,
+      19.82
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 124,
+     "docker": 144,
+     "cache": 106
+    },
+    "1g": {
+     "anon": 118,
+     "docker": 139,
+     "cache": 217
+    }
+   },
+   "write_ms": 14.68,
+   "count": 16050000,
+   "disk_mb": 8245
+  },
+  {
+   "records": 16200000,
+   "load_s": 2.8,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 272,
+    "docker": 320
+   },
+   "during_load_ms": [
+    53.43,
+    320.36
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.54,
+      17.47
+     ],
+     "two words (both)": [
+      14.61,
+      21.97
+     ],
+     "word + filters + sort": [
+      37.59,
+      171.78
+     ],
+     "typo": [
+      3.89,
+      28.87
+     ],
+     "autocomplete prefix": [
+      3.64,
+      7.21
+     ],
+     "counts over all records": [
+      1376.52,
+      1443.5
+     ],
+     "word + facets": [
+      11.21,
+      45.59
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.99,
+      11.4
+     ],
+     "two words (both)": [
+      15.77,
+      23.62
+     ],
+     "word + filters + sort": [
+      20.92,
+      72.19
+     ],
+     "typo": [
+      3.82,
+      8.39
+     ],
+     "autocomplete prefix": [
+      3.32,
+      6.61
+     ],
+     "counts over all records": [
+      156.49,
+      163.85
+     ],
+     "word + facets": [
+      10.93,
+      20.66
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 124,
+     "docker": 138,
+     "cache": 83
+    },
+    "1g": {
+     "anon": 110,
+     "docker": 126,
+     "cache": 223
+    }
+   },
+   "write_ms": 16.24,
+   "count": 16200000,
+   "disk_mb": 8333
+  },
+  {
+   "records": 16350000,
+   "load_s": 3.5,
+   "settle_s": 58.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 286,
+    "docker": 318
+   },
+   "during_load_ms": [
+    46.66,
+    1216.19
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.36,
+      32.08
+     ],
+     "two words (both)": [
+      15.24,
+      23.38
+     ],
+     "word + filters + sort": [
+      21.08,
+      73.82
+     ],
+     "typo": [
+      2.87,
+      9.28
+     ],
+     "autocomplete prefix": [
+      3.38,
+      6.0
+     ],
+     "counts over all records": [
+      1357.47,
+      1407.1
+     ],
+     "word + facets": [
+      8.75,
+      17.76
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.0,
+      11.51
+     ],
+     "two words (both)": [
+      14.46,
+      22.34
+     ],
+     "word + filters + sort": [
+      20.72,
+      72.67
+     ],
+     "typo": [
+      2.71,
+      6.03
+     ],
+     "autocomplete prefix": [
+      3.47,
+      6.12
+     ],
+     "counts over all records": [
+      156.18,
+      160.77
+     ],
+     "word + facets": [
+      8.21,
+      17.86
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 81,
+     "docker": 102,
+     "cache": 128
+    },
+    "1g": {
+     "anon": 151,
+     "docker": 175,
+     "cache": 211
+    }
+   },
+   "write_ms": 17.76,
+   "count": 16350000,
+   "disk_mb": 8317
+  },
+  {
+   "records": 16500000,
+   "load_s": 3.4,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 295,
+    "docker": 340
+   },
+   "during_load_ms": [
+    69.26,
+    659.28
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      4.99,
+      16.25
+     ],
+     "two words (both)": [
+      14.85,
+      22.91
+     ],
+     "word + filters + sort": [
+      21.47,
+      72.55
+     ],
+     "typo": [
+      3.3,
+      7.54
+     ],
+     "autocomplete prefix": [
+      3.42,
+      6.22
+     ],
+     "counts over all records": [
+      1370.84,
+      1447.64
+     ],
+     "word + facets": [
+      9.61,
+      36.89
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.9,
+      11.06
+     ],
+     "two words (both)": [
+      14.72,
+      22.21
+     ],
+     "word + filters + sort": [
+      21.31,
+      73.74
+     ],
+     "typo": [
+      3.26,
+      6.24
+     ],
+     "autocomplete prefix": [
+      3.4,
+      6.08
+     ],
+     "counts over all records": [
+      157.2,
+      171.44
+     ],
+     "word + facets": [
+      8.76,
+      18.76
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 117,
+     "docker": 140,
+     "cache": 79
+    },
+    "1g": {
+     "anon": 193,
+     "docker": 217,
+     "cache": 217
+    }
+   },
+   "write_ms": 14.09,
+   "count": 16500000,
+   "disk_mb": 8405
+  },
+  {
+   "records": 16650000,
+   "load_s": 3.1,
+   "settle_s": 5.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 319,
+    "docker": 356
+   },
+   "during_load_ms": [
+    84.31,
+    1580.41
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.52,
+      15.38
+     ],
+     "two words (both)": [
+      14.62,
+      22.1
+     ],
+     "word + filters + sort": [
+      21.45,
+      74.92
+     ],
+     "typo": [
+      2.93,
+      6.6
+     ],
+     "autocomplete prefix": [
+      3.56,
+      6.28
+     ],
+     "counts over all records": [
+      1367.58,
+      1459.34
+     ],
+     "word + facets": [
+      9.43,
+      19.18
+     ]
+    },
+    "1g": {
+     "one word": [
+      4.91,
+      11.29
+     ],
+     "two words (both)": [
+      14.44,
+      22.61
+     ],
+     "word + filters + sort": [
+      21.37,
+      72.87
+     ],
+     "typo": [
+      3.0,
+      6.02
+     ],
+     "autocomplete prefix": [
+      3.29,
+      6.39
+     ],
+     "counts over all records": [
+      163.09,
+      172.42
+     ],
+     "word + facets": [
+      8.8,
+      18.6
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 129,
+     "docker": 148,
+     "cache": 78
+    },
+    "1g": {
+     "anon": 214,
+     "docker": 240,
+     "cache": 216
+    }
+   },
+   "write_ms": 14.05,
+   "count": 16650000,
+   "disk_mb": 8477
+  },
+  {
+   "records": 16950000,
+   "load_s": 3.4,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 234,
+    "docker": 345
+   },
+   "during_load_ms": [
+    296.24,
+    809.46
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.52,
+      19.64
+     ],
+     "two words (both)": [
+      15.17,
+      23.32
+     ],
+     "word + filters + sort": [
+      21.87,
+      74.53
+     ],
+     "typo": [
+      3.89,
+      7.67
+     ],
+     "autocomplete prefix": [
+      3.69,
+      7.59
+     ],
+     "counts over all records": [
+      1400.02,
+      1454.69
+     ],
+     "word + facets": [
+      10.74,
+      38.94
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.35,
+      11.57
+     ],
+     "two words (both)": [
+      15.03,
+      22.67
+     ],
+     "word + filters + sort": [
+      21.36,
+      74.58
+     ],
+     "typo": [
+      3.56,
+      8.78
+     ],
+     "autocomplete prefix": [
+      3.44,
+      6.52
+     ],
+     "counts over all records": [
+      164.36,
+      174.83
+     ],
+     "word + facets": [
+      9.29,
+      20.13
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 121,
+     "docker": 135,
+     "cache": 83
+    },
+    "1g": {
+     "anon": 123,
+     "docker": 136,
+     "cache": 225
+    }
+   },
+   "write_ms": 12.98,
+   "count": 16950000,
+   "disk_mb": 8648
+  },
+  {
+   "records": 17100000,
+   "load_s": 3.3,
+   "settle_s": 4.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 265,
+    "docker": 328
+   },
+   "during_load_ms": [
+    84.53,
+    713.23
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.78,
+      20.64
+     ],
+     "two words (both)": [
+      15.74,
+      23.51
+     ],
+     "word + filters + sort": [
+      83.35,
+      233.42
+     ],
+     "typo": [
+      3.46,
+      6.86
+     ],
+     "autocomplete prefix": [
+      3.49,
+      6.54
+     ],
+     "counts over all records": [
+      1417.84,
+      1530.8
+     ],
+     "word + facets": [
+      10.11,
+      20.87
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.28,
+      11.84
+     ],
+     "two words (both)": [
+      15.29,
+      23.37
+     ],
+     "word + filters + sort": [
+      22.7,
+      75.46
+     ],
+     "typo": [
+      3.52,
+      7.53
+     ],
+     "autocomplete prefix": [
+      3.43,
+      6.93
+     ],
+     "counts over all records": [
+      173.07,
+      181.63
+     ],
+     "word + facets": [
+      10.23,
+      19.77
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 118,
+     "docker": 149,
+     "cache": 83
+    },
+    "1g": {
+     "anon": 203,
+     "docker": 235,
+     "cache": 227
+    }
+   },
+   "write_ms": 19.32,
+   "count": 17100000,
+   "disk_mb": 8728
+  },
+  {
+   "records": 17250000,
+   "load_s": 3.1,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 255,
+    "docker": 288
+   },
+   "during_load_ms": [
+    138.74,
+    632.36
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.97,
+      16.12
+     ],
+     "two words (both)": [
+      15.61,
+      23.43
+     ],
+     "word + filters + sort": [
+      22.21,
+      75.53
+     ],
+     "typo": [
+      4.09,
+      10.35
+     ],
+     "autocomplete prefix": [
+      3.29,
+      6.63
+     ],
+     "counts over all records": [
+      1418.32,
+      1526.74
+     ],
+     "word + facets": [
+      10.2,
+      27.57
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.12,
+      11.46
+     ],
+     "two words (both)": [
+      15.24,
+      23.03
+     ],
+     "word + filters + sort": [
+      22.22,
+      76.88
+     ],
+     "typo": [
+      3.53,
+      9.63
+     ],
+     "autocomplete prefix": [
+      3.26,
+      6.82
+     ],
+     "counts over all records": [
+      168.09,
+      179.79
+     ],
+     "word + facets": [
+      9.89,
+      20.58
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 101,
+     "docker": 118,
+     "cache": 85
+    },
+    "1g": {
+     "anon": 170,
+     "docker": 186,
+     "cache": 230
+    }
+   },
+   "write_ms": 15.77,
+   "count": 17250000,
+   "disk_mb": 8807
+  },
+  {
+   "records": 17400000,
+   "load_s": 3.2,
+   "settle_s": 4.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 280,
+    "docker": 312
+   },
+   "during_load_ms": [
+    37.75,
+    1126.97
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.78,
+      28.61
+     ],
+     "two words (both)": [
+      15.67,
+      24.33
+     ],
+     "word + filters + sort": [
+      22.69,
+      76.01
+     ],
+     "typo": [
+      3.66,
+      8.59
+     ],
+     "autocomplete prefix": [
+      3.57,
+      7.13
+     ],
+     "counts over all records": [
+      1467.78,
+      1536.88
+     ],
+     "word + facets": [
+      10.56,
+      25.57
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.34,
+      12.26
+     ],
+     "two words (both)": [
+      15.5,
+      24.16
+     ],
+     "word + filters + sort": [
+      22.22,
+      75.17
+     ],
+     "typo": [
+      3.52,
+      7.72
+     ],
+     "autocomplete prefix": [
+      3.58,
+      6.74
+     ],
+     "counts over all records": [
+      166.84,
+      175.04
+     ],
+     "word + facets": [
+      9.91,
+      20.61
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 107,
+     "docker": 122,
+     "cache": 96
+    },
+    "1g": {
+     "anon": 110,
+     "docker": 126,
+     "cache": 232
+    }
+   },
+   "write_ms": 14.78,
+   "count": 17400000,
+   "disk_mb": 8882
+  },
+  {
+   "records": 17550000,
+   "load_s": 3.9,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 258,
+    "docker": 284
+   },
+   "during_load_ms": [
+    90.39,
+    1201.84
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.63,
+      14.88
+     ],
+     "two words (both)": [
+      15.21,
+      24.33
+     ],
+     "word + filters + sort": [
+      22.57,
+      78.24
+     ],
+     "typo": [
+      4.09,
+      7.91
+     ],
+     "autocomplete prefix": [
+      3.59,
+      6.84
+     ],
+     "counts over all records": [
+      1457.71,
+      1520.26
+     ],
+     "word + facets": [
+      10.7,
+      21.99
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.4,
+      11.79
+     ],
+     "two words (both)": [
+      15.97,
+      24.69
+     ],
+     "word + filters + sort": [
+      22.95,
+      78.79
+     ],
+     "typo": [
+      3.68,
+      9.73
+     ],
+     "autocomplete prefix": [
+      3.46,
+      7.1
+     ],
+     "counts over all records": [
+      168.81,
+      184.04
+     ],
+     "word + facets": [
+      10.59,
+      21.98
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 124,
+     "cache": 130
+    },
+    "1g": {
+     "anon": 201,
+     "docker": 214,
+     "cache": 235
+    }
+   },
+   "write_ms": 14.1,
+   "count": 17550000,
+   "disk_mb": 8966
+  },
+  {
+   "records": 17700000,
+   "load_s": 4.0,
+   "settle_s": 26.9,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 264,
+    "docker": 293
+   },
+   "during_load_ms": [
+    90.4,
+    965.64
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.59,
+      42.67
+     ],
+     "two words (both)": [
+      16.42,
+      25.56
+     ],
+     "word + filters + sort": [
+      23.16,
+      79.49
+     ],
+     "typo": [
+      3.41,
+      10.78
+     ],
+     "autocomplete prefix": [
+      3.37,
+      6.33
+     ],
+     "counts over all records": [
+      1479.7,
+      1556.64
+     ],
+     "word + facets": [
+      9.68,
+      20.68
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.33,
+      12.18
+     ],
+     "two words (both)": [
+      15.82,
+      25.73
+     ],
+     "word + filters + sort": [
+      24.04,
+      78.12
+     ],
+     "typo": [
+      3.28,
+      6.59
+     ],
+     "autocomplete prefix": [
+      3.55,
+      6.42
+     ],
+     "counts over all records": [
+      169.02,
+      176.55
+     ],
+     "word + facets": [
+      9.23,
+      19.24
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 72,
+     "docker": 93,
+     "cache": 110
+    },
+    "1g": {
+     "anon": 68,
+     "docker": 85,
+     "cache": 230
+    }
+   },
+   "write_ms": 14.78,
+   "count": 17700000,
+   "disk_mb": 9006
+  },
+  {
+   "records": 17850000,
+   "load_s": 3.8,
+   "settle_s": 3.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 235,
+    "docker": 281
+   },
+   "during_load_ms": [
+    100.45,
+    588.46
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.86,
+      12.57
+     ],
+     "two words (both)": [
+      15.64,
+      24.01
+     ],
+     "word + filters + sort": [
+      24.59,
+      81.04
+     ],
+     "typo": [
+      3.58,
+      7.57
+     ],
+     "autocomplete prefix": [
+      3.35,
+      6.71
+     ],
+     "counts over all records": [
+      1469.77,
+      1491.54
+     ],
+     "word + facets": [
+      10.05,
+      27.94
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.35,
+      12.39
+     ],
+     "two words (both)": [
+      16.2,
+      24.97
+     ],
+     "word + filters + sort": [
+      23.57,
+      78.32
+     ],
+     "typo": [
+      3.36,
+      7.96
+     ],
+     "autocomplete prefix": [
+      3.52,
+      6.61
+     ],
+     "counts over all records": [
+      171.45,
+      184.01
+     ],
+     "word + facets": [
+      9.32,
+      19.95
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 125,
+     "docker": 138,
+     "cache": 86
+    },
+    "1g": {
+     "anon": 129,
+     "docker": 146,
+     "cache": 234
+    }
+   },
+   "write_ms": 12.96,
+   "count": 17850000,
+   "disk_mb": 9090
+  },
+  {
+   "records": 18000000,
+   "load_s": 3.1,
+   "settle_s": 4.6,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 276,
+    "docker": 306
+   },
+   "during_load_ms": [
+    48.41,
+    1067.41
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.88,
+      17.16
+     ],
+     "two words (both)": [
+      15.76,
+      24.94
+     ],
+     "word + filters + sort": [
+      147.4,
+      323.78
+     ],
+     "typo": [
+      3.43,
+      7.02
+     ],
+     "autocomplete prefix": [
+      3.76,
+      6.6
+     ],
+     "counts over all records": [
+      1514.72,
+      1594.2
+     ],
+     "word + facets": [
+      10.26,
+      22.27
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.45,
+      13.54
+     ],
+     "two words (both)": [
+      16.05,
+      25.14
+     ],
+     "word + filters + sort": [
+      23.1,
+      77.83
+     ],
+     "typo": [
+      3.52,
+      7.54
+     ],
+     "autocomplete prefix": [
+      3.5,
+      6.69
+     ],
+     "counts over all records": [
+      176.13,
+      188.75
+     ],
+     "word + facets": [
+      9.72,
+      20.48
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 113,
+     "docker": 140,
+     "cache": 114
+    },
+    "1g": {
+     "anon": 104,
+     "docker": 126,
+     "cache": 236
+    }
+   },
+   "write_ms": 14.14,
+   "count": 18000000,
+   "disk_mb": 9166
+  },
+  {
+   "records": 18150000,
+   "load_s": 3.4,
+   "settle_s": 3.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 256,
+    "docker": 301
+   },
+   "during_load_ms": [
+    89.1,
+    995.43
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.95,
+      17.25
+     ],
+     "two words (both)": [
+      16.14,
+      25.2
+     ],
+     "word + filters + sort": [
+      23.88,
+      78.3
+     ],
+     "typo": [
+      3.65,
+      7.04
+     ],
+     "autocomplete prefix": [
+      3.6,
+      7.23
+     ],
+     "counts over all records": [
+      1505.2,
+      1563.21
+     ],
+     "word + facets": [
+      10.26,
+      21.35
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.68,
+      12.2
+     ],
+     "two words (both)": [
+      16.25,
+      24.98
+     ],
+     "word + filters + sort": [
+      23.06,
+      80.19
+     ],
+     "typo": [
+      3.55,
+      7.14
+     ],
+     "autocomplete prefix": [
+      3.71,
+      6.68
+     ],
+     "counts over all records": [
+      176.93,
+      189.31
+     ],
+     "word + facets": [
+      9.62,
+      20.68
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 130,
+     "docker": 146,
+     "cache": 88
+    },
+    "1g": {
+     "anon": 212,
+     "docker": 230,
+     "cache": 239
+    }
+   },
+   "write_ms": 14.66,
+   "count": 18150000,
+   "disk_mb": 9249
+  },
+  {
+   "records": 18300000,
+   "load_s": 3.2,
+   "settle_s": 5.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 259,
+    "docker": 293
+   },
+   "during_load_ms": [
+    55.58,
+    995.37
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.97,
+      14.11
+     ],
+     "two words (both)": [
+      15.92,
+      25.37
+     ],
+     "word + filters + sort": [
+      23.5,
+      78.0
+     ],
+     "typo": [
+      3.36,
+      7.17
+     ],
+     "autocomplete prefix": [
+      3.68,
+      6.91
+     ],
+     "counts over all records": [
+      1524.71,
+      1567.82
+     ],
+     "word + facets": [
+      10.42,
+      21.54
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.34,
+      12.49
+     ],
+     "two words (both)": [
+      16.01,
+      25.11
+     ],
+     "word + filters + sort": [
+      23.75,
+      79.17
+     ],
+     "typo": [
+      3.5,
+      7.19
+     ],
+     "autocomplete prefix": [
+      3.56,
+      6.92
+     ],
+     "counts over all records": [
+      185.52,
+      192.8
+     ],
+     "word + facets": [
+      10.31,
+      22.11
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 127,
+     "docker": 141,
+     "cache": 87
+    },
+    "1g": {
+     "anon": 218,
+     "docker": 234,
+     "cache": 239
+    }
+   },
+   "write_ms": 13.52,
+   "count": 18300000,
+   "disk_mb": 9321
+  },
+  {
+   "records": 18450000,
+   "load_s": 3.4,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 269,
+    "docker": 309
+   },
+   "during_load_ms": [
+    46.3,
+    700.48
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.34,
+      22.04
+     ],
+     "two words (both)": [
+      16.71,
+      25.45
+     ],
+     "word + filters + sort": [
+      38.39,
+      238.24
+     ],
+     "typo": [
+      3.84,
+      7.89
+     ],
+     "autocomplete prefix": [
+      3.71,
+      7.06
+     ],
+     "counts over all records": [
+      1514.39,
+      1566.51
+     ],
+     "word + facets": [
+      10.99,
+      34.04
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.47,
+      12.92
+     ],
+     "two words (both)": [
+      16.84,
+      27.0
+     ],
+     "word + filters + sort": [
+      23.75,
+      79.55
+     ],
+     "typo": [
+      3.74,
+      8.39
+     ],
+     "autocomplete prefix": [
+      3.74,
+      7.53
+     ],
+     "counts over all records": [
+      187.92,
+      194.06
+     ],
+     "word + facets": [
+      10.01,
+      21.43
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 131,
+     "docker": 161,
+     "cache": 90
+    },
+    "1g": {
+     "anon": 251,
+     "docker": 291,
+     "cache": 244
+    }
+   },
+   "write_ms": 14.94,
+   "count": 18450000,
+   "disk_mb": 9409
+  },
+  {
+   "records": 18600000,
+   "load_s": 3.6,
+   "settle_s": 12.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 287,
+    "docker": 369
+   },
+   "during_load_ms": [
+    97.91,
+    1620.61
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.97,
+      20.17
+     ],
+     "two words (both)": [
+      16.31,
+      25.15
+     ],
+     "word + filters + sort": [
+      42.79,
+      212.33
+     ],
+     "typo": [
+      3.21,
+      7.73
+     ],
+     "autocomplete prefix": [
+      3.64,
+      6.76
+     ],
+     "counts over all records": [
+      1544.48,
+      1602.03
+     ],
+     "word + facets": [
+      10.13,
+      20.27
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.76,
+      12.64
+     ],
+     "two words (both)": [
+      16.27,
+      24.99
+     ],
+     "word + filters + sort": [
+      23.81,
+      82.24
+     ],
+     "typo": [
+      3.2,
+      7.25
+     ],
+     "autocomplete prefix": [
+      3.67,
+      6.74
+     ],
+     "counts over all records": [
+      181.23,
+      192.58
+     ],
+     "word + facets": [
+      10.0,
+      20.13
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 149,
+     "docker": 159,
+     "cache": 86
+    },
+    "1g": {
+     "anon": 237,
+     "docker": 261,
+     "cache": 239
+    }
+   },
+   "write_ms": 13.34,
+   "count": 18600000,
+   "disk_mb": 9466
+  },
+  {
+   "records": 18750000,
+   "load_s": 3.1,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 271,
+    "docker": 324
+   },
+   "during_load_ms": [
+    52.18,
+    749.53
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.92,
+      18.38
+     ],
+     "two words (both)": [
+      16.85,
+      25.48
+     ],
+     "word + filters + sort": [
+      32.81,
+      104.06
+     ],
+     "typo": [
+      3.58,
+      7.65
+     ],
+     "autocomplete prefix": [
+      3.8,
+      7.49
+     ],
+     "counts over all records": [
+      1573.0,
+      1651.66
+     ],
+     "word + facets": [
+      10.62,
+      21.16
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.68,
+      13.1
+     ],
+     "two words (both)": [
+      16.36,
+      26.01
+     ],
+     "word + filters + sort": [
+      23.93,
+      80.61
+     ],
+     "typo": [
+      3.53,
+      6.8
+     ],
+     "autocomplete prefix": [
+      3.88,
+      7.09
+     ],
+     "counts over all records": [
+      185.14,
+      195.25
+     ],
+     "word + facets": [
+      10.13,
+      20.87
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 133,
+     "docker": 149,
+     "cache": 89
+    },
+    "1g": {
+     "anon": 227,
+     "docker": 245,
+     "cache": 244
+    }
+   },
+   "write_ms": 13.6,
+   "count": 18750000,
+   "disk_mb": 9554
+  },
+  {
+   "records": 18900000,
+   "load_s": 3.3,
+   "settle_s": 5.7,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 264,
+    "docker": 296
+   },
+   "during_load_ms": [
+    47.55,
+    1363.09
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      5.91,
+      15.28
+     ],
+     "two words (both)": [
+      16.5,
+      25.4
+     ],
+     "word + filters + sort": [
+      46.75,
+      236.01
+     ],
+     "typo": [
+      3.41,
+      7.34
+     ],
+     "autocomplete prefix": [
+      3.75,
+      7.09
+     ],
+     "counts over all records": [
+      1616.72,
+      1704.78
+     ],
+     "word + facets": [
+      10.94,
+      23.75
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.86,
+      16.9
+     ],
+     "two words (both)": [
+      17.59,
+      26.48
+     ],
+     "word + filters + sort": [
+      23.62,
+      82.1
+     ],
+     "typo": [
+      3.31,
+      8.82
+     ],
+     "autocomplete prefix": [
+      3.72,
+      6.83
+     ],
+     "counts over all records": [
+      194.37,
+      208.25
+     ],
+     "word + facets": [
+      9.8,
+      21.13
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 115,
+     "docker": 127,
+     "cache": 88
+    },
+    "1g": {
+     "anon": 197,
+     "docker": 215,
+     "cache": 244
+    }
+   },
+   "write_ms": 14.93,
+   "count": 18900000,
+   "disk_mb": 9626
+  },
+  {
+   "records": 19050000,
+   "load_s": 3.2,
+   "settle_s": 3.2,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 266,
+    "docker": 295
+   },
+   "during_load_ms": [
+    63.01,
+    733.19
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.41,
+      23.02
+     ],
+     "two words (both)": [
+      25.46,
+      63.34
+     ],
+     "word + filters + sort": [
+      124.95,
+      360.28
+     ],
+     "typo": [
+      4.46,
+      17.35
+     ],
+     "autocomplete prefix": [
+      4.09,
+      7.8
+     ],
+     "counts over all records": [
+      1678.5,
+      1815.82
+     ],
+     "word + facets": [
+      12.18,
+      33.48
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.38,
+      13.34
+     ],
+     "two words (both)": [
+      17.81,
+      26.58
+     ],
+     "word + filters + sort": [
+      26.34,
+      85.49
+     ],
+     "typo": [
+      3.83,
+      7.4
+     ],
+     "autocomplete prefix": [
+      3.88,
+      7.14
+     ],
+     "counts over all records": [
+      193.85,
+      224.57
+     ],
+     "word + facets": [
+      10.55,
+      21.6
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 140,
+     "docker": 151,
+     "cache": 92
+    },
+    "1g": {
+     "anon": 135,
+     "docker": 151,
+     "cache": 249
+    }
+   },
+   "write_ms": 14.58,
+   "count": 19050000,
+   "disk_mb": 9714
+  },
+  {
+   "records": 19200000,
+   "load_s": 3.5,
+   "settle_s": 6.5,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 265,
+    "docker": 303
+   },
+   "during_load_ms": [
+    91.65,
+    935.96
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.25,
+      16.27
+     ],
+     "two words (both)": [
+      17.02,
+      26.92
+     ],
+     "word + filters + sort": [
+      59.72,
+      265.37
+     ],
+     "typo": [
+      3.91,
+      7.87
+     ],
+     "autocomplete prefix": [
+      3.95,
+      7.46
+     ],
+     "counts over all records": [
+      1744.86,
+      3216.12
+     ],
+     "word + facets": [
+      11.95,
+      142.6
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.13,
+      13.23
+     ],
+     "two words (both)": [
+      17.98,
+      28.33
+     ],
+     "word + filters + sort": [
+      25.53,
+      85.78
+     ],
+     "typo": [
+      3.75,
+      11.6
+     ],
+     "autocomplete prefix": [
+      3.91,
+      7.04
+     ],
+     "counts over all records": [
+      184.11,
+      201.91
+     ],
+     "word + facets": [
+      10.57,
+      22.03
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 119,
+     "docker": 134,
+     "cache": 104
+    },
+    "1g": {
+     "anon": 132,
+     "docker": 146,
+     "cache": 249
+    }
+   },
+   "write_ms": 15.18,
+   "count": 19200000,
+   "disk_mb": 9786
+  },
+  {
+   "records": 19350000,
+   "load_s": 3.7,
+   "settle_s": 4.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 265,
+    "docker": 295
+   },
+   "during_load_ms": [
+    107.1,
+    427.53
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.09,
+      18.72
+     ],
+     "two words (both)": [
+      18.02,
+      31.58
+     ],
+     "word + filters + sort": [
+      25.15,
+      88.47
+     ],
+     "typo": [
+      3.61,
+      7.81
+     ],
+     "autocomplete prefix": [
+      3.8,
+      7.8
+     ],
+     "counts over all records": [
+      1641.89,
+      1688.63
+     ],
+     "word + facets": [
+      11.46,
+      25.01
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.12,
+      15.08
+     ],
+     "two words (both)": [
+      18.67,
+      26.71
+     ],
+     "word + filters + sort": [
+      24.74,
+      85.72
+     ],
+     "typo": [
+      3.79,
+      7.38
+     ],
+     "autocomplete prefix": [
+      3.84,
+      7.57
+     ],
+     "counts over all records": [
+      189.89,
+      203.79
+     ],
+     "word + facets": [
+      10.96,
+      21.77
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 117,
+     "docker": 131,
+     "cache": 92
+    },
+    "1g": {
+     "anon": 207,
+     "docker": 227,
+     "cache": 252
+    }
+   },
+   "write_ms": 15.05,
+   "count": 19350000,
+   "disk_mb": 9868
+  },
+  {
+   "records": 19500000,
+   "load_s": 3.2,
+   "settle_s": 5.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 258,
+    "docker": 275
+   },
+   "during_load_ms": [
+    56.23,
+    436.53
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.63,
+      18.58
+     ],
+     "two words (both)": [
+      17.96,
+      26.97
+     ],
+     "word + filters + sort": [
+      41.39,
+      154.06
+     ],
+     "typo": [
+      22.06,
+      44.32
+     ],
+     "autocomplete prefix": [
+      14.23,
+      32.15
+     ],
+     "counts over all records": [
+      1677.97,
+      1746.86
+     ],
+     "word + facets": [
+      11.57,
+      28.99
+     ]
+    },
+    "1g": {
+     "one word": [
+      5.8,
+      13.21
+     ],
+     "two words (both)": [
+      17.67,
+      26.38
+     ],
+     "word + filters + sort": [
+      24.21,
+      85.05
+     ],
+     "typo": [
+      3.7,
+      9.96
+     ],
+     "autocomplete prefix": [
+      3.94,
+      7.29
+     ],
+     "counts over all records": [
+      194.11,
+      214.37
+     ],
+     "word + facets": [
+      10.48,
+      23.34
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 127,
+     "docker": 141,
+     "cache": 92
+    },
+    "1g": {
+     "anon": 131,
+     "docker": 152,
+     "cache": 254
+    }
+   },
+   "write_ms": 14.68,
+   "count": 19500000,
+   "disk_mb": 9945
+  },
+  {
+   "records": 19650000,
+   "load_s": 3.9,
+   "settle_s": 4.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 252,
+    "docker": 290
+   },
+   "during_load_ms": [
+    74.64,
+    514.44
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      13.15,
+      81.94
+     ],
+     "two words (both)": [
+      24.3,
+      48.62
+     ],
+     "word + filters + sort": [
+      43.25,
+      223.79
+     ],
+     "typo": [
+      4.25,
+      14.16
+     ],
+     "autocomplete prefix": [
+      4.36,
+      8.12
+     ],
+     "counts over all records": [
+      1734.17,
+      3309.79
+     ],
+     "word + facets": [
+      12.11,
+      29.63
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.34,
+      14.24
+     ],
+     "two words (both)": [
+      18.52,
+      28.47
+     ],
+     "word + filters + sort": [
+      25.18,
+      86.5
+     ],
+     "typo": [
+      4.04,
+      7.74
+     ],
+     "autocomplete prefix": [
+      3.91,
+      7.36
+     ],
+     "counts over all records": [
+      190.67,
+      275.31
+     ],
+     "word + facets": [
+      11.69,
+      25.53
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 131,
+     "docker": 145,
+     "cache": 94
+    },
+    "1g": {
+     "anon": 130,
+     "docker": 149,
+     "cache": 258
+    }
+   },
+   "write_ms": 14.63,
+   "count": 19650000,
+   "disk_mb": 10028
+  },
+  {
+   "records": 19800000,
+   "load_s": 3.8,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 252,
+    "docker": 285
+   },
+   "during_load_ms": [
+    67.81,
+    651.39
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.69,
+      21.63
+     ],
+     "two words (both)": [
+      17.48,
+      26.81
+     ],
+     "word + filters + sort": [
+      26.34,
+      88.51
+     ],
+     "typo": [
+      4.28,
+      9.16
+     ],
+     "autocomplete prefix": [
+      4.07,
+      7.92
+     ],
+     "counts over all records": [
+      1731.0,
+      1808.31
+     ],
+     "word + facets": [
+      12.16,
+      33.6
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.08,
+      14.17
+     ],
+     "two words (both)": [
+      18.32,
+      27.15
+     ],
+     "word + filters + sort": [
+      25.59,
+      85.58
+     ],
+     "typo": [
+      4.3,
+      11.34
+     ],
+     "autocomplete prefix": [
+      3.94,
+      7.75
+     ],
+     "counts over all records": [
+      195.64,
+      209.87
+     ],
+     "word + facets": [
+      11.73,
+      23.39
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 120,
+     "docker": 139,
+     "cache": 98
+    },
+    "1g": {
+     "anon": 136,
+     "docker": 162,
+     "cache": 263
+    }
+   },
+   "write_ms": 14.64,
+   "count": 19800000,
+   "disk_mb": 10117
+  },
+  {
+   "records": 19950000,
+   "load_s": 3.6,
+   "settle_s": 5.4,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 275,
+    "docker": 322
+   },
+   "during_load_ms": [
+    54.19,
+    1206.43
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.33,
+      26.01
+     ],
+     "two words (both)": [
+      17.98,
+      27.83
+     ],
+     "word + filters + sort": [
+      83.29,
+      282.74
+     ],
+     "typo": [
+      4.06,
+      8.15
+     ],
+     "autocomplete prefix": [
+      3.99,
+      8.27
+     ],
+     "counts over all records": [
+      1730.85,
+      1783.19
+     ],
+     "word + facets": [
+      12.15,
+      24.18
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.06,
+      14.0
+     ],
+     "two words (both)": [
+      17.35,
+      27.09
+     ],
+     "word + filters + sort": [
+      25.81,
+      86.79
+     ],
+     "typo": [
+      4.0,
+      8.14
+     ],
+     "autocomplete prefix": [
+      4.06,
+      7.61
+     ],
+     "counts over all records": [
+      191.23,
+      203.5
+     ],
+     "word + facets": [
+      11.62,
+      23.2
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 120,
+     "docker": 134,
+     "cache": 106
+    },
+    "1g": {
+     "anon": 129,
+     "docker": 148,
+     "cache": 263
+    }
+   },
+   "write_ms": 14.41,
+   "count": 19950000,
+   "disk_mb": 10188
+  },
+  {
+   "records": 20100000,
+   "load_s": 3.6,
+   "settle_s": 3.3,
+   "load_limit": "512m",
+   "peak_loading_mb": {
+    "anon": 281,
+    "docker": 327
+   },
+   "during_load_ms": [
+    103.34,
+    890.45
+   ],
+   "ms": {
+    "256m": {
+     "one word": [
+      6.58,
+      22.93
+     ],
+     "two words (both)": [
+      17.93,
+      28.82
+     ],
+     "word + filters + sort": [
+      203.48,
+      428.83
+     ],
+     "typo": [
+      4.71,
+      9.76
+     ],
+     "autocomplete prefix": [
+      4.13,
+      7.89
+     ],
+     "counts over all records": [
+      1667.51,
+      1904.71
+     ],
+     "word + facets": [
+      23.83,
+      318.19
+     ]
+    },
+    "1g": {
+     "one word": [
+      6.74,
+      14.14
+     ],
+     "two words (both)": [
+      19.78,
+      43.95
+     ],
+     "word + filters + sort": [
+      25.39,
+      94.21
+     ],
+     "typo": [
+      4.36,
+      11.35
+     ],
+     "autocomplete prefix": [
+      4.14,
+      8.88
+     ],
+     "counts over all records": [
+      192.24,
+      211.2
+     ],
+     "word + facets": [
+      11.8,
+      23.85
+     ]
+    }
+   },
+   "mem": {
+    "256m": {
+     "anon": 145,
+     "docker": 166,
+     "cache": 90
+    },
+    "1g": {
+     "anon": 151,
+     "docker": 183,
+     "cache": 268
+    }
+   },
+   "write_ms": 14.02,
+   "count": 20100000,
+   "disk_mb": 10276
+  }
+ ]
+}

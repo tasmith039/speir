@@ -1,0 +1,17 @@
+{
+  "size": 0,
+  "query": {"bool": {
+    "must": [{"match": {"description": "steel"}}],
+    "filter": [{"range": {"created_at": {"gte": "now-6M/M"}}}]
+  }},
+  "aggs": {
+    "months": {
+      "date_histogram": {"field": "created_at", "calendar_interval": "month"},
+      "aggs": {
+        "price": {"stats": {"field": "price"}},
+        "brands": {"cardinality": {"field": "brand"}},
+        "top_categories": {"terms": {"field": "category", "size": 3}}
+      }
+    }
+  }
+}

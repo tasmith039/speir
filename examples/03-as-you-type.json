@@ -1,0 +1,5 @@
+{
+  "size": 5,
+  "_source": ["title"],
+  "query": {"match_bool_prefix": {"title": {"query": "wireless key", "operator": "and"}}}
+}

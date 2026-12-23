@@ -1,0 +1,8 @@
+{
+  "query": {"multi_match": {
+    "query": "telescopes",
+    "fields": ["title^3", "title.en^2", "description"],
+    "type": "best_fields",
+    "tie_breaker": 0.3
+  }}
+}

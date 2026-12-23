@@ -1,0 +1,1 @@
+{"query": {"match": {"title": {"query": "wireless keyboard", "operator": "and"}}}}

@@ -1,0 +1,14 @@
+{
+  "query": {"match": {"description": "steel"}},
+  "post_filter": {"term": {"category": "Kitchen"}},
+  "aggs": {
+    "categories": {"terms": {"field": "category"}},
+    "in_category": {
+      "filter": {"term": {"category": "Kitchen"}},
+      "aggs": {
+        "brands": {"terms": {"field": "brand"}},
+        "prices": {"range": {"field": "price", "ranges": [{"to": 25}, {"from": 25, "to": 50}, {"from": 50}]}}
+      }
+    }
+  }
+}

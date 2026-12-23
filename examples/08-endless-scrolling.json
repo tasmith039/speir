@@ -1,0 +1,9 @@
+{
+  "size": 5,
+  "_source": ["title", "price", "created_at"],
+  "query": {"bool": {
+    "must": [{"match": {"description": "steel"}}],
+    "filter": [{"term": {"in_stock": true}}]
+  }},
+  "sort": [{"created_at": "desc"}, {"id": "asc"}]
+}

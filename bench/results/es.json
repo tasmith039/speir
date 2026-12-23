@@ -1,0 +1,81 @@
+{
+ "engine": "es",
+ "cold_start_s": 9.8,
+ "mem_empty": {
+  "anon": 932,
+  "docker": 1071,
+  "cache": 162
+ },
+ "load": {
+  "send_s": 19.2,
+  "searchable_s": 19.4,
+  "count": 1000000,
+  "errors": 0,
+  "first_error": []
+ },
+ "mem_peak_loading": {
+  "anon": 1057,
+  "docker": 1236
+ },
+ "mem_loaded": {
+  "anon": 1059,
+  "docker": 1232,
+  "cache": 1053
+ },
+ "hit_counts": {
+  "wireless/title": 10753,
+  "wireless/description": 52832,
+  "telescope/title": 231,
+  "telescope/description": 1289,
+  "accordion/title": 110,
+  "accordion/description": 594
+ },
+ "latency_ms": {
+  "one word": {
+   "p50": 2.4,
+   "p95": 4.8,
+   "n": 150
+  },
+  "two words (both)": {
+   "p50": 2.5,
+   "p95": 3.4,
+   "n": 150
+  },
+  "word + filters + sort": {
+   "p50": 3.1,
+   "p95": 8.2,
+   "n": 150
+  },
+  "typo": {
+   "p50": 2.4,
+   "p95": 4.3,
+   "n": 150
+  },
+  "autocomplete prefix": {
+   "p50": 2.0,
+   "p95": 2.6,
+   "n": 150
+  },
+  "facets over all 1M": {
+   "p50": 1.3,
+   "p95": 1.7,
+   "n": 150
+  },
+  "word + facets": {
+   "p50": 2.4,
+   "p95": 4.3,
+   "n": 150
+  }
+ },
+ "mem_peak_querying": {
+  "anon": 1067,
+  "docker": 1241
+ },
+ "restart_ready_s": 9.7,
+ "mem_after_restart_warm": {
+  "anon": 935,
+  "docker": 950,
+  "cache": 35
+ },
+ "disk_mb": 448
+}

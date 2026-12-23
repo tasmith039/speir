@@ -1,0 +1,9 @@
+{
+  "query": {"bool": {
+    "must": [{"match_phrase": {"description": {"query": "stainless steel", "slop": 1}}}],
+    "must_not": [
+      {"match": {"description": "plastic"}},
+      {"term": {"category": "Toys"}}
+    ]
+  }}
+}
