@@ -1,0 +1,5403 @@
+{
+ "machine": "Apple M2, Docker 29.9.3",
+ "searching_limit": "256m",
+ "adding_limit": "512m",
+ "sets": {
+  "products": {
+   "events": [],
+   "steps": [
+    {
+     "records": 250000,
+     "bytes": 503,
+     "add_s": 4.5,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 173,
+      "docker": 222
+     },
+     "during_adding_ms": [
+      1.7,
+      4.63
+     ],
+     "ms": {
+      "get one by id": [
+       0.36,
+       0.4
+      ],
+      "one word": [
+       0.63,
+       0.98
+      ],
+      "two words with typos": [
+       23.96,
+       26.06
+      ],
+      "filters + sort": [
+       2.6,
+       3.02
+      ],
+      "word + filters + sort": [
+       1.12,
+       1.94
+      ],
+      "word + counts": [
+       1.01,
+       1.32
+      ],
+      "counts over everything": [
+       4.13,
+       4.46
+      ],
+      "monthly report over everything": [
+       9.54,
+       10.31
+      ],
+      "save one record": [
+       0.88,
+       1.14
+      ]
+     },
+     "memory_mb": {
+      "anon": 46,
+      "docker": 81,
+      "cache": 139
+     },
+     "disk_mb": 145
+    },
+    {
+     "records": 500000,
+     "bytes": 505,
+     "add_s": 5.3,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 172,
+      "docker": 222
+     },
+     "during_adding_ms": [
+      3.75,
+      17.03
+     ],
+     "ms": {
+      "get one by id": [
+       0.53,
+       0.86
+      ],
+      "one word": [
+       0.74,
+       3.62
+      ],
+      "two words with typos": [
+       21.12,
+       23.77
+      ],
+      "filters + sort": [
+       4.4,
+       5.22
+      ],
+      "word + filters + sort": [
+       1.91,
+       3.42
+      ],
+      "word + counts": [
+       1.13,
+       1.64
+      ],
+      "counts over everything": [
+       7.69,
+       8.42
+      ],
+      "monthly report over everything": [
+       18.01,
+       19.18
+      ],
+      "save one record": [
+       0.86,
+       1.28
+      ]
+     },
+     "memory_mb": {
+      "anon": 41,
+      "docker": 48,
+      "cache": 123
+     },
+     "disk_mb": 273
+    },
+    {
+     "records": 750000,
+     "bytes": 505,
+     "add_s": 4.6,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 165,
+      "docker": 184
+     },
+     "during_adding_ms": [
+      3.97,
+      7.48
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       0.91
+      ],
+      "one word": [
+       0.74,
+       3.08
+      ],
+      "two words with typos": [
+       19.89,
+       21.92
+      ],
+      "filters + sort": [
+       6.19,
+       7.44
+      ],
+      "word + filters + sort": [
+       1.99,
+       4.39
+      ],
+      "word + counts": [
+       1.16,
+       2.11
+      ],
+      "counts over everything": [
+       10.91,
+       11.58
+      ],
+      "monthly report over everything": [
+       25.29,
+       26.05
+      ],
+      "save one record": [
+       0.78,
+       1.02
+      ]
+     },
+     "memory_mb": {
+      "anon": 47,
+      "docker": 58,
+      "cache": 191
+     },
+     "disk_mb": 401
+    },
+    {
+     "records": 1000000,
+     "bytes": 508,
+     "add_s": 4.4,
+     "settle_s": 5.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 150,
+      "docker": 171
+     },
+     "during_adding_ms": [
+      3.42,
+      25.37
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.73
+      ],
+      "one word": [
+       0.88,
+       4.4
+      ],
+      "two words with typos": [
+       18.49,
+       21.41
+      ],
+      "filters + sort": [
+       7.84,
+       9.32
+      ],
+      "word + filters + sort": [
+       2.68,
+       5.34
+      ],
+      "word + counts": [
+       1.28,
+       2.29
+      ],
+      "counts over everything": [
+       14.17,
+       14.84
+      ],
+      "monthly report over everything": [
+       32.31,
+       33.1
+      ],
+      "save one record": [
+       0.81,
+       1.07
+      ]
+     },
+     "memory_mb": {
+      "anon": 47,
+      "docker": 55,
+      "cache": 154
+     },
+     "disk_mb": 530
+    },
+    {
+     "records": 1250000,
+     "bytes": 509,
+     "add_s": 4.6,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 176,
+      "docker": 197
+     },
+     "during_adding_ms": [
+      4.64,
+      7.98
+     ],
+     "ms": {
+      "get one by id": [
+       0.5,
+       1.01
+      ],
+      "one word": [
+       1.21,
+       5.94
+      ],
+      "two words with typos": [
+       41.28,
+       46.17
+      ],
+      "filters + sort": [
+       9.76,
+       11.88
+      ],
+      "word + filters + sort": [
+       3.07,
+       6.94
+      ],
+      "word + counts": [
+       1.46,
+       2.85
+      ],
+      "counts over everything": [
+       17.07,
+       17.73
+      ],
+      "monthly report over everything": [
+       40.86,
+       41.7
+      ],
+      "save one record": [
+       0.82,
+       1.16
+      ]
+     },
+     "memory_mb": {
+      "anon": 45,
+      "docker": 54,
+      "cache": 157
+     },
+     "disk_mb": 675
+    },
+    {
+     "records": 1500000,
+     "bytes": 506,
+     "add_s": 5.5,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 176,
+      "docker": 200
+     },
+     "during_adding_ms": [
+      7.16,
+      28.65
+     ],
+     "ms": {
+      "get one by id": [
+       0.51,
+       0.92
+      ],
+      "one word": [
+       1.27,
+       6.07
+      ],
+      "two words with typos": [
+       41.11,
+       47.51
+      ],
+      "filters + sort": [
+       11.53,
+       13.62
+      ],
+      "word + filters + sort": [
+       2.9,
+       7.66
+      ],
+      "word + counts": [
+       1.58,
+       3.12
+      ],
+      "counts over everything": [
+       20.52,
+       21.19
+      ],
+      "monthly report over everything": [
+       49.15,
+       50.07
+      ],
+      "save one record": [
+       0.81,
+       1.13
+      ]
+     },
+     "memory_mb": {
+      "anon": 37,
+      "docker": 49,
+      "cache": 187
+     },
+     "disk_mb": 805
+    },
+    {
+     "records": 1750000,
+     "bytes": 505,
+     "add_s": 4.7,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 148,
+      "docker": 169
+     },
+     "during_adding_ms": [
+      6.92,
+      21.53
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.75
+      ],
+      "one word": [
+       1.4,
+       7.53
+      ],
+      "two words with typos": [
+       38.02,
+       43.51
+      ],
+      "filters + sort": [
+       13.15,
+       16.22
+      ],
+      "word + filters + sort": [
+       3.42,
+       9.03
+      ],
+      "word + counts": [
+       1.63,
+       3.45
+      ],
+      "counts over everything": [
+       23.37,
+       24.35
+      ],
+      "monthly report over everything": [
+       57.41,
+       58.92
+      ],
+      "save one record": [
+       0.89,
+       1.1
+      ]
+     },
+     "memory_mb": {
+      "anon": 51,
+      "docker": 61,
+      "cache": 195
+     },
+     "disk_mb": 933
+    },
+    {
+     "records": 2000000,
+     "bytes": 507,
+     "add_s": 4.5,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 160,
+      "docker": 183
+     },
+     "during_adding_ms": [
+      7.13,
+      22.01
+     ],
+     "ms": {
+      "get one by id": [
+       0.5,
+       0.91
+      ],
+      "one word": [
+       1.48,
+       8.64
+      ],
+      "two words with typos": [
+       49.11,
+       55.99
+      ],
+      "filters + sort": [
+       15.06,
+       18.35
+      ],
+      "word + filters + sort": [
+       3.69,
+       9.89
+      ],
+      "word + counts": [
+       1.74,
+       3.99
+      ],
+      "counts over everything": [
+       26.09,
+       26.52
+      ],
+      "monthly report over everything": [
+       65.32,
+       67.05
+      ],
+      "save one record": [
+       0.88,
+       1.25
+      ]
+     },
+     "memory_mb": {
+      "anon": 53,
+      "docker": 70,
+      "cache": 186
+     },
+     "disk_mb": 1073
+    },
+    {
+     "records": 2250000,
+     "bytes": 508,
+     "add_s": 5.1,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 171,
+      "docker": 198
+     },
+     "during_adding_ms": [
+      9.8,
+      71.37
+     ],
+     "ms": {
+      "get one by id": [
+       0.62,
+       0.76
+      ],
+      "one word": [
+       1.58,
+       5.66
+      ],
+      "two words with typos": [
+       57.84,
+       67.15
+      ],
+      "filters + sort": [
+       17.05,
+       20.98
+      ],
+      "word + filters + sort": [
+       3.98,
+       11.37
+      ],
+      "word + counts": [
+       2.0,
+       4.35
+      ],
+      "counts over everything": [
+       29.55,
+       34.14
+      ],
+      "monthly report over everything": [
+       75.3,
+       79.53
+      ],
+      "save one record": [
+       0.87,
+       1.16
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 66,
+      "cache": 158
+     },
+     "disk_mb": 1206
+    },
+    {
+     "records": 2500000,
+     "bytes": 505,
+     "add_s": 4.9,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 163,
+      "docker": 197
+     },
+     "during_adding_ms": [
+      11.83,
+      68.33
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.81
+      ],
+      "one word": [
+       1.73,
+       6.34
+      ],
+      "two words with typos": [
+       57.65,
+       67.91
+      ],
+      "filters + sort": [
+       18.33,
+       22.7
+      ],
+      "word + filters + sort": [
+       4.18,
+       12.21
+      ],
+      "word + counts": [
+       1.98,
+       4.6
+      ],
+      "counts over everything": [
+       33.87,
+       37.72
+      ],
+      "monthly report over everything": [
+       86.12,
+       89.96
+      ],
+      "save one record": [
+       0.91,
+       1.16
+      ]
+     },
+     "memory_mb": {
+      "anon": 61,
+      "docker": 72,
+      "cache": 172
+     },
+     "disk_mb": 1336
+    },
+    {
+     "records": 2750000,
+     "bytes": 507,
+     "add_s": 4.7,
+     "settle_s": 32.8,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 163,
+      "docker": 195
+     },
+     "during_adding_ms": [
+      10.49,
+      40.26
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       0.65
+      ],
+      "one word": [
+       1.55,
+       7.05
+      ],
+      "two words with typos": [
+       25.58,
+       29.45
+      ],
+      "filters + sort": [
+       19.91,
+       24.1
+      ],
+      "word + filters + sort": [
+       4.42,
+       13.61
+      ],
+      "word + counts": [
+       1.83,
+       4.85
+      ],
+      "counts over everything": [
+       39.8,
+       41.17
+      ],
+      "monthly report over everything": [
+       94.54,
+       97.05
+      ],
+      "save one record": [
+       0.91,
+       1.16
+      ]
+     },
+     "memory_mb": {
+      "anon": 77,
+      "docker": 118,
+      "cache": 133
+     },
+     "disk_mb": 1410
+    },
+    {
+     "records": 3000000,
+     "bytes": 508,
+     "add_s": 4.7,
+     "settle_s": 3.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 155,
+      "docker": 239
+     },
+     "during_adding_ms": [
+      10.67,
+      34.35
+     ],
+     "ms": {
+      "get one by id": [
+       0.54,
+       0.88
+      ],
+      "one word": [
+       1.77,
+       7.04
+      ],
+      "two words with typos": [
+       36.61,
+       41.06
+      ],
+      "filters + sort": [
+       21.96,
+       26.15
+      ],
+      "word + filters + sort": [
+       4.67,
+       14.47
+      ],
+      "word + counts": [
+       1.98,
+       5.13
+      ],
+      "counts over everything": [
+       39.11,
+       45.17
+      ],
+      "monthly report over everything": [
+       98.99,
+       106.11
+      ],
+      "save one record": [
+       0.91,
+       1.17
+      ]
+     },
+     "memory_mb": {
+      "anon": 64,
+      "docker": 75,
+      "cache": 141
+     },
+     "disk_mb": 1551
+    },
+    {
+     "records": 3250000,
+     "bytes": 506,
+     "add_s": 5.0,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 185,
+      "docker": 221
+     },
+     "during_adding_ms": [
+      14.18,
+      36.5
+     ],
+     "ms": {
+      "get one by id": [
+       0.58,
+       0.9
+      ],
+      "one word": [
+       1.8,
+       5.05
+      ],
+      "two words with typos": [
+       35.23,
+       40.43
+      ],
+      "filters + sort": [
+       23.94,
+       41.91
+      ],
+      "word + filters + sort": [
+       4.93,
+       15.34
+      ],
+      "word + counts": [
+       2.07,
+       5.81
+      ],
+      "counts over everything": [
+       47.16,
+       50.39
+      ],
+      "monthly report over everything": [
+       112.53,
+       118.37
+      ],
+      "save one record": [
+       0.94,
+       1.23
+      ]
+     },
+     "memory_mb": {
+      "anon": 68,
+      "docker": 96,
+      "cache": 143
+     },
+     "disk_mb": 1679
+    },
+    {
+     "records": 3500000,
+     "bytes": 508,
+     "add_s": 4.7,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 171,
+      "docker": 211
+     },
+     "during_adding_ms": [
+      11.97,
+      28.87
+     ],
+     "ms": {
+      "get one by id": [
+       0.47,
+       0.86
+      ],
+      "one word": [
+       2.01,
+       10.27
+      ],
+      "two words with typos": [
+       43.92,
+       49.99
+      ],
+      "filters + sort": [
+       25.26,
+       30.02
+      ],
+      "word + filters + sort": [
+       5.15,
+       16.12
+      ],
+      "word + counts": [
+       2.31,
+       5.98
+      ],
+      "counts over everything": [
+       45.89,
+       52.05
+      ],
+      "monthly report over everything": [
+       119.98,
+       125.89
+      ],
+      "save one record": [
+       0.87,
+       1.08
+      ]
+     },
+     "memory_mb": {
+      "anon": 59,
+      "docker": 78,
+      "cache": 161
+     },
+     "disk_mb": 1813
+    },
+    {
+     "records": 3750000,
+     "bytes": 506,
+     "add_s": 4.4,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 186,
+      "docker": 219
+     },
+     "during_adding_ms": [
+      8.99,
+      25.36
+     ],
+     "ms": {
+      "get one by id": [
+       0.53,
+       0.96
+      ],
+      "one word": [
+       1.98,
+       10.18
+      ],
+      "two words with typos": [
+       42.13,
+       48.36
+      ],
+      "filters + sort": [
+       27.06,
+       32.75
+      ],
+      "word + filters + sort": [
+       5.52,
+       17.57
+      ],
+      "word + counts": [
+       2.39,
+       6.28
+      ],
+      "counts over everything": [
+       51.94,
+       59.79
+      ],
+      "monthly report over everything": [
+       130.43,
+       138.66
+      ],
+      "save one record": [
+       0.85,
+       1.18
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 66,
+      "cache": 163
+     },
+     "disk_mb": 1942
+    },
+    {
+     "records": 4000000,
+     "bytes": 509,
+     "add_s": 4.7,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 156,
+      "docker": 180
+     },
+     "during_adding_ms": [
+      10.6,
+      24.65
+     ],
+     "ms": {
+      "get one by id": [
+       0.41,
+       0.76
+      ],
+      "one word": [
+       2.26,
+       9.07
+      ],
+      "two words with typos": [
+       54.84,
+       61.71
+      ],
+      "filters + sort": [
+       28.54,
+       34.58
+      ],
+      "word + filters + sort": [
+       6.05,
+       19.23
+      ],
+      "word + counts": [
+       2.55,
+       7.09
+      ],
+      "counts over everything": [
+       51.24,
+       56.98
+      ],
+      "monthly report over everything": [
+       137.67,
+       146.38
+      ],
+      "save one record": [
+       0.89,
+       1.17
+      ]
+     },
+     "memory_mb": {
+      "anon": 61,
+      "docker": 74,
+      "cache": 173
+     },
+     "disk_mb": 2082
+    },
+    {
+     "records": 4250000,
+     "bytes": 507,
+     "add_s": 4.9,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 163,
+      "docker": 185
+     },
+     "during_adding_ms": [
+      14.72,
+      83.18
+     ],
+     "ms": {
+      "get one by id": [
+       0.68,
+       0.89
+      ],
+      "one word": [
+       2.24,
+       7.49
+      ],
+      "two words with typos": [
+       51.86,
+       60.6
+      ],
+      "filters + sort": [
+       30.3,
+       36.54
+      ],
+      "word + filters + sort": [
+       6.47,
+       19.65
+      ],
+      "word + counts": [
+       2.59,
+       7.38
+      ],
+      "counts over everything": [
+       54.12,
+       62.98
+      ],
+      "monthly report over everything": [
+       149.17,
+       154.75
+      ],
+      "save one record": [
+       0.96,
+       1.28
+      ]
+     },
+     "memory_mb": {
+      "anon": 56,
+      "docker": 71,
+      "cache": 165
+     },
+     "disk_mb": 2210
+    },
+    {
+     "records": 4500000,
+     "bytes": 507,
+     "add_s": 4.6,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 158,
+      "docker": 182
+     },
+     "during_adding_ms": [
+      12.11,
+      46.92
+     ],
+     "ms": {
+      "get one by id": [
+       0.56,
+       1.04
+      ],
+      "one word": [
+       2.16,
+       11.64
+      ],
+      "two words with typos": [
+       60.3,
+       70.22
+      ],
+      "filters + sort": [
+       32.04,
+       39.09
+      ],
+      "word + filters + sort": [
+       6.85,
+       20.87
+      ],
+      "word + counts": [
+       2.83,
+       7.44
+      ],
+      "counts over everything": [
+       60.16,
+       69.95
+      ],
+      "monthly report over everything": [
+       156.92,
+       164.87
+      ],
+      "save one record": [
+       0.86,
+       1.16
+      ]
+     },
+     "memory_mb": {
+      "anon": 64,
+      "docker": 79,
+      "cache": 170
+     },
+     "disk_mb": 2344
+    },
+    {
+     "records": 4750000,
+     "bytes": 508,
+     "add_s": 4.5,
+     "settle_s": 6.8,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 150,
+      "docker": 176
+     },
+     "during_adding_ms": [
+      11.74,
+      39.99
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       1.08
+      ],
+      "one word": [
+       2.24,
+       11.88
+      ],
+      "two words with typos": [
+       58.09,
+       66.0
+      ],
+      "filters + sort": [
+       33.62,
+       40.62
+      ],
+      "word + filters + sort": [
+       7.28,
+       21.63
+      ],
+      "word + counts": [
+       2.83,
+       7.82
+      ],
+      "counts over everything": [
+       60.63,
+       69.67
+      ],
+      "monthly report over everything": [
+       165.2,
+       174.93
+      ],
+      "save one record": [
+       0.89,
+       1.09
+      ]
+     },
+     "memory_mb": {
+      "anon": 53,
+      "docker": 66,
+      "cache": 173
+     },
+     "disk_mb": 2472
+    },
+    {
+     "records": 5000000,
+     "bytes": 506,
+     "add_s": 4.8,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 170,
+      "docker": 200
+     },
+     "during_adding_ms": [
+      10.51,
+      27.08
+     ],
+     "ms": {
+      "get one by id": [
+       0.52,
+       0.92
+      ],
+      "one word": [
+       2.38,
+       13.03
+      ],
+      "two words with typos": [
+       69.31,
+       79.62
+      ],
+      "filters + sort": [
+       35.95,
+       43.55
+      ],
+      "word + filters + sort": [
+       7.82,
+       22.9
+      ],
+      "word + counts": [
+       3.11,
+       8.1
+      ],
+      "counts over everything": [
+       66.41,
+       73.87
+      ],
+      "monthly report over everything": [
+       175.06,
+       184.48
+      ],
+      "save one record": [
+       0.9,
+       1.33
+      ]
+     },
+     "memory_mb": {
+      "anon": 51,
+      "docker": 65,
+      "cache": 174
+     },
+     "disk_mb": 2612
+    }
+   ]
+  },
+  "articles": {
+   "events": [],
+   "steps": [
+    {
+     "records": 250000,
+     "bytes": 505,
+     "add_s": 4.7,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 166,
+      "docker": 209
+     },
+     "during_adding_ms": [
+      2.34,
+      7.45
+     ],
+     "ms": {
+      "get one by id": [
+       0.34,
+       0.38
+      ],
+      "one word": [
+       0.66,
+       0.88
+      ],
+      "two words with typos": [
+       24.69,
+       26.71
+      ],
+      "filters + sort": [
+       2.61,
+       3.05
+      ],
+      "word + filters + sort": [
+       1.25,
+       2.08
+      ],
+      "word + counts": [
+       1.01,
+       1.42
+      ],
+      "counts over everything": [
+       4.14,
+       4.62
+      ],
+      "monthly report over everything": [
+       9.49,
+       10.42
+      ],
+      "save one record": [
+       0.87,
+       1.15
+      ]
+     },
+     "memory_mb": {
+      "anon": 40,
+      "docker": 75,
+      "cache": 142
+     },
+     "disk_mb": 149
+    },
+    {
+     "records": 500000,
+     "bytes": 506,
+     "add_s": 4.9,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 144,
+      "docker": 193
+     },
+     "during_adding_ms": [
+      3.71,
+      16.3
+     ],
+     "ms": {
+      "get one by id": [
+       0.52,
+       0.72
+      ],
+      "one word": [
+       0.72,
+       3.77
+      ],
+      "two words with typos": [
+       21.74,
+       24.7
+      ],
+      "filters + sort": [
+       4.38,
+       5.4
+      ],
+      "word + filters + sort": [
+       1.92,
+       3.37
+      ],
+      "word + counts": [
+       1.09,
+       1.87
+      ],
+      "counts over everything": [
+       7.75,
+       8.84
+      ],
+      "monthly report over everything": [
+       17.95,
+       18.71
+      ],
+      "save one record": [
+       0.88,
+       1.12
+      ]
+     },
+     "memory_mb": {
+      "anon": 44,
+      "docker": 50,
+      "cache": 125
+     },
+     "disk_mb": 278
+    },
+    {
+     "records": 750000,
+     "bytes": 505,
+     "add_s": 4.7,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 147,
+      "docker": 170
+     },
+     "during_adding_ms": [
+      4.3,
+      19.21
+     ],
+     "ms": {
+      "get one by id": [
+       0.53,
+       0.93
+      ],
+      "one word": [
+       0.77,
+       3.09
+      ],
+      "two words with typos": [
+       20.1,
+       22.59
+      ],
+      "filters + sort": [
+       6.01,
+       7.23
+      ],
+      "word + filters + sort": [
+       2.08,
+       4.75
+      ],
+      "word + counts": [
+       1.21,
+       2.16
+      ],
+      "counts over everything": [
+       11.56,
+       12.55
+      ],
+      "monthly report over everything": [
+       25.54,
+       26.72
+      ],
+      "save one record": [
+       0.91,
+       1.27
+      ]
+     },
+     "memory_mb": {
+      "anon": 43,
+      "docker": 53,
+      "cache": 191
+     },
+     "disk_mb": 408
+    },
+    {
+     "records": 1000000,
+     "bytes": 507,
+     "add_s": 4.6,
+     "settle_s": 5.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 167,
+      "docker": 194
+     },
+     "during_adding_ms": [
+      5.24,
+      26.74
+     ],
+     "ms": {
+      "get one by id": [
+       0.45,
+       0.8
+      ],
+      "one word": [
+       0.89,
+       4.79
+      ],
+      "two words with typos": [
+       18.77,
+       22.1
+      ],
+      "filters + sort": [
+       7.82,
+       9.29
+      ],
+      "word + filters + sort": [
+       2.55,
+       6.02
+      ],
+      "word + counts": [
+       1.24,
+       2.51
+      ],
+      "counts over everything": [
+       14.32,
+       16.17
+      ],
+      "monthly report over everything": [
+       33.02,
+       34.99
+      ],
+      "save one record": [
+       0.9,
+       1.22
+      ]
+     },
+     "memory_mb": {
+      "anon": 51,
+      "docker": 59,
+      "cache": 148
+     },
+     "disk_mb": 539
+    },
+    {
+     "records": 1250000,
+     "bytes": 506,
+     "add_s": 4.6,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 162,
+      "docker": 184
+     },
+     "during_adding_ms": [
+      4.79,
+      20.98
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       0.88
+      ],
+      "one word": [
+       1.07,
+       5.68
+      ],
+      "two words with typos": [
+       32.15,
+       36.99
+      ],
+      "filters + sort": [
+       9.84,
+       11.62
+      ],
+      "word + filters + sort": [
+       3.2,
+       7.81
+      ],
+      "word + counts": [
+       1.5,
+       3.0
+      ],
+      "counts over everything": [
+       16.88,
+       19.68
+      ],
+      "monthly report over everything": [
+       40.39,
+       43.05
+      ],
+      "save one record": [
+       0.87,
+       1.15
+      ]
+     },
+     "memory_mb": {
+      "anon": 56,
+      "docker": 70,
+      "cache": 156
+     },
+     "disk_mb": 682
+    },
+    {
+     "records": 1500000,
+     "bytes": 507,
+     "add_s": 4.7,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 180,
+      "docker": 209
+     },
+     "during_adding_ms": [
+      6.72,
+      30.42
+     ],
+     "ms": {
+      "get one by id": [
+       0.51,
+       0.75
+      ],
+      "one word": [
+       1.29,
+       4.85
+      ],
+      "two words with typos": [
+       40.98,
+       47.76
+      ],
+      "filters + sort": [
+       11.48,
+       13.51
+      ],
+      "word + filters + sort": [
+       3.2,
+       7.99
+      ],
+      "word + counts": [
+       1.57,
+       3.54
+      ],
+      "counts over everything": [
+       20.14,
+       23.11
+      ],
+      "monthly report over everything": [
+       49.33,
+       52.2
+      ],
+      "save one record": [
+       0.93,
+       1.08
+      ]
+     },
+     "memory_mb": {
+      "anon": 53,
+      "docker": 87,
+      "cache": 166
+     },
+     "disk_mb": 818
+    },
+    {
+     "records": 1750000,
+     "bytes": 508,
+     "add_s": 4.6,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 169,
+      "docker": 220
+     },
+     "during_adding_ms": [
+      5.38,
+      20.11
+     ],
+     "ms": {
+      "get one by id": [
+       0.47,
+       0.83
+      ],
+      "one word": [
+       1.55,
+       9.34
+      ],
+      "two words with typos": [
+       42.33,
+       49.56
+      ],
+      "filters + sort": [
+       13.31,
+       15.89
+      ],
+      "word + filters + sort": [
+       3.49,
+       9.5
+      ],
+      "word + counts": [
+       1.71,
+       3.81
+      ],
+      "counts over everything": [
+       23.51,
+       26.78
+      ],
+      "monthly report over everything": [
+       59.77,
+       64.07
+      ],
+      "save one record": [
+       0.87,
+       1.12
+      ]
+     },
+     "memory_mb": {
+      "anon": 67,
+      "docker": 79,
+      "cache": 161
+     },
+     "disk_mb": 950
+    },
+    {
+     "records": 2000000,
+     "bytes": 506,
+     "add_s": 4.5,
+     "settle_s": 5.8,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 170,
+      "docker": 203
+     },
+     "during_adding_ms": [
+      6.88,
+      20.88
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       0.68
+      ],
+      "one word": [
+       1.58,
+       10.01
+      ],
+      "two words with typos": [
+       39.29,
+       47.08
+      ],
+      "filters + sort": [
+       14.98,
+       18.51
+      ],
+      "word + filters + sort": [
+       4.05,
+       10.64
+      ],
+      "word + counts": [
+       1.78,
+       4.19
+      ],
+      "counts over everything": [
+       26.16,
+       30.69
+      ],
+      "monthly report over everything": [
+       65.48,
+       69.98
+      ],
+      "save one record": [
+       0.88,
+       1.12
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 64,
+      "cache": 147
+     },
+     "disk_mb": 1080
+    },
+    {
+     "records": 2250000,
+     "bytes": 508,
+     "add_s": 4.6,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 164,
+      "docker": 191
+     },
+     "during_adding_ms": [
+      7.79,
+      18.93
+     ],
+     "ms": {
+      "get one by id": [
+       0.62,
+       1.12
+      ],
+      "one word": [
+       1.7,
+       8.3
+      ],
+      "two words with typos": [
+       51.99,
+       58.09
+      ],
+      "filters + sort": [
+       16.89,
+       20.3
+      ],
+      "word + filters + sort": [
+       4.5,
+       12.16
+      ],
+      "word + counts": [
+       1.98,
+       4.68
+      ],
+      "counts over everything": [
+       28.98,
+       29.54
+      ],
+      "monthly report over everything": [
+       73.6,
+       74.61
+      ],
+      "save one record": [
+       0.87,
+       1.09
+      ]
+     },
+     "memory_mb": {
+      "anon": 46,
+      "docker": 62,
+      "cache": 194
+     },
+     "disk_mb": 1223
+    },
+    {
+     "records": 2500000,
+     "bytes": 507,
+     "add_s": 5.1,
+     "settle_s": 10.2,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 164,
+      "docker": 191
+     },
+     "during_adding_ms": [
+      11.5,
+      77.72
+     ],
+     "ms": {
+      "get one by id": [
+       0.55,
+       1.28
+      ],
+      "one word": [
+       1.59,
+       9.5
+      ],
+      "two words with typos": [
+       34.34,
+       41.4
+      ],
+      "filters + sort": [
+       18.54,
+       22.48
+      ],
+      "word + filters + sort": [
+       4.45,
+       13.61
+      ],
+      "word + counts": [
+       2.05,
+       5.41
+      ],
+      "counts over everything": [
+       33.53,
+       34.71
+      ],
+      "monthly report over everything": [
+       83.25,
+       84.32
+      ],
+      "save one record": [
+       0.97,
+       1.31
+      ]
+     },
+     "memory_mb": {
+      "anon": 54,
+      "docker": 83,
+      "cache": 171
+     },
+     "disk_mb": 1336
+    },
+    {
+     "records": 2750000,
+     "bytes": 507,
+     "add_s": 4.7,
+     "settle_s": 28.0,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 167,
+      "docker": 207
+     },
+     "during_adding_ms": [
+      7.4,
+      15.78
+     ],
+     "ms": {
+      "get one by id": [
+       0.49,
+       0.68
+      ],
+      "one word": [
+       1.7,
+       7.38
+      ],
+      "two words with typos": [
+       27.46,
+       31.33
+      ],
+      "filters + sort": [
+       19.92,
+       24.26
+      ],
+      "word + filters + sort": [
+       5.04,
+       14.63
+      ],
+      "word + counts": [
+       1.91,
+       5.36
+      ],
+      "counts over everything": [
+       40.82,
+       42.95
+      ],
+      "monthly report over everything": [
+       93.54,
+       96.9
+      ],
+      "save one record": [
+       0.89,
+       1.2
+      ]
+     },
+     "memory_mb": {
+      "anon": 73,
+      "docker": 100,
+      "cache": 150
+     },
+     "disk_mb": 1430
+    },
+    {
+     "records": 3000000,
+     "bytes": 508,
+     "add_s": 4.6,
+     "settle_s": 5.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 174,
+      "docker": 221
+     },
+     "during_adding_ms": [
+      8.01,
+      19.34
+     ],
+     "ms": {
+      "get one by id": [
+       0.49,
+       0.8
+      ],
+      "one word": [
+       1.75,
+       8.45
+      ],
+      "two words with typos": [
+       27.21,
+       31.57
+      ],
+      "filters + sort": [
+       21.96,
+       26.77
+      ],
+      "word + filters + sort": [
+       5.04,
+       16.36
+      ],
+      "word + counts": [
+       1.98,
+       5.85
+      ],
+      "counts over everything": [
+       39.92,
+       44.15
+      ],
+      "monthly report over everything": [
+       98.64,
+       102.2
+      ],
+      "save one record": [
+       0.89,
+       1.17
+      ]
+     },
+     "memory_mb": {
+      "anon": 59,
+      "docker": 71,
+      "cache": 164
+     },
+     "disk_mb": 1561
+    },
+    {
+     "records": 3250000,
+     "bytes": 506,
+     "add_s": 4.7,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 156,
+      "docker": 178
+     },
+     "during_adding_ms": [
+      8.35,
+      32.73
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       0.88
+      ],
+      "one word": [
+       1.99,
+       5.92
+      ],
+      "two words with typos": [
+       42.07,
+       46.68
+      ],
+      "filters + sort": [
+       24.89,
+       28.56
+      ],
+      "word + filters + sort": [
+       5.55,
+       17.32
+      ],
+      "word + counts": [
+       2.35,
+       6.12
+      ],
+      "counts over everything": [
+       44.34,
+       45.64
+      ],
+      "monthly report over everything": [
+       108.92,
+       112.21
+      ],
+      "save one record": [
+       0.91,
+       1.22
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 64,
+      "cache": 173
+     },
+     "disk_mb": 1705
+    },
+    {
+     "records": 3500000,
+     "bytes": 506,
+     "add_s": 5.2,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 166,
+      "docker": 188
+     },
+     "during_adding_ms": [
+      17.83,
+      153.34
+     ],
+     "ms": {
+      "get one by id": [
+       0.48,
+       0.92
+      ],
+      "one word": [
+       1.86,
+       7.45
+      ],
+      "two words with typos": [
+       38.44,
+       43.63
+      ],
+      "filters + sort": [
+       25.49,
+       29.88
+      ],
+      "word + filters + sort": [
+       5.7,
+       18.36
+      ],
+      "word + counts": [
+       2.29,
+       6.48
+      ],
+      "counts over everything": [
+       44.29,
+       45.47
+      ],
+      "monthly report over everything": [
+       118.41,
+       120.98
+      ],
+      "save one record": [
+       0.89,
+       1.1
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 67,
+      "cache": 162
+     },
+     "disk_mb": 1835
+    },
+    {
+     "records": 3750000,
+     "bytes": 506,
+     "add_s": 4.5,
+     "settle_s": 5.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 164,
+      "docker": 190
+     },
+     "during_adding_ms": [
+      11.66,
+      32.5
+     ],
+     "ms": {
+      "get one by id": [
+       0.47,
+       0.79
+      ],
+      "one word": [
+       2.04,
+       8.92
+      ],
+      "two words with typos": [
+       35.71,
+       42.22
+      ],
+      "filters + sort": [
+       26.4,
+       32.34
+      ],
+      "word + filters + sort": [
+       6.61,
+       20.21
+      ],
+      "word + counts": [
+       2.4,
+       7.04
+      ],
+      "counts over everything": [
+       50.61,
+       53.94
+      ],
+      "monthly report over everything": [
+       128.91,
+       133.54
+      ],
+      "save one record": [
+       0.86,
+       1.25
+      ]
+     },
+     "memory_mb": {
+      "anon": 50,
+      "docker": 62,
+      "cache": 175
+     },
+     "disk_mb": 1965
+    },
+    {
+     "records": 4000000,
+     "bytes": 507,
+     "add_s": 4.7,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 146,
+      "docker": 174
+     },
+     "during_adding_ms": [
+      10.28,
+      24.61
+     ],
+     "ms": {
+      "get one by id": [
+       0.44,
+       0.84
+      ],
+      "one word": [
+       2.08,
+       7.97
+      ],
+      "two words with typos": [
+       32.28,
+       38.9
+      ],
+      "filters + sort": [
+       28.57,
+       34.46
+      ],
+      "word + filters + sort": [
+       6.78,
+       20.71
+      ],
+      "word + counts": [
+       2.65,
+       7.15
+      ],
+      "counts over everything": [
+       54.52,
+       56.51
+      ],
+      "monthly report over everything": [
+       136.9,
+       141.55
+      ],
+      "save one record": [
+       0.89,
+       1.29
+      ]
+     },
+     "memory_mb": {
+      "anon": 64,
+      "docker": 79,
+      "cache": 164
+     },
+     "disk_mb": 2094
+    },
+    {
+     "records": 4250000,
+     "bytes": 510,
+     "add_s": 4.4,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 154,
+      "docker": 177
+     },
+     "during_adding_ms": [
+      14.2,
+      32.27
+     ],
+     "ms": {
+      "get one by id": [
+       0.56,
+       1.15
+      ],
+      "one word": [
+       2.38,
+       9.5
+      ],
+      "two words with typos": [
+       55.68,
+       62.68
+      ],
+      "filters + sort": [
+       30.94,
+       36.84
+      ],
+      "word + filters + sort": [
+       7.29,
+       22.33
+      ],
+      "word + counts": [
+       2.93,
+       8.05
+      ],
+      "counts over everything": [
+       54.29,
+       59.48
+      ],
+      "monthly report over everything": [
+       146.31,
+       150.62
+      ],
+      "save one record": [
+       0.99,
+       1.25
+      ]
+     },
+     "memory_mb": {
+      "anon": 50,
+      "docker": 63,
+      "cache": 168
+     },
+     "disk_mb": 2243
+    },
+    {
+     "records": 4500000,
+     "bytes": 509,
+     "add_s": 4.8,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 174,
+      "docker": 201
+     },
+     "during_adding_ms": [
+      23.18,
+      85.83
+     ],
+     "ms": {
+      "get one by id": [
+       0.62,
+       1.07
+      ],
+      "one word": [
+       2.32,
+       6.8
+      ],
+      "two words with typos": [
+       53.92,
+       62.15
+      ],
+      "filters + sort": [
+       31.93,
+       38.38
+      ],
+      "word + filters + sort": [
+       7.51,
+       23.39
+      ],
+      "word + counts": [
+       3.1,
+       8.16
+      ],
+      "counts over everything": [
+       61.19,
+       63.45
+      ],
+      "monthly report over everything": [
+       155.89,
+       161.86
+      ],
+      "save one record": [
+       0.79,
+       1.34
+      ]
+     },
+     "memory_mb": {
+      "anon": 62,
+      "docker": 78,
+      "cache": 164
+     },
+     "disk_mb": 2374
+    },
+    {
+     "records": 4750000,
+     "bytes": 505,
+     "add_s": 4.6,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 156,
+      "docker": 180
+     },
+     "during_adding_ms": [
+      14.82,
+      78.02
+     ],
+     "ms": {
+      "get one by id": [
+       0.51,
+       0.99
+      ],
+      "one word": [
+       2.51,
+       8.74
+      ],
+      "two words with typos": [
+       49.9,
+       59.2
+      ],
+      "filters + sort": [
+       34.08,
+       41.93
+      ],
+      "word + filters + sort": [
+       8.25,
+       24.87
+      ],
+      "word + counts": [
+       3.11,
+       8.58
+      ],
+      "counts over everything": [
+       65.4,
+       66.44
+      ],
+      "monthly report over everything": [
+       164.94,
+       168.48
+      ],
+      "save one record": [
+       0.88,
+       1.09
+      ]
+     },
+     "memory_mb": {
+      "anon": 57,
+      "docker": 72,
+      "cache": 172
+     },
+     "disk_mb": 2503
+    },
+    {
+     "records": 5000000,
+     "bytes": 505,
+     "add_s": 4.4,
+     "settle_s": 12.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 159,
+      "docker": 179
+     },
+     "during_adding_ms": [
+      14.65,
+      31.89
+     ],
+     "ms": {
+      "get one by id": [
+       0.49,
+       0.99
+      ],
+      "one word": [
+       2.33,
+       8.51
+      ],
+      "two words with typos": [
+       31.94,
+       39.07
+      ],
+      "filters + sort": [
+       35.32,
+       43.14
+      ],
+      "word + filters + sort": [
+       8.28,
+       26.13
+      ],
+      "word + counts": [
+       2.85,
+       8.79
+      ],
+      "counts over everything": [
+       64.9,
+       67.12
+      ],
+      "monthly report over everything": [
+       174.63,
+       177.97
+      ],
+      "save one record": [
+       0.95,
+       1.25
+      ]
+     },
+     "memory_mb": {
+      "anon": 40,
+      "docker": 55,
+      "cache": 173
+     },
+     "disk_mb": 2615
+    }
+   ]
+  },
+  "orders": {
+   "events": [],
+   "steps": [
+    {
+     "records": 250000,
+     "bytes": 522,
+     "add_s": 4.8,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 158,
+      "docker": 206
+     },
+     "during_adding_ms": [
+      2.24,
+      6.23
+     ],
+     "ms": {
+      "get one by id": [
+       0.33,
+       0.42
+      ],
+      "one word": [
+       0.67,
+       1.65
+      ],
+      "two words with typos": [
+       22.67,
+       23.99
+      ],
+      "filters + sort": [
+       2.72,
+       3.14
+      ],
+      "word + filters + sort": [
+       1.0,
+       1.22
+      ],
+      "word + counts": [
+       1.01,
+       1.26
+      ],
+      "counts over everything": [
+       4.13,
+       4.64
+      ],
+      "monthly report over everything": [
+       9.62,
+       10.62
+      ],
+      "save one record": [
+       0.7,
+       1.0
+      ]
+     },
+     "memory_mb": {
+      "anon": 46,
+      "docker": 71,
+      "cache": 113
+     },
+     "disk_mb": 118
+    },
+    {
+     "records": 500000,
+     "bytes": 524,
+     "add_s": 4.8,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 182,
+      "docker": 215
+     },
+     "during_adding_ms": [
+      3.12,
+      20.83
+     ],
+     "ms": {
+      "get one by id": [
+       0.38,
+       0.61
+      ],
+      "one word": [
+       0.71,
+       0.88
+      ],
+      "two words with typos": [
+       23.49,
+       24.76
+      ],
+      "filters + sort": [
+       4.45,
+       5.3
+      ],
+      "word + filters + sort": [
+       1.08,
+       1.49
+      ],
+      "word + counts": [
+       1.01,
+       1.29
+      ],
+      "counts over everything": [
+       7.03,
+       9.06
+      ],
+      "monthly report over everything": [
+       17.93,
+       19.44
+      ],
+      "save one record": [
+       0.86,
+       1.2
+      ]
+     },
+     "memory_mb": {
+      "anon": 59,
+      "docker": 81,
+      "cache": 167
+     },
+     "disk_mb": 226
+    },
+    {
+     "records": 750000,
+     "bytes": 524,
+     "add_s": 4.9,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 162,
+      "docker": 202
+     },
+     "during_adding_ms": [
+      4.25,
+      25.0
+     ],
+     "ms": {
+      "get one by id": [
+       0.5,
+       0.76
+      ],
+      "one word": [
+       0.68,
+       3.24
+      ],
+      "two words with typos": [
+       22.03,
+       24.1
+      ],
+      "filters + sort": [
+       6.26,
+       8.05
+      ],
+      "word + filters + sort": [
+       1.57,
+       2.32
+      ],
+      "word + counts": [
+       1.06,
+       1.3
+      ],
+      "counts over everything": [
+       10.79,
+       11.64
+      ],
+      "monthly report over everything": [
+       26.09,
+       26.74
+      ],
+      "save one record": [
+       0.88,
+       1.17
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 67,
+      "cache": 125
+     },
+     "disk_mb": 334
+    },
+    {
+     "records": 1000000,
+     "bytes": 524,
+     "add_s": 4.9,
+     "settle_s": 5.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 173,
+      "docker": 197
+     },
+     "during_adding_ms": [
+      3.47,
+      18.38
+     ],
+     "ms": {
+      "get one by id": [
+       0.51,
+       0.88
+      ],
+      "one word": [
+       0.7,
+       2.8
+      ],
+      "two words with typos": [
+       22.03,
+       24.09
+      ],
+      "filters + sort": [
+       7.93,
+       9.34
+      ],
+      "word + filters + sort": [
+       1.65,
+       2.52
+      ],
+      "word + counts": [
+       1.15,
+       1.38
+      ],
+      "counts over everything": [
+       14.22,
+       14.75
+      ],
+      "monthly report over everything": [
+       32.97,
+       33.67
+      ],
+      "save one record": [
+       0.85,
+       1.29
+      ]
+     },
+     "memory_mb": {
+      "anon": 70,
+      "docker": 113,
+      "cache": 138
+     },
+     "disk_mb": 441
+    },
+    {
+     "records": 1250000,
+     "bytes": 525,
+     "add_s": 4.8,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 180,
+      "docker": 235
+     },
+     "during_adding_ms": [
+      3.02,
+      18.89
+     ],
+     "ms": {
+      "get one by id": [
+       0.67,
+       1.1
+      ],
+      "one word": [
+       0.88,
+       4.53
+      ],
+      "two words with typos": [
+       34.89,
+       38.04
+      ],
+      "filters + sort": [
+       9.93,
+       11.82
+      ],
+      "word + filters + sort": [
+       1.98,
+       3.26
+      ],
+      "word + counts": [
+       1.27,
+       1.55
+      ],
+      "counts over everything": [
+       17.1,
+       17.72
+      ],
+      "monthly report over everything": [
+       41.99,
+       44.89
+      ],
+      "save one record": [
+       0.88,
+       1.09
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 72,
+      "cache": 134
+     },
+     "disk_mb": 557
+    },
+    {
+     "records": 1500000,
+     "bytes": 525,
+     "add_s": 5.3,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 171,
+      "docker": 206
+     },
+     "during_adding_ms": [
+      4.22,
+      20.84
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.75
+      ],
+      "one word": [
+       0.94,
+       5.2
+      ],
+      "two words with typos": [
+       34.18,
+       37.94
+      ],
+      "filters + sort": [
+       11.68,
+       14.07
+      ],
+      "word + filters + sort": [
+       1.96,
+       3.15
+      ],
+      "word + counts": [
+       1.29,
+       1.73
+      ],
+      "counts over everything": [
+       20.49,
+       21.11
+      ],
+      "monthly report over everything": [
+       50.39,
+       51.24
+      ],
+      "save one record": [
+       0.91,
+       1.13
+      ]
+     },
+     "memory_mb": {
+      "anon": 54,
+      "docker": 89,
+      "cache": 166
+     },
+     "disk_mb": 664
+    },
+    {
+     "records": 1750000,
+     "bytes": 525,
+     "add_s": 4.8,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 145,
+      "docker": 202
+     },
+     "during_adding_ms": [
+      5.46,
+      21.1
+     ],
+     "ms": {
+      "get one by id": [
+       0.54,
+       0.96
+      ],
+      "one word": [
+       0.94,
+       5.51
+      ],
+      "two words with typos": [
+       33.52,
+       37.09
+      ],
+      "filters + sort": [
+       13.36,
+       16.2
+      ],
+      "word + filters + sort": [
+       2.03,
+       3.63
+      ],
+      "word + counts": [
+       1.28,
+       1.91
+      ],
+      "counts over everything": [
+       23.7,
+       26.06
+      ],
+      "monthly report over everything": [
+       57.32,
+       58.24
+      ],
+      "save one record": [
+       0.87,
+       1.09
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 108,
+      "cache": 133
+     },
+     "disk_mb": 772
+    },
+    {
+     "records": 2000000,
+     "bytes": 525,
+     "add_s": 4.9,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 182,
+      "docker": 252
+     },
+     "during_adding_ms": [
+      4.09,
+      26.06
+     ],
+     "ms": {
+      "get one by id": [
+       0.45,
+       0.8
+      ],
+      "one word": [
+       1.03,
+       6.52
+      ],
+      "two words with typos": [
+       33.17,
+       37.72
+      ],
+      "filters + sort": [
+       15.15,
+       18.28
+      ],
+      "word + filters + sort": [
+       2.21,
+       3.65
+      ],
+      "word + counts": [
+       1.36,
+       1.8
+      ],
+      "counts over everything": [
+       27.08,
+       28.98
+      ],
+      "monthly report over everything": [
+       66.36,
+       68.44
+      ],
+      "save one record": [
+       0.76,
+       1.49
+      ]
+     },
+     "memory_mb": {
+      "anon": 43,
+      "docker": 60,
+      "cache": 136
+     },
+     "disk_mb": 879
+    },
+    {
+     "records": 2250000,
+     "bytes": 525,
+     "add_s": 5.0,
+     "settle_s": 13.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 159,
+      "docker": 186
+     },
+     "during_adding_ms": [
+      3.81,
+      18.79
+     ],
+     "ms": {
+      "get one by id": [
+       0.56,
+       0.84
+      ],
+      "one word": [
+       1.21,
+       6.59
+      ],
+      "two words with typos": [
+       30.29,
+       33.51
+      ],
+      "filters + sort": [
+       16.72,
+       20.62
+      ],
+      "word + filters + sort": [
+       1.8,
+       3.41
+      ],
+      "word + counts": [
+       1.03,
+       1.45
+      ],
+      "counts over everything": [
+       31.32,
+       33.55
+      ],
+      "monthly report over everything": [
+       76.22,
+       77.46
+      ],
+      "save one record": [
+       0.94,
+       1.19
+      ]
+     },
+     "memory_mb": {
+      "anon": 47,
+      "docker": 66,
+      "cache": 171
+     },
+     "disk_mb": 987
+    },
+    {
+     "records": 2500000,
+     "bytes": 524,
+     "add_s": 5.7,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 189,
+      "docker": 225
+     },
+     "during_adding_ms": [
+      4.62,
+      31.76
+     ],
+     "ms": {
+      "get one by id": [
+       0.45,
+       0.72
+      ],
+      "one word": [
+       0.9,
+       2.5
+      ],
+      "two words with typos": [
+       29.63,
+       33.32
+      ],
+      "filters + sort": [
+       18.54,
+       22.5
+      ],
+      "word + filters + sort": [
+       2.35,
+       4.21
+      ],
+      "word + counts": [
+       1.33,
+       1.88
+      ],
+      "counts over everything": [
+       34.07,
+       35.18
+      ],
+      "monthly report over everything": [
+       83.71,
+       85.07
+      ],
+      "save one record": [
+       0.88,
+       1.29
+      ]
+     },
+     "memory_mb": {
+      "anon": 38,
+      "docker": 63,
+      "cache": 165
+     },
+     "disk_mb": 1095
+    },
+    {
+     "records": 2750000,
+     "bytes": 525,
+     "add_s": 5.0,
+     "settle_s": 22.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 182,
+      "docker": 213
+     },
+     "during_adding_ms": [
+      4.8,
+      29.2
+     ],
+     "ms": {
+      "get one by id": [
+       0.45,
+       0.77
+      ],
+      "one word": [
+       1.21,
+       5.14
+      ],
+      "two words with typos": [
+       24.14,
+       26.62
+      ],
+      "filters + sort": [
+       20.14,
+       23.76
+      ],
+      "word + filters + sort": [
+       2.35,
+       4.32
+      ],
+      "word + counts": [
+       1.24,
+       2.01
+      ],
+      "counts over everything": [
+       39.88,
+       41.65
+      ],
+      "monthly report over everything": [
+       93.89,
+       95.28
+      ],
+      "save one record": [
+       0.95,
+       1.23
+      ]
+     },
+     "memory_mb": {
+      "anon": 50,
+      "docker": 72,
+      "cache": 178
+     },
+     "disk_mb": 1187
+    },
+    {
+     "records": 3000000,
+     "bytes": 525,
+     "add_s": 4.9,
+     "settle_s": 5.8,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 158,
+      "docker": 182
+     },
+     "during_adding_ms": [
+      4.27,
+      17.08
+     ],
+     "ms": {
+      "get one by id": [
+       0.47,
+       0.79
+      ],
+      "one word": [
+       1.06,
+       3.73
+      ],
+      "two words with typos": [
+       24.91,
+       26.77
+      ],
+      "filters + sort": [
+       21.51,
+       26.48
+      ],
+      "word + filters + sort": [
+       2.42,
+       4.96
+      ],
+      "word + counts": [
+       1.44,
+       2.07
+      ],
+      "counts over everything": [
+       40.08,
+       42.05
+      ],
+      "monthly report over everything": [
+       102.15,
+       105.88
+      ],
+      "save one record": [
+       0.87,
+       1.34
+      ]
+     },
+     "memory_mb": {
+      "anon": 61,
+      "docker": 71,
+      "cache": 173
+     },
+     "disk_mb": 1296
+    },
+    {
+     "records": 3250000,
+     "bytes": 525,
+     "add_s": 4.8,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 172,
+      "docker": 191
+     },
+     "during_adding_ms": [
+      4.41,
+      9.24
+     ],
+     "ms": {
+      "get one by id": [
+       0.44,
+       1.17
+      ],
+      "one word": [
+       1.15,
+       3.8
+      ],
+      "two words with typos": [
+       35.73,
+       38.46
+      ],
+      "filters + sort": [
+       23.35,
+       28.94
+      ],
+      "word + filters + sort": [
+       2.44,
+       5.06
+      ],
+      "word + counts": [
+       1.49,
+       2.09
+      ],
+      "counts over everything": [
+       46.91,
+       48.4
+      ],
+      "monthly report over everything": [
+       114.61,
+       117.11
+      ],
+      "save one record": [
+       0.91,
+       1.14
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 63,
+      "cache": 160
+     },
+     "disk_mb": 1411
+    },
+    {
+     "records": 3500000,
+     "bytes": 525,
+     "add_s": 5.5,
+     "settle_s": 3.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 176,
+      "docker": 197
+     },
+     "during_adding_ms": [
+      5.08,
+      28.8
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.92
+      ],
+      "one word": [
+       1.32,
+       5.18
+      ],
+      "two words with typos": [
+       35.19,
+       38.77
+      ],
+      "filters + sort": [
+       25.3,
+       30.51
+      ],
+      "word + filters + sort": [
+       2.79,
+       5.17
+      ],
+      "word + counts": [
+       1.52,
+       2.24
+      ],
+      "counts over everything": [
+       46.28,
+       50.18
+      ],
+      "monthly report over everything": [
+       120.94,
+       123.69
+      ],
+      "save one record": [
+       0.9,
+       1.13
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 75,
+      "cache": 162
+     },
+     "disk_mb": 1518
+    },
+    {
+     "records": 3750000,
+     "bytes": 525,
+     "add_s": 5.0,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 178,
+      "docker": 203
+     },
+     "during_adding_ms": [
+      4.66,
+      19.96
+     ],
+     "ms": {
+      "get one by id": [
+       0.47,
+       1.09
+      ],
+      "one word": [
+       1.3,
+       6.55
+      ],
+      "two words with typos": [
+       35.44,
+       39.6
+      ],
+      "filters + sort": [
+       27.1,
+       32.98
+      ],
+      "word + filters + sort": [
+       2.66,
+       5.55
+      ],
+      "word + counts": [
+       1.58,
+       2.37
+      ],
+      "counts over everything": [
+       53.76,
+       54.94
+      ],
+      "monthly report over everything": [
+       131.68,
+       134.84
+      ],
+      "save one record": [
+       0.92,
+       1.24
+      ]
+     },
+     "memory_mb": {
+      "anon": 50,
+      "docker": 63,
+      "cache": 168
+     },
+     "disk_mb": 1626
+    },
+    {
+     "records": 4000000,
+     "bytes": 525,
+     "add_s": 5.0,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 166,
+      "docker": 187
+     },
+     "during_adding_ms": [
+      5.01,
+      25.1
+     ],
+     "ms": {
+      "get one by id": [
+       0.41,
+       0.72
+      ],
+      "one word": [
+       1.5,
+       6.6
+      ],
+      "two words with typos": [
+       35.6,
+       40.85
+      ],
+      "filters + sort": [
+       28.63,
+       35.24
+      ],
+      "word + filters + sort": [
+       2.73,
+       5.68
+      ],
+      "word + counts": [
+       1.61,
+       2.36
+      ],
+      "counts over everything": [
+       53.02,
+       56.23
+      ],
+      "monthly report over everything": [
+       139.56,
+       143.7
+      ],
+      "save one record": [
+       0.87,
+       1.15
+      ]
+     },
+     "memory_mb": {
+      "anon": 58,
+      "docker": 71,
+      "cache": 165
+     },
+     "disk_mb": 1734
+    },
+    {
+     "records": 4250000,
+     "bytes": 525,
+     "add_s": 4.9,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 164,
+      "docker": 184
+     },
+     "during_adding_ms": [
+      5.01,
+      13.6
+     ],
+     "ms": {
+      "get one by id": [
+       0.66,
+       0.95
+      ],
+      "one word": [
+       1.49,
+       7.34
+      ],
+      "two words with typos": [
+       46.23,
+       51.72
+      ],
+      "filters + sort": [
+       30.5,
+       36.9
+      ],
+      "word + filters + sort": [
+       2.82,
+       6.29
+      ],
+      "word + counts": [
+       1.7,
+       2.54
+      ],
+      "counts over everything": [
+       55.05,
+       59.66
+      ],
+      "monthly report over everything": [
+       148.3,
+       154.34
+      ],
+      "save one record": [
+       0.94,
+       1.19
+      ]
+     },
+     "memory_mb": {
+      "anon": 47,
+      "docker": 60,
+      "cache": 177
+     },
+     "disk_mb": 1849
+    },
+    {
+     "records": 4500000,
+     "bytes": 525,
+     "add_s": 5.6,
+     "settle_s": 12.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 158,
+      "docker": 185
+     },
+     "during_adding_ms": [
+      7.12,
+      38.82
+     ],
+     "ms": {
+      "get one by id": [
+       0.54,
+       0.84
+      ],
+      "one word": [
+       1.42,
+       6.48
+      ],
+      "two words with typos": [
+       32.06,
+       36.87
+      ],
+      "filters + sort": [
+       32.04,
+       38.44
+      ],
+      "word + filters + sort": [
+       2.68,
+       6.24
+      ],
+      "word + counts": [
+       1.63,
+       2.87
+      ],
+      "counts over everything": [
+       59.78,
+       63.53
+      ],
+      "monthly report over everything": [
+       157.96,
+       159.52
+      ],
+      "save one record": [
+       0.97,
+       1.23
+      ]
+     },
+     "memory_mb": {
+      "anon": 55,
+      "docker": 72,
+      "cache": 160
+     },
+     "disk_mb": 1949
+    },
+    {
+     "records": 4750000,
+     "bytes": 525,
+     "add_s": 4.8,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 165,
+      "docker": 191
+     },
+     "during_adding_ms": [
+      5.92,
+      24.9
+     ],
+     "ms": {
+      "get one by id": [
+       0.56,
+       0.86
+      ],
+      "one word": [
+       1.44,
+       5.84
+      ],
+      "two words with typos": [
+       31.52,
+       35.9
+      ],
+      "filters + sort": [
+       33.49,
+       40.82
+      ],
+      "word + filters + sort": [
+       2.79,
+       6.7
+      ],
+      "word + counts": [
+       1.62,
+       2.71
+      ],
+      "counts over everything": [
+       65.34,
+       66.95
+      ],
+      "monthly report over everything": [
+       166.87,
+       170.96
+      ],
+      "save one record": [
+       0.96,
+       1.37
+      ]
+     },
+     "memory_mb": {
+      "anon": 58,
+      "docker": 70,
+      "cache": 168
+     },
+     "disk_mb": 2057
+    },
+    {
+     "records": 5000000,
+     "bytes": 525,
+     "add_s": 4.9,
+     "settle_s": 6.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 169,
+      "docker": 195
+     },
+     "during_adding_ms": [
+      6.23,
+      22.27
+     ],
+     "ms": {
+      "get one by id": [
+       0.56,
+       0.93
+      ],
+      "one word": [
+       1.41,
+       5.92
+      ],
+      "two words with typos": [
+       30.66,
+       35.24
+      ],
+      "filters + sort": [
+       35.13,
+       42.91
+      ],
+      "word + filters + sort": [
+       2.85,
+       7.15
+      ],
+      "word + counts": [
+       1.61,
+       2.65
+      ],
+      "counts over everything": [
+       65.91,
+       69.85
+      ],
+      "monthly report over everything": [
+       174.84,
+       177.48
+      ],
+      "save one record": [
+       0.96,
+       1.31
+      ]
+     },
+     "memory_mb": {
+      "anon": 42,
+      "docker": 54,
+      "cache": 179
+     },
+     "disk_mb": 2165
+    }
+   ]
+  },
+  "products-small": {
+   "events": [],
+   "steps": [
+    {
+     "records": 250000,
+     "bytes": 263,
+     "add_s": 3.0,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 147,
+      "docker": 197
+     },
+     "during_adding_ms": [
+      1.86,
+      19.52
+     ],
+     "ms": {
+      "get one by id": [
+       0.34,
+       0.39
+      ],
+      "one word": [
+       0.56,
+       0.69
+      ],
+      "two words with typos": [
+       15.16,
+       16.29
+      ],
+      "filters + sort": [
+       2.54,
+       3.07
+      ],
+      "word + filters + sort": [
+       0.91,
+       1.26
+      ],
+      "word + counts": [
+       0.91,
+       1.05
+      ],
+      "counts over everything": [
+       4.22,
+       4.82
+      ],
+      "monthly report over everything": [
+       9.46,
+       10.4
+      ],
+      "save one record": [
+       0.85,
+       1.08
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 73,
+      "cache": 68
+     },
+     "disk_mb": 71
+    },
+    {
+     "records": 500000,
+     "bytes": 265,
+     "add_s": 2.9,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 147,
+      "docker": 181
+     },
+     "during_adding_ms": [
+      2.04,
+      23.95
+     ],
+     "ms": {
+      "get one by id": [
+       0.36,
+       0.41
+      ],
+      "one word": [
+       0.6,
+       0.81
+      ],
+      "two words with typos": [
+       17.19,
+       18.72
+      ],
+      "filters + sort": [
+       4.26,
+       5.31
+      ],
+      "word + filters + sort": [
+       0.86,
+       1.49
+      ],
+      "word + counts": [
+       0.96,
+       1.3
+      ],
+      "counts over everything": [
+       7.52,
+       8.21
+      ],
+      "monthly report over everything": [
+       17.78,
+       18.39
+      ],
+      "save one record": [
+       0.85,
+       1.13
+      ]
+     },
+     "memory_mb": {
+      "anon": 54,
+      "docker": 74,
+      "cache": 131
+     },
+     "disk_mb": 137
+    },
+    {
+     "records": 750000,
+     "bytes": 265,
+     "add_s": 3.1,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 145,
+      "docker": 179
+     },
+     "during_adding_ms": [
+      2.37,
+      5.8
+     ],
+     "ms": {
+      "get one by id": [
+       0.35,
+       0.48
+      ],
+      "one word": [
+       0.6,
+       1.07
+      ],
+      "two words with typos": [
+       17.86,
+       19.31
+      ],
+      "filters + sort": [
+       6.0,
+       7.28
+      ],
+      "word + filters + sort": [
+       1.11,
+       1.94
+      ],
+      "word + counts": [
+       0.97,
+       1.36
+      ],
+      "counts over everything": [
+       11.12,
+       12.36
+      ],
+      "monthly report over everything": [
+       25.92,
+       26.99
+      ],
+      "save one record": [
+       0.8,
+       1.09
+      ]
+     },
+     "memory_mb": {
+      "anon": 50,
+      "docker": 70,
+      "cache": 164
+     },
+     "disk_mb": 202
+    },
+    {
+     "records": 1000000,
+     "bytes": 265,
+     "add_s": 3.0,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 143,
+      "docker": 175
+     },
+     "during_adding_ms": [
+      2.57,
+      18.68
+     ],
+     "ms": {
+      "get one by id": [
+       0.44,
+       0.59
+      ],
+      "one word": [
+       0.62,
+       0.94
+      ],
+      "two words with typos": [
+       19.88,
+       21.21
+      ],
+      "filters + sort": [
+       7.89,
+       9.07
+      ],
+      "word + filters + sort": [
+       1.26,
+       2.24
+      ],
+      "word + counts": [
+       0.95,
+       1.31
+      ],
+      "counts over everything": [
+       14.37,
+       17.78
+      ],
+      "monthly report over everything": [
+       33.36,
+       33.92
+      ],
+      "save one record": [
+       0.8,
+       0.99
+      ]
+     },
+     "memory_mb": {
+      "anon": 39,
+      "docker": 68,
+      "cache": 170
+     },
+     "disk_mb": 268
+    },
+    {
+     "records": 1250000,
+     "bytes": 266,
+     "add_s": 3.0,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 155,
+      "docker": 205
+     },
+     "during_adding_ms": [
+      3.03,
+      19.5
+     ],
+     "ms": {
+      "get one by id": [
+       0.51,
+       0.7
+      ],
+      "one word": [
+       0.73,
+       2.11
+      ],
+      "two words with typos": [
+       31.12,
+       34.33
+      ],
+      "filters + sort": [
+       9.66,
+       11.95
+      ],
+      "word + filters + sort": [
+       1.57,
+       2.89
+      ],
+      "word + counts": [
+       1.12,
+       1.47
+      ],
+      "counts over everything": [
+       17.2,
+       17.9
+      ],
+      "monthly report over everything": [
+       41.31,
+       42.17
+      ],
+      "save one record": [
+       0.87,
+       1.36
+      ]
+     },
+     "memory_mb": {
+      "anon": 57,
+      "docker": 88,
+      "cache": 162
+     },
+     "disk_mb": 340
+    },
+    {
+     "records": 1500000,
+     "bytes": 266,
+     "add_s": 3.3,
+     "settle_s": 4.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 142,
+      "docker": 187
+     },
+     "during_adding_ms": [
+      3.62,
+      6.55
+     ],
+     "ms": {
+      "get one by id": [
+       0.45,
+       0.66
+      ],
+      "one word": [
+       0.71,
+       3.87
+      ],
+      "two words with typos": [
+       19.87,
+       22.77
+      ],
+      "filters + sort": [
+       11.42,
+       13.82
+      ],
+      "word + filters + sort": [
+       1.76,
+       3.18
+      ],
+      "word + counts": [
+       1.02,
+       1.43
+      ],
+      "counts over everything": [
+       20.74,
+       21.77
+      ],
+      "monthly report over everything": [
+       49.57,
+       50.68
+      ],
+      "save one record": [
+       0.86,
+       1.05
+      ]
+     },
+     "memory_mb": {
+      "anon": 56,
+      "docker": 68,
+      "cache": 129
+     },
+     "disk_mb": 399
+    },
+    {
+     "records": 1750000,
+     "bytes": 265,
+     "add_s": 3.1,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 142,
+      "docker": 166
+     },
+     "during_adding_ms": [
+      4.01,
+      10.0
+     ],
+     "ms": {
+      "get one by id": [
+       0.36,
+       0.51
+      ],
+      "one word": [
+       0.75,
+       1.43
+      ],
+      "two words with typos": [
+       31.7,
+       34.09
+      ],
+      "filters + sort": [
+       13.14,
+       15.16
+      ],
+      "word + filters + sort": [
+       1.55,
+       3.45
+      ],
+      "word + counts": [
+       1.16,
+       1.67
+      ],
+      "counts over everything": [
+       22.76,
+       23.37
+      ],
+      "monthly report over everything": [
+       57.62,
+       59.05
+      ],
+      "save one record": [
+       0.79,
+       1.14
+      ]
+     },
+     "memory_mb": {
+      "anon": 54,
+      "docker": 87,
+      "cache": 157
+     },
+     "disk_mb": 470
+    },
+    {
+     "records": 2000000,
+     "bytes": 265,
+     "add_s": 3.0,
+     "settle_s": 6.8,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 149,
+      "docker": 189
+     },
+     "during_adding_ms": [
+      4.42,
+      25.17
+     ],
+     "ms": {
+      "get one by id": [
+       0.4,
+       0.72
+      ],
+      "one word": [
+       0.72,
+       3.49
+      ],
+      "two words with typos": [
+       20.67,
+       23.33
+      ],
+      "filters + sort": [
+       14.99,
+       18.0
+      ],
+      "word + filters + sort": [
+       1.93,
+       4.0
+      ],
+      "word + counts": [
+       1.12,
+       1.67
+      ],
+      "counts over everything": [
+       26.46,
+       27.11
+      ],
+      "monthly report over everything": [
+       66.25,
+       67.16
+      ],
+      "save one record": [
+       0.9,
+       1.05
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 87,
+      "cache": 169
+     },
+     "disk_mb": 530
+    },
+    {
+     "records": 2250000,
+     "bytes": 265,
+     "add_s": 3.1,
+     "settle_s": 3.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 166,
+      "docker": 210
+     },
+     "during_adding_ms": [
+      4.6,
+      18.07
+     ],
+     "ms": {
+      "get one by id": [
+       0.58,
+       0.69
+      ],
+      "one word": [
+       0.82,
+       1.59
+      ],
+      "two words with typos": [
+       32.97,
+       34.9
+      ],
+      "filters + sort": [
+       16.75,
+       19.96
+      ],
+      "word + filters + sort": [
+       1.78,
+       4.27
+      ],
+      "word + counts": [
+       1.32,
+       1.76
+      ],
+      "counts over everything": [
+       28.96,
+       30.24
+      ],
+      "monthly report over everything": [
+       74.32,
+       75.78
+      ],
+      "save one record": [
+       0.89,
+       1.05
+      ]
+     },
+     "memory_mb": {
+      "anon": 66,
+      "docker": 102,
+      "cache": 152
+     },
+     "disk_mb": 601
+    },
+    {
+     "records": 2500000,
+     "bytes": 266,
+     "add_s": 3.2,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 137,
+      "docker": 192
+     },
+     "during_adding_ms": [
+      4.35,
+      16.63
+     ],
+     "ms": {
+      "get one by id": [
+       0.41,
+       0.66
+      ],
+      "one word": [
+       0.96,
+       4.5
+      ],
+      "two words with typos": [
+       35.1,
+       39.03
+      ],
+      "filters + sort": [
+       18.49,
+       22.08
+      ],
+      "word + filters + sort": [
+       2.21,
+       4.96
+      ],
+      "word + counts": [
+       1.28,
+       1.92
+      ],
+      "counts over everything": [
+       32.09,
+       32.75
+      ],
+      "monthly report over everything": [
+       83.39,
+       84.52
+      ],
+      "save one record": [
+       0.86,
+       1.17
+      ]
+     },
+     "memory_mb": {
+      "anon": 63,
+      "docker": 110,
+      "cache": 145
+     },
+     "disk_mb": 668
+    },
+    {
+     "records": 2750000,
+     "bytes": 266,
+     "add_s": 3.2,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 158,
+      "docker": 215
+     },
+     "during_adding_ms": [
+      5.1,
+      25.71
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.77
+      ],
+      "one word": [
+       1.02,
+       6.13
+      ],
+      "two words with typos": [
+       33.83,
+       38.16
+      ],
+      "filters + sort": [
+       20.15,
+       24.23
+      ],
+      "word + filters + sort": [
+       2.4,
+       5.39
+      ],
+      "word + counts": [
+       1.29,
+       1.89
+      ],
+      "counts over everything": [
+       35.21,
+       35.98
+      ],
+      "monthly report over everything": [
+       92.54,
+       95.22
+      ],
+      "save one record": [
+       0.84,
+       1.22
+      ]
+     },
+     "memory_mb": {
+      "anon": 44,
+      "docker": 57,
+      "cache": 152
+     },
+     "disk_mb": 732
+    },
+    {
+     "records": 3000000,
+     "bytes": 266,
+     "add_s": 3.0,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 144,
+      "docker": 170
+     },
+     "during_adding_ms": [
+      5.17,
+      27.07
+     ],
+     "ms": {
+      "get one by id": [
+       0.37,
+       0.52
+      ],
+      "one word": [
+       0.95,
+       1.96
+      ],
+      "two words with typos": [
+       35.53,
+       38.98
+      ],
+      "filters + sort": [
+       21.82,
+       26.16
+      ],
+      "word + filters + sort": [
+       1.95,
+       5.31
+      ],
+      "word + counts": [
+       1.35,
+       2.17
+      ],
+      "counts over everything": [
+       38.94,
+       40.64
+      ],
+      "monthly report over everything": [
+       101.99,
+       103.27
+      ],
+      "save one record": [
+       0.83,
+       1.01
+      ]
+     },
+     "memory_mb": {
+      "anon": 49,
+      "docker": 66,
+      "cache": 150
+     },
+     "disk_mb": 798
+    },
+    {
+     "records": 3250000,
+     "bytes": 266,
+     "add_s": 3.0,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 165,
+      "docker": 187
+     },
+     "during_adding_ms": [
+      3.77,
+      17.18
+     ],
+     "ms": {
+      "get one by id": [
+       0.43,
+       0.71
+      ],
+      "one word": [
+       1.32,
+       5.8
+      ],
+      "two words with typos": [
+       47.62,
+       53.32
+      ],
+      "filters + sort": [
+       23.58,
+       28.02
+      ],
+      "word + filters + sort": [
+       2.56,
+       6.11
+      ],
+      "word + counts": [
+       1.5,
+       2.29
+      ],
+      "counts over everything": [
+       41.71,
+       43.07
+      ],
+      "monthly report over everything": [
+       111.79,
+       113.26
+      ],
+      "save one record": [
+       0.84,
+       1.11
+      ]
+     },
+     "memory_mb": {
+      "anon": 48,
+      "docker": 67,
+      "cache": 182
+     },
+     "disk_mb": 870
+    },
+    {
+     "records": 3500000,
+     "bytes": 266,
+     "add_s": 3.2,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 163,
+      "docker": 193
+     },
+     "during_adding_ms": [
+      6.09,
+      18.25
+     ],
+     "ms": {
+      "get one by id": [
+       0.42,
+       0.82
+      ],
+      "one word": [
+       1.17,
+       6.43
+      ],
+      "two words with typos": [
+       36.44,
+       42.14
+      ],
+      "filters + sort": [
+       25.27,
+       30.95
+      ],
+      "word + filters + sort": [
+       2.88,
+       6.4
+      ],
+      "word + counts": [
+       1.44,
+       2.35
+      ],
+      "counts over everything": [
+       45.43,
+       46.58
+      ],
+      "monthly report over everything": [
+       121.42,
+       123.04
+      ],
+      "save one record": [
+       0.88,
+       1.12
+      ]
+     },
+     "memory_mb": {
+      "anon": 51,
+      "docker": 72,
+      "cache": 175
+     },
+     "disk_mb": 929
+    },
+    {
+     "records": 3750000,
+     "bytes": 266,
+     "add_s": 3.1,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 143,
+      "docker": 172
+     },
+     "during_adding_ms": [
+      5.52,
+      24.86
+     ],
+     "ms": {
+      "get one by id": [
+       0.38,
+       0.62
+      ],
+      "one word": [
+       1.05,
+       2.17
+      ],
+      "two words with typos": [
+       48.54,
+       52.24
+      ],
+      "filters + sort": [
+       26.82,
+       32.11
+      ],
+      "word + filters + sort": [
+       2.41,
+       6.68
+      ],
+      "word + counts": [
+       1.57,
+       2.44
+      ],
+      "counts over everything": [
+       47.76,
+       48.94
+      ],
+      "monthly report over everything": [
+       130.09,
+       132.06
+      ],
+      "save one record": [
+       0.84,
+       0.98
+      ]
+     },
+     "memory_mb": {
+      "anon": 42,
+      "docker": 51,
+      "cache": 162
+     },
+     "disk_mb": 1001
+    },
+    {
+     "records": 4000000,
+     "bytes": 266,
+     "add_s": 3.3,
+     "settle_s": 16.9,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 141,
+      "docker": 157
+     },
+     "during_adding_ms": [
+      5.74,
+      19.27
+     ],
+     "ms": {
+      "get one by id": [
+       0.44,
+       0.69
+      ],
+      "one word": [
+       1.26,
+       4.99
+      ],
+      "two words with typos": [
+       22.26,
+       25.82
+      ],
+      "filters + sort": [
+       28.08,
+       34.63
+      ],
+      "word + filters + sort": [
+       2.68,
+       7.04
+      ],
+      "word + counts": [
+       1.46,
+       2.38
+      ],
+      "counts over everything": [
+       55.48,
+       58.71
+      ],
+      "monthly report over everything": [
+       140.52,
+       143.04
+      ],
+      "save one record": [
+       0.84,
+       1.14
+      ]
+     },
+     "memory_mb": {
+      "anon": 60,
+      "docker": 70,
+      "cache": 179
+     },
+     "disk_mb": 1046
+    },
+    {
+     "records": 4250000,
+     "bytes": 265,
+     "add_s": 3.1,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 150,
+      "docker": 169
+     },
+     "during_adding_ms": [
+      5.38,
+      20.26
+     ],
+     "ms": {
+      "get one by id": [
+       0.58,
+       0.69
+      ],
+      "one word": [
+       1.03,
+       2.12
+      ],
+      "two words with typos": [
+       34.85,
+       37.9
+      ],
+      "filters + sort": [
+       30.27,
+       36.34
+      ],
+      "word + filters + sort": [
+       2.52,
+       7.58
+      ],
+      "word + counts": [
+       1.61,
+       2.66
+      ],
+      "counts over everything": [
+       58.4,
+       62.1
+      ],
+      "monthly report over everything": [
+       152.11,
+       154.52
+      ],
+      "save one record": [
+       0.92,
+       1.19
+      ]
+     },
+     "memory_mb": {
+      "anon": 53,
+      "docker": 67,
+      "cache": 165
+     },
+     "disk_mb": 1117
+    },
+    {
+     "records": 4500000,
+     "bytes": 266,
+     "add_s": 3.0,
+     "settle_s": 4.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 154,
+      "docker": 179
+     },
+     "during_adding_ms": [
+      4.4,
+      25.74
+     ],
+     "ms": {
+      "get one by id": [
+       0.38,
+       0.77
+      ],
+      "one word": [
+       1.32,
+       5.25
+      ],
+      "two words with typos": [
+       37.15,
+       41.5
+      ],
+      "filters + sort": [
+       31.58,
+       38.32
+      ],
+      "word + filters + sort": [
+       2.74,
+       7.95
+      ],
+      "word + counts": [
+       1.72,
+       2.81
+      ],
+      "counts over everything": [
+       57.98,
+       61.32
+      ],
+      "monthly report over everything": [
+       157.03,
+       158.89
+      ],
+      "save one record": [
+       0.81,
+       1.04
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 63,
+      "cache": 181
+     },
+     "disk_mb": 1184
+    },
+    {
+     "records": 4750000,
+     "bytes": 266,
+     "add_s": 3.1,
+     "settle_s": 5.7,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 170,
+      "docker": 198
+     },
+     "during_adding_ms": [
+      5.6,
+      23.3
+     ],
+     "ms": {
+      "get one by id": [
+       0.49,
+       1.42
+      ],
+      "one word": [
+       1.33,
+       6.38
+      ],
+      "two words with typos": [
+       35.15,
+       39.7
+      ],
+      "filters + sort": [
+       33.19,
+       40.21
+      ],
+      "word + filters + sort": [
+       3.22,
+       8.1
+      ],
+      "word + counts": [
+       1.66,
+       2.69
+      ],
+      "counts over everything": [
+       60.81,
+       63.7
+      ],
+      "monthly report over everything": [
+       166.65,
+       169.83
+      ],
+      "save one record": [
+       0.85,
+       1.25
+      ]
+     },
+     "memory_mb": {
+      "anon": 50,
+      "docker": 63,
+      "cache": 178
+     },
+     "disk_mb": 1248
+    },
+    {
+     "records": 5000000,
+     "bytes": 265,
+     "add_s": 3.2,
+     "settle_s": 4.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 146,
+      "docker": 170
+     },
+     "during_adding_ms": [
+      6.01,
+      11.39
+     ],
+     "ms": {
+      "get one by id": [
+       0.55,
+       1.15
+      ],
+      "one word": [
+       1.49,
+       6.7
+      ],
+      "two words with typos": [
+       37.02,
+       39.48
+      ],
+      "filters + sort": [
+       34.6,
+       42.8
+      ],
+      "word + filters + sort": [
+       2.65,
+       8.54
+      ],
+      "word + counts": [
+       1.66,
+       2.86
+      ],
+      "counts over everything": [
+       65.16,
+       68.89
+      ],
+      "monthly report over everything": [
+       175.68,
+       177.11
+      ],
+      "save one record": [
+       0.85,
+       1.07
+      ]
+     },
+     "memory_mb": {
+      "anon": 60,
+      "docker": 73,
+      "cache": 165
+     },
+     "disk_mb": 1315
+    }
+   ]
+  },
+  "products-large": {
+   "events": [],
+   "steps": [
+    {
+     "records": 250000,
+     "bytes": 2055,
+     "add_s": 15.2,
+     "settle_s": 3.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 165,
+      "docker": 237
+     },
+     "during_adding_ms": [
+      2.84,
+      16.74
+     ],
+     "ms": {
+      "get one by id": [
+       0.5,
+       0.74
+      ],
+      "one word": [
+       0.95,
+       3.78
+      ],
+      "two words with typos": [
+       23.76,
+       26.36
+      ],
+      "filters + sort": [
+       2.78,
+       3.52
+      ],
+      "word + filters + sort": [
+       2.67,
+       4.25
+      ],
+      "word + counts": [
+       1.59,
+       2.6
+      ],
+      "counts over everything": [
+       4.25,
+       4.76
+      ],
+      "monthly report over everything": [
+       9.8,
+       10.58
+      ],
+      "save one record": [
+       0.89,
+       1.05
+      ]
+     },
+     "memory_mb": {
+      "anon": 40,
+      "docker": 74,
+      "cache": 178
+     },
+     "disk_mb": 545
+    },
+    {
+     "records": 500000,
+     "bytes": 2059,
+     "add_s": 16.8,
+     "settle_s": 16.1,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 184,
+      "docker": 228
+     },
+     "during_adding_ms": [
+      6.89,
+      29.68
+     ],
+     "ms": {
+      "get one by id": [
+       0.57,
+       0.85
+      ],
+      "one word": [
+       1.09,
+       4.19
+      ],
+      "two words with typos": [
+       11.13,
+       13.97
+      ],
+      "filters + sort": [
+       4.47,
+       5.77
+      ],
+      "word + filters + sort": [
+       3.54,
+       6.16
+      ],
+      "word + counts": [
+       1.85,
+       3.95
+      ],
+      "counts over everything": [
+       7.72,
+       8.65
+      ],
+      "monthly report over everything": [
+       17.92,
+       18.55
+      ],
+      "save one record": [
+       1.01,
+       1.58
+      ]
+     },
+     "memory_mb": {
+      "anon": 49,
+      "docker": 62,
+      "cache": 139
+     },
+     "disk_mb": 1039
+    },
+    {
+     "records": 750000,
+     "bytes": 2061,
+     "add_s": 14.9,
+     "settle_s": 3.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 186,
+      "docker": 239
+     },
+     "during_adding_ms": [
+      7.39,
+      38.81
+     ],
+     "ms": {
+      "get one by id": [
+       0.57,
+       0.84
+      ],
+      "one word": [
+       1.53,
+       6.1
+      ],
+      "two words with typos": [
+       31.21,
+       35.57
+      ],
+      "filters + sort": [
+       6.32,
+       7.93
+      ],
+      "word + filters + sort": [
+       4.62,
+       8.61
+      ],
+      "word + counts": [
+       2.47,
+       5.23
+      ],
+      "counts over everything": [
+       10.54,
+       11.53
+      ],
+      "monthly report over everything": [
+       25.51,
+       26.29
+      ],
+      "save one record": [
+       0.96,
+       1.21
+      ]
+     },
+     "memory_mb": {
+      "anon": 47,
+      "docker": 89,
+      "cache": 157
+     },
+     "disk_mb": 1584
+    },
+    {
+     "records": 1000000,
+     "bytes": 2069,
+     "add_s": 22.0,
+     "settle_s": 10.2,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 184,
+      "docker": 237
+     },
+     "during_adding_ms": [
+      18.59,
+      70.48
+     ],
+     "ms": {
+      "get one by id": [
+       0.47,
+       1.38
+      ],
+      "one word": [
+       1.61,
+       7.31
+      ],
+      "two words with typos": [
+       31.24,
+       37.43
+      ],
+      "filters + sort": [
+       8.02,
+       10.56
+      ],
+      "word + filters + sort": [
+       5.24,
+       10.99
+      ],
+      "word + counts": [
+       2.89,
+       7.48
+      ],
+      "counts over everything": [
+       14.39,
+       15.53
+      ],
+      "monthly report over everything": [
+       34.12,
+       34.92
+      ],
+      "save one record": [
+       1.0,
+       1.36
+      ]
+     },
+     "memory_mb": {
+      "anon": 48,
+      "docker": 61,
+      "cache": 165
+     },
+     "disk_mb": 2088
+    },
+    {
+     "records": 1250000,
+     "bytes": 2062,
+     "add_s": 16.1,
+     "settle_s": 15.9,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 178,
+      "docker": 203
+     },
+     "during_adding_ms": [
+      12.02,
+      51.77
+     ],
+     "ms": {
+      "get one by id": [
+       0.94,
+       1.74
+      ],
+      "one word": [
+       1.88,
+       10.86
+      ],
+      "two words with typos": [
+       21.09,
+       27.07
+      ],
+      "filters + sort": [
+       9.82,
+       12.31
+      ],
+      "word + filters + sort": [
+       6.87,
+       14.44
+      ],
+      "word + counts": [
+       3.08,
+       7.87
+      ],
+      "counts over everything": [
+       17.55,
+       19.72
+      ],
+      "monthly report over everything": [
+       41.21,
+       41.93
+      ],
+      "save one record": [
+       1.06,
+       1.45
+      ]
+     },
+     "memory_mb": {
+      "anon": 40,
+      "docker": 55,
+      "cache": 175
+     },
+     "disk_mb": 2585
+    },
+    {
+     "records": 1500000,
+     "bytes": 2065,
+     "add_s": 15.5,
+     "settle_s": 3.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 170,
+      "docker": 193
+     },
+     "during_adding_ms": [
+      11.01,
+      46.67
+     ],
+     "ms": {
+      "get one by id": [
+       0.55,
+       1.16
+      ],
+      "one word": [
+       2.23,
+       6.68
+      ],
+      "two words with typos": [
+       38.58,
+       45.08
+      ],
+      "filters + sort": [
+       11.8,
+       14.28
+      ],
+      "word + filters + sort": [
+       7.62,
+       15.42
+      ],
+      "word + counts": [
+       3.6,
+       9.42
+      ],
+      "counts over everything": [
+       19.78,
+       20.39
+      ],
+      "monthly report over everything": [
+       49.55,
+       53.57
+      ],
+      "save one record": [
+       0.97,
+       1.27
+      ]
+     },
+     "memory_mb": {
+      "anon": 42,
+      "docker": 60,
+      "cache": 192
+     },
+     "disk_mb": 3129
+    },
+    {
+     "records": 1750000,
+     "bytes": 2061,
+     "add_s": 21.5,
+     "settle_s": 11.3,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 185,
+      "docker": 216
+     },
+     "during_adding_ms": [
+      22.27,
+      130.24
+     ],
+     "ms": {
+      "get one by id": [
+       0.53,
+       1.15
+      ],
+      "one word": [
+       2.42,
+       10.34
+      ],
+      "two words with typos": [
+       31.47,
+       39.22
+      ],
+      "filters + sort": [
+       13.42,
+       16.63
+      ],
+      "word + filters + sort": [
+       8.58,
+       17.43
+      ],
+      "word + counts": [
+       3.87,
+       10.59
+      ],
+      "counts over everything": [
+       23.66,
+       24.77
+      ],
+      "monthly report over everything": [
+       58.18,
+       61.17
+      ],
+      "save one record": [
+       1.0,
+       1.72
+      ]
+     },
+     "memory_mb": {
+      "anon": 42,
+      "docker": 60,
+      "cache": 192
+     },
+     "disk_mb": 3629
+    },
+    {
+     "records": 2000000,
+     "bytes": 2057,
+     "add_s": 17.8,
+     "settle_s": 13.4,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 191,
+      "docker": 228
+     },
+     "during_adding_ms": [
+      16.47,
+      93.38
+     ],
+     "ms": {
+      "get one by id": [
+       0.67,
+       1.57
+      ],
+      "one word": [
+       2.61,
+       14.81
+      ],
+      "two words with typos": [
+       35.26,
+       45.44
+      ],
+      "filters + sort": [
+       15.27,
+       18.79
+      ],
+      "word + filters + sort": [
+       9.91,
+       19.76
+      ],
+      "word + counts": [
+       4.5,
+       11.89
+      ],
+      "counts over everything": [
+       26.39,
+       30.41
+      ],
+      "monthly report over everything": [
+       66.21,
+       70.68
+      ],
+      "save one record": [
+       1.15,
+       1.5
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 83,
+      "cache": 171
+     },
+     "disk_mb": 4135
+    },
+    {
+     "records": 2250000,
+     "bytes": 2063,
+     "add_s": 17.1,
+     "settle_s": 3.5,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 190,
+      "docker": 255
+     },
+     "during_adding_ms": [
+      17.34,
+      65.11
+     ],
+     "ms": {
+      "get one by id": [
+       0.84,
+       1.29
+      ],
+      "one word": [
+       3.15,
+       10.32
+      ],
+      "two words with typos": [
+       46.58,
+       57.48
+      ],
+      "filters + sort": [
+       17.27,
+       21.04
+      ],
+      "word + filters + sort": [
+       10.4,
+       21.82
+      ],
+      "word + counts": [
+       4.96,
+       13.29
+      ],
+      "counts over everything": [
+       29.58,
+       34.06
+      ],
+      "monthly report over everything": [
+       75.14,
+       80.61
+      ],
+      "save one record": [
+       1.0,
+       1.47
+      ]
+     },
+     "memory_mb": {
+      "anon": 65,
+      "docker": 129,
+      "cache": 123
+     },
+     "disk_mb": 4675
+    },
+    {
+     "records": 2500000,
+     "bytes": 2061,
+     "add_s": 22.1,
+     "settle_s": 11.2,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 194,
+      "docker": 282
+     },
+     "during_adding_ms": [
+      34.36,
+      136.49
+     ],
+     "ms": {
+      "get one by id": [
+       0.52,
+       1.34
+      ],
+      "one word": [
+       3.23,
+       14.36
+      ],
+      "two words with typos": [
+       44.42,
+       57.65
+      ],
+      "filters + sort": [
+       18.81,
+       22.94
+      ],
+      "word + filters + sort": [
+       11.02,
+       24.69
+      ],
+      "word + counts": [
+       5.3,
+       14.81
+      ],
+      "counts over everything": [
+       32.82,
+       37.12
+      ],
+      "monthly report over everything": [
+       83.79,
+       87.68
+      ],
+      "save one record": [
+       0.94,
+       1.29
+      ]
+     },
+     "memory_mb": {
+      "anon": 52,
+      "docker": 74,
+      "cache": 114
+     },
+     "disk_mb": 5176
+    },
+    {
+     "records": 2750000,
+     "bytes": 2065,
+     "add_s": 16.9,
+     "settle_s": 13.6,
+     "adding_limit": "512m",
+     "peak_adding_mb": {
+      "anon": 176,
+      "docker": 230
+     },
+     "during_adding_ms": [
+      22.67,
+      101.47
+     ],
+     "ms": {
+      "get one by id": [
+       0.46,
+       1.57
+      ],
+      "one word": [
+       3.43,
+       11.03
+      ],
+      "two words with typos": [
+       43.98,
+       57.51
+      ],
+      "filters + sort": [
+       20.33,
+       24.4
+      ],
+      "word + filters + sort": [
+       12.35,
+       26.4
+      ],
+      "word + counts": [
+       5.9,
+       16.75
+      ],
+      "counts over everything": [
+       36.77,
+       41.06
+      ],
+      "monthly report over everything": [
+       91.79,
+       98.94
+      ],
+      "save one record": [
+       0.99,
+       1.34
+      ]
+     },
+     "memory_mb": {
+      "anon": 48,
+      "docker": 70,
+      "cache": 176
+     },
+     "disk_mb": 5678
+    }
+   ],
+   "stopped": "the test computer's disk was nearly full",
+   "note": "An earlier version reached 5 million of them, with every ordinary request under 80 ms."
+  }
+ }
+}

@@ -8,42 +8,21 @@ After each step it waits for background work to finish, then times every kind of
 limited to 256 MB of memory and to 1 GB. It stops when ordinary searches take over 100 ms (95th percentile, at 1 GB)
 three steps in a row, at --max records, or when the disk is nearly full. Results: results/stress.json, after every step.
 """
-import argparse, http.client, json, os, random, shutil, socket, subprocess, sys, threading, time
+import argparse, json, os, random, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 import bench
+from bench import NAME, killed, limit, pct, restart, settle, timed
 
 a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 a.add_argument('--step', type=int, default=150_000); a.add_argument('--max', type=int, default=30_000_000)
 a.add_argument('--slow-ms', type=float, default=100); a.add_argument('--min-free-gb', type=float, default=3.5); a.add_argument('--resume', action='store_true')
 a = a.parse_args()
-OUT, NAME, INDEX, CAPS, BATCH = bench.ROOT / 'results/stress.json', 'bench-speir', bench.IDX, ('256m', '1g'), 5000
+OUT, INDEX, CAPS, BATCH = bench.ROOT / 'results/stress.json', bench.IDX, ('256m', '1g'), 5000
 # Counting categories and brands over every record is the worst case, so it doesn't decide when to stop.
 WORST = 'facets over all 1M'
 QUERIES = {('counts over all records' if k == WORST else k): f for k, f in bench.queries('speir').items()}
 ORDINARY = [k for k in QUERIES if k != 'counts over all records']
 
-
-def docker(*args): return subprocess.run(['docker', *args], capture_output=True, text=True, check=True).stdout.strip()
-def limit(cap): docker('update', '--memory', cap, '--memory-swap', cap, NAME)
-def killed(): return docker('inspect', '-f', '{{.State.OOMKilled}} {{.State.Running}}', NAME) != 'false true'
-def pct(times, p): times = sorted(times); return round(times[min(len(times) - 1, int(len(times) * p))] * 1000, 2)
-
-def cpu_seconds():
-    s = socket.socket(socket.AF_UNIX); s.connect(bench.SOCK); c = http.client.HTTPConnection('localhost'); c.sock = s
-    c.request('GET', f'/containers/{NAME}/stats?stream=false&one-shot=true'); r = json.loads(c.getresponse().read()); c.close()
-    return r['cpu_stats']['cpu_usage']['total_usage'] / 1e9
-
-def settle(longest=240):
-    """Wait until merging is done: under 5% of one CPU for 3 seconds."""
-    start, quiet = time.time(), 0
-    while time.time() - start < longest and quiet < 3:
-        before = cpu_seconds(); time.sleep(1); quiet = quiet + 1 if cpu_seconds() - before < 0.05 else 0
-    return round(time.time() - start, 1)
-
-def timed(client, make, rnd):
-    method, path, body = make(rnd); t = time.perf_counter(); status, r = client.req(method, path, body); t = time.perf_counter() - t
-    assert status == 200, r
-    return t
 
 def measure(client, n=50):
     out = {}
@@ -76,16 +55,6 @@ def load(client, lines):
     looking.result(); return time.time() - t, during
 
 
-def restart(cap):
-    limit(cap); docker('start', NAME); client = bench.Client(bench.ENG['speir'])
-    for _ in range(1200):
-        try:
-            if client.req('GET', '/_cluster/health')[0] == 200: return client
-        except OSError: pass
-        time.sleep(0.25)
-    raise RuntimeError('the server did not start again')
-
-
 ladder = ['256m', '512m', '1g', '2g']; events = []; steps = []; total = slow = 0; reason = f'reached {a.max:,} records'
 if a.resume:
     before = json.load(OUT.open()); events, steps = before['events'], before['steps']; ladder = ladder[ladder.index(steps[-1]['load_limit']):]
@@ -101,7 +70,7 @@ try:
         while True:
             limit(ladder[0]); sampler = bench.Sampler(NAME)
             try: seconds, during = load(client, lines); settled = settle(); assert not killed(); peak = sampler.peak(); break
-            except Exception as e:
+            except Exception:
                 sampler.peak()
                 if not killed() or len(ladder) == 1: raise
                 events.append({'records': total, 'event': f'ran out of memory while loading with {ladder[0]}'}); print(events[-1], flush=True)

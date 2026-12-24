@@ -173,6 +173,40 @@ def hits(k, c, w, field):
 
 def r0(m): return {a: round(b) for a, b in m.items()}
 
+# What stress.py and growth.py share. They change the memory limit of a running Speir.
+NAME = ENG['speir']['name']
+
+def docker(*args): return subprocess.run(['docker', *args], capture_output=True, text=True, check=True).stdout.strip()
+def limit(cap): docker('update', '--memory', cap, '--memory-swap', cap, NAME)
+def killed(): return docker('inspect', '-f', '{{.State.OOMKilled}} {{.State.Running}}', NAME) != 'false true'
+def pct(times, p): times = sorted(times); return round(times[min(len(times) - 1, int(len(times) * p))] * 1000, 2)
+
+def cpu_seconds():
+    s = socket.socket(socket.AF_UNIX); s.connect(SOCK); c = http.client.HTTPConnection('localhost'); c.sock = s
+    c.request('GET', f'/containers/{NAME}/stats?stream=false&one-shot=true'); r = json.loads(c.getresponse().read()); c.close()
+    return r['cpu_stats']['cpu_usage']['total_usage'] / 1e9
+
+def settle(longest=240):
+    """Wait until merging is done: under 5% of one CPU for 3 seconds."""
+    start, quiet = time.time(), 0
+    while time.time() - start < longest and quiet < 3:
+        before = cpu_seconds(); time.sleep(1); quiet = quiet + 1 if cpu_seconds() - before < 0.05 else 0
+    return round(time.time() - start, 1)
+
+def timed(client, make, rnd):
+    method, path, body = make(rnd); t = time.perf_counter(); status, r = client.req(method, path, body); t = time.perf_counter() - t
+    assert status == 200, r
+    return t
+
+def restart(cap):
+    limit(cap); docker('start', NAME); client = Client(ENG['speir'])
+    for _ in range(1200):
+        try:
+            if client.req('GET', '/_cluster/health')[0] == 200: return client
+        except OSError: pass
+        time.sleep(0.25)
+    raise RuntimeError('the server did not start again')
+
 if __name__ == '__main__':
     k = sys.argv[1]; e = ENG[k]; res = {'engine': k}
     sh('docker', 'rm', '-f', e['name'], check=False); sh('docker', 'volume', 'rm', e['name'], check=False)

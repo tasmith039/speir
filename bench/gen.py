@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
-"""Generate 1M product-catalogue records (deterministic). Words follow a Zipf-like curve."""
-import json, random, sys, itertools, bisect, datetime as dt
+"""Generate 1M product-catalogue records (deterministic)."""
+import json, random, sys, bisect, datetime as dt
+from words import vocabulary
 
 N = int(sys.argv[1]); OUT = sys.argv[2]
 rnd = random.Random(42)
 
-# Real English words, so stemming, typos and prefixes behave realistically.
-words = [w.strip().lower() for w in open('/usr/share/dict/words') if 3 <= len(w.strip()) <= 11 and w.strip().isalpha()]
-words = sorted(set(words)); rnd.shuffle(words)
-# Known terms the test queries use, placed at different frequencies.
-SEED = {40: 'wireless', 90: 'keyboard', 150: 'bluetooth', 220: 'stainless', 300: 'ergonomic',
-        450: 'headphones', 700: 'waterproof', 1200: 'mechanical', 2500: 'telescope', 6000: 'accordion'}
-words = [w for w in words if w not in set(SEED.values())][:60000]
-for pos, w in sorted(SEED.items()): words.insert(pos, w)
-cum = list(itertools.accumulate(1.0 / (i + 10) ** 0.95 for i in range(len(words))))
+words, cum = vocabulary(rnd)
 total = cum[-1]
 def pick(k): return [words[bisect.bisect_left(cum, rnd.random() * total)] for _ in range(k)]
 
