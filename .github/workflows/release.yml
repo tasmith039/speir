@@ -48,7 +48,7 @@ jobs:
           docker run -d --name speir -p 127.0.0.1:9200:9200 --memory 512m "$IMAGE:$VERSION-$ARCH"
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:9200 | jq -e --arg v "$VERSION" '.version.build_hash == $v'
           curl -fsS -H 'content-type: application/json' 'http://127.0.0.1:9200/books/_doc/1?refresh=true' -d '{"title": "A Wizard of Earthsea"}'
-          curl -fsS 'http://127.0.0.1:9200/books/_search?q=wizard' | jq -e '.hits.total.value == 1'
+          curl -fsS -H 'content-type: application/json' http://127.0.0.1:9200/books/_search -d '{"query": {"match": {"title": "wizard"}}}' | jq -e '.hits.total.value == 1'
       - name: Push
         if: github.event_name == 'release'
         env: { TOKEN: '${{ github.token }}' }
