@@ -1,6 +1,6 @@
 // The processor: Speir sends it files, or links to them, and saves the page it makes of each one. Start it, then start
 // Speir with SPEIR_PROCESSORS=files=http://localhost:8080/
-import { type Linked, links, processor } from '../../node/src/processor.ts'; // In your own app: from 'speir/processor'
+import { type Linked, links, processor } from '../../node/src/processor.ts'; // In your own app: from '@sneakykiwi/speir/processor'
 import { canConvert, toPdf } from './convert.ts';
 import { toDxf } from './dwg.ts';
 import { endingFor, endingOf, formatOf } from './kinds.ts';

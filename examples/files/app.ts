@@ -12,7 +12,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { BulkError, Speir, SpeirError } from '../../node/src/index.ts'; // In your own app: from 'speir'
+import { BulkError, Speir, SpeirError } from '../../node/src/index.ts'; // In your own app: from '@sneakykiwi/speir'
 import { links } from '../../node/src/processor.ts';
 import { TABS } from './grid.ts';
 import { typeOf } from './kinds.ts';

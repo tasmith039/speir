@@ -3,7 +3,7 @@
 Save records and search them with [Speir](https://github.com/tasmith039/speir), a small search server. Typed, no dependencies, Node.js 22 or newer.
 
 ```ts
-import { Speir } from 'speir';
+import { Speir } from '@sneakykiwi/speir';
 
 interface Book { id: string; title: string; author: string; genre: string; year: number; price: number }
 
@@ -28,7 +28,7 @@ It isn't on npm yet. Make a file in this folder and install that in your app:
 
 ```bash
 npm install && npm pack
-cd ~/my-app && npm install /path/to/speir/node/speir-0.1.0.tgz
+cd ~/my-app && npm install /path/to/speir/node/sneakykiwi-speir-0.1.0.tgz
 ```
 
 If your app is built somewhere else, such as in Docker, copy the `.tgz` into its repo first.
@@ -123,7 +123,7 @@ For keys that cover several indexes, send Elasticsearch's own request: `speir.re
 A processor is a small program that gets what you save and answers with the record to keep. For example, it can turn an Outlook file into its text and HTML. You write the function, and this makes a web server of it:
 
 ```ts
-import { processor } from 'speir/processor';
+import { processor } from '@sneakykiwi/speir/processor';
 
 processor(async ({ data, ...rest }: { data: string }) => {
   const mail = await readMessage(Buffer.from(data, 'base64'));
@@ -144,7 +144,7 @@ If the function throws, the record isn't saved, and `put` fails with the message
 **Links.** If the file is somewhere else, save a link to it and let the processor open it. `links` opens only what's in the folders you list, also after a redirect, and sends each folder its own headers:
 
 ```ts
-import { links, processor } from 'speir/processor';
+import { links, processor } from '@sneakykiwi/speir/processor';
 
 const open = links({ 'https://files.example.com/mail/': async () => ({ authorization: `Bearer ${await token()}` }) });
 processor(async ({ link }: { link: string }) => ({ link, ...await readMessage((await open(link)).data) })).listen(8080);

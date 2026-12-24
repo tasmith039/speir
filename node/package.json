@@ -1,5 +1,5 @@
 {
-  "name": "speir",
+  "name": "@sneakykiwi/speir",
   "version": "0.1.0",
   "description": "Search your records from Node.js with Speir",
   "keywords": ["search", "full-text", "search-engine", "elasticsearch", "client", "typescript"],
@@ -23,6 +23,7 @@
     }
   },
   "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "engines": {
     "node": ">=22"
   },
