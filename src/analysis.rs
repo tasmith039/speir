@@ -123,9 +123,10 @@ impl TokenStream for ListStream<'_> {
     fn token_mut(&mut self) -> &mut Token { match self { ListStream::One(s) => s.token_mut(), ListStream::Many(_, now) => now } }
 }
 
-/// The analyzers an index can use: the built-in ones plus those in its `settings.analysis`.
+/// The analyzers an index can use: the built-in ones plus those in its `settings.analysis`. A normalizer is one that
+/// changes a keyword and leaves it in one piece.
 #[derive(Clone, Default)]
-pub struct Analyzers(BTreeMap<String, TextAnalyzer>);
+pub struct Analyzers(BTreeMap<String, TextAnalyzer>, BTreeMap<String, TextAnalyzer>);
 
 impl Analyzers {
     pub fn from_settings(analysis: Option<&Value>) -> Res<Self> {
@@ -142,18 +143,33 @@ impl Analyzers {
                 .filter(STEM)
                 .build(),
         );
-        let Some(analysis) = analysis else { return Ok(Analyzers(out)) };
+        let whole = || TextAnalyzer::builder(RawTokenizer::default());
+        let mut normalizers = BTreeMap::from([("lowercase".to_string(), whole().filter(LOWERCASE).build())]);
+        let Some(analysis) = analysis else { return Ok(Analyzers(out, normalizers)) };
         let sections = analysis.as_object().ok_or_else(|| EsError::bad("[analysis] must be an object"))?;
         for (section, body) in sections {
+            if section == "normalizer" {
+                for (name, def) in body.as_object().into_iter().flatten() {
+                    if def.get("tokenizer").is_some() { return Err(EsError::bad(format!("Custom normalizer [{name}] cannot configure a tokenizer"))) }
+                    let list = match def.get("filter") { None => vec![], Some(Value::Array(a)) => a.clone(), Some(one) => vec![one.clone()] };
+                    if let Some(f) = list.iter().find(|f| *f != "lowercase" && *f != "asciifolding") { return Err(EsError::unsupported(format!("token filter {f} in normalizer [{name}]"))) }
+                    let mut def = def.clone();
+                    def["tokenizer"] = "keyword".into();
+                    normalizers.insert(name.clone(), custom(name, &def)?);
+                }
+                continue;
+            }
             if section != "analyzer" {
-                return Err(EsError::unsupported(format!("custom [analysis.{section}]; only [analysis.analyzer]")));
+                return Err(EsError::unsupported(format!("custom [analysis.{section}]; only [analysis.analyzer] and [analysis.normalizer]")));
             }
             for (name, def) in body.as_object().into_iter().flatten() {
                 out.insert(name.clone(), custom(name, def)?);
             }
         }
-        Ok(Analyzers(out))
+        Ok(Analyzers(out, normalizers))
     }
+    pub fn has_normalizer(&self, name: &str) -> bool { self.1.contains_key(name) }
+    pub fn normalize(&self, name: &str, s: &str) -> String { self.1.get(name).and_then(|n| tokens(n, s).pop()).map(|t| t.text).unwrap_or_default() }
     /// Whether anything is left of these texts to search for.
     pub fn any_words(&self, name: &str, texts: &[String]) -> Res<bool> {
         let mut analyzer = self.get(name)?;

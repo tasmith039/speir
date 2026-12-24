@@ -1,6 +1,9 @@
 //! The HTTP API: routes, parameters and response shapes.
 use crate::error::{EsError, Res};
-use crate::index::{Found, Index, OpType, Written};
+use crate::fields::{About, Fetch};
+use crate::filter::FilterPath;
+use crate::index::{Found, How, Index, OpType, Written, conflict, needs_routing};
+use crate::info;
 use crate::ingest::{Incoming, Processors};
 use crate::keys::{self, Access, Keys, Need};
 use crate::mapping::Mapping;
@@ -15,7 +18,12 @@ use std::sync::{Arc, Mutex, RwLock};
 /// Reported to clients that check it. The API follows Elasticsearch 9.
 const ES_VERSION: &str = "9.6.0";
 /// Parameters that only shape the request or that can't matter with one shard. Anything else unknown is an error.
-const HARMLESS: [&str; 14] = ["pretty", "human", "error_trace", "timeout", "master_timeout", "wait_for_active_shards", "ignore_unavailable", "allow_no_indices", "expand_wildcards", "preference", "request_cache", "search_type", "require_alias", "include_type_name"];
+const HARMLESS: [&str; 20] = ["pretty", "human", "error_trace", "timeout", "master_timeout", "wait_for_active_shards", "ignore_unavailable", "allow_no_indices", "expand_wildcards", "preference", "request_cache", "search_type", "require_alias", "include_type_name", "filter_path", "ignore_throttled", "max_concurrent_shard_requests", "pre_filter_shard_size", "allow_partial_search_results", "ccs_minimize_roundtrips"];
+/// Parameters that say which records, in Lucene's query language.
+const QUERY: [&str; 6] = ["q", "df", "analyzer", "analyze_wildcard", "lenient", "default_operator"];
+/// Parameters that say what to return of a record.
+const SOURCE: [&str; 4] = ["_source", "_source_includes", "_source_excludes", "stored_fields"];
+const FLAGS: [&str; 5] = ["explain", "version", "seq_no_primary_term", "track_scores", "include_named_queries_score"];
 
 pub struct Engine {
     root: PathBuf,
@@ -64,6 +72,37 @@ impl Params {
     fn get(&self, k: &str) -> Option<&str> { self.0.get(k).map(String::as_str) }
     fn refresh(&self) -> Res<bool> { match self.get("refresh") { None | Some("false") => Ok(false), Some("" | "true" | "wait_for") => Ok(true), Some(x) => Err(EsError::bad(format!("Unknown value for refresh: [{x}]."))) } }
     fn forced(&self) -> bool { matches!(self.get("refresh"), Some("" | "true")) }
+    fn flag(&self, k: &str) -> Res<bool> { match self.get(k) { None | Some("false") => Ok(false), Some("" | "true") => Ok(true), Some(v) => Err(EsError::bad(format!("Failed to parse value [{v}] as only [true] or [false] are allowed."))) } }
+    fn list(&self, k: &str) -> Vec<&str> { self.get(k).into_iter().flat_map(|v| v.split(',')).filter(|v| !v.is_empty()).collect() }
+    fn number(&self, k: &str) -> Res<Option<u64>> { if let Some(v) = self.get(k).filter(|v| v.parse::<i64>().is_ok_and(|n| n < 0)) { return Err(EsError::bad(format!("[{k}] parameter cannot be negative, found [{v}]"))) } self.get(k).map(|v| v.parse().map_err(|_| EsError::bad(format!("Failed to parse int parameter [{k}] with value [{v}]")))).transpose() }
+    fn how(&self) -> Res<How<'_>> { Ok(How { routing: self.get("routing"), if_seq: if_seq(self.number("if_seq_no")?, self.number("if_primary_term")?)? }) }
+    /// `?q=…` as a query.
+    fn query(&self) -> Res<Option<Value>> {
+        let Some(q) = self.get("q") else {
+            return match QUERY.iter().find(|k| self.get(k).is_some()) { Some(k) => Err(EsError::bad(format!("the request contains parameters [{k}] but missing query string parameter 'q'."))), None => Ok(None) };
+        };
+        let mut o = json!({"query": q});
+        for (k, name) in [("df", "default_field"), ("analyzer", "analyzer"), ("default_operator", "default_operator")] { if let Some(v) = self.get(k) { o[name] = json!(v) } }
+        for k in ["analyze_wildcard", "lenient"] { if self.get(k).is_some() { o[k] = json!(self.flag(k)?) } }
+        Ok(Some(json!({"query_string": o})))
+    }
+    /// What `_source…` parameters ask for, as it would be in a body.
+    fn source(&self) -> Option<Value> {
+        let s = self.get("_source");
+        match (s, self.get("_source_includes"), self.get("_source_excludes")) { (None, None, None) => None, (Some("false"), ..) => Some(json!(false)), (Some("true" | ""), None, None) => Some(json!(true)), (_, i, e) => Some(json!({"includes": i.or(s.filter(|s| !["true", ""].contains(s))), "excludes": e})) }
+    }
+    fn shown(&self) -> Res<Shown> { Shown::parse(self.source().as_ref(), self.get("stored_fields").map(|_| json!(self.list("stored_fields"))).as_ref()) }
+    /// Search options in the URL go before those in the body.
+    fn search(&self, b: &mut Value) -> Res<()> {
+        for k in ["size", "from", "terminate_after"] { if let Some(n) = self.number(k)? { b[k] = json!(n) } }
+        for k in FLAGS { if self.get(k).is_some() { b[k] = json!(self.flag(k)?) } }
+        for k in ["stored_fields", "docvalue_fields"] { if self.get(k).is_some() { b[k] = json!(self.list(k)) } }
+        if let Some(v) = self.get("track_total_hits") { b["track_total_hits"] = v.parse::<i64>().map(|n| json!(n)).or_else(|_| self.flag("track_total_hits").map(|f| json!(f)))? }
+        if let Some(s) = self.source() { b["_source"] = s }
+        if self.get("sort").is_some() { b["sort"] = self.list("sort").into_iter().map(|s| match s.rsplit_once(':') { Some((f, o)) => json!({f: {"order": o}}), None => json!(s) }).collect() }
+        if let Some(q) = self.query()? { b["query"] = q }
+        Ok(())
+    }
 }
 
 fn json_body(b: &[u8]) -> Res<Value> {
@@ -74,6 +113,7 @@ fn need_body(b: &[u8]) -> Res<Value> { if b.is_empty() { Err(EsError::parse("req
 
 fn check_index_name(n: &str) -> Res<()> {
     let bad = n.is_empty() || n.len() > 255 || n.starts_with(['-', '_', '+', '.']) || n.chars().any(|c| c.is_uppercase() || c.is_control() || " \"*\\<|,>/?#:".contains(c));
+    if n.starts_with('<') { return Err(EsError::unsupported(format!("date math in index names ([{n}])"))) }
     if n.starts_with('.') && n.len() > 2 { return Err(EsError::unsupported(format!("index names that start with a dot ([{n}])"))) }
     if bad { return Err(EsError::new(400, "invalid_index_name_exception", format!("Invalid index name [{n}]: use lowercase letters, digits, - and _, starting with a letter or digit"))) }
     Ok(())
@@ -86,30 +126,61 @@ fn written(index: &str, w: &Written, p: &Params) -> Value {
 }
 fn write_status(w: &Written) -> u16 { match w.result { "created" => 201, "not_found" => 404, _ => 200 } }
 
-struct Op { action: &'static str, index: String, id: Option<String>, pipeline: Option<String>, body: Value }
+struct Op { action: &'static str, index: String, id: Option<String>, pipeline: Option<String>, routing: Option<String>, if_seq: Option<(u64, u64)>, shown: Option<Shown>, body: Value }
+
+/// `if_seq_no` and `if_primary_term` go together.
+fn if_seq(seq: Option<u64>, term: Option<u64>) -> Res<Option<(u64, u64)>> {
+    let bad = |why: String| Err(EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: {why};")));
+    match (seq, term) { (None, None) => Ok(None), (Some(s), Some(t)) => Ok(Some((s, t))), (Some(_), None) => bad("ifSeqNo is set, but primary term is [0]".into()), (None, Some(t)) => bad(format!("ifSeqNo is unassigned, but primary term is [{t}]")) }
+}
+
+/// What to return of a record that's read by its id.
+struct Shown { source: search::SourceFilter, fetch: Fetch }
+impl Shown {
+    fn parse(source: Option<&Value>, stored: Option<&Value>) -> Res<Self> {
+        let fetch = Fetch::parse(&stored.map(|v| ("stored_fields".to_string(), v.clone())).into_iter().collect())?;
+        let mut s = search::SourceFilter::parse(source)?;
+        if source.is_none() && fetch.hides_source() { s.off = true }
+        Ok(Shown { source: s, fetch })
+    }
+    fn show(&self, index: &str, id: &str, doc: Option<Found>, m: &Mapping) -> Res<Value> {
+        let Some(d) = doc else { return Ok(json!({"_index": index, "_id": id, "found": false})) };
+        let mut v = json!({"_index": index, "_id": id, "_version": d.version, "_seq_no": d.seq, "_primary_term": 1});
+        if let Some(r) = &d.routing { v["_routing"] = json!(r) }
+        v["found"] = json!(true);
+        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[] }, &d.source, &mut v)?;
+        if let Some(s) = self.source.apply(d.source) { v["_source"] = s }
+        Ok(v)
+    }
+    /// The same, inside the answer to something else.
+    fn embed(&self, id: &str, doc: Option<Found>, m: &Mapping) -> Res<Value> {
+        let mut v = self.show("", id, doc, m)?;
+        for k in ["_index", "_id", "_version", "_routing"] { v.as_object_mut().unwrap().shift_remove(k); }
+        Ok(v)
+    }
+}
 
 /// An index, as far as whoever asks may see it. Everything that reads records goes through this.
 struct View { ix: Arc<Index>, only: Option<Value> }
 impl View {
-    /// A query that finds only what they may see. The filter doesn't change scores.
-    fn narrow(&self, query: Option<&Value>) -> Option<Value> {
-        let Some(only) = &self.only else { return query.cloned() };
-        Some(json!({"bool": {"must": [query.filter(|q| !q.is_null()).cloned().unwrap_or(json!({"match_all": {}}))], "filter": [only]}}))
+    fn search(&self, body: &Value) -> Res<Value> { search::search(&self.ix, body, self.only.as_ref()) }
+    /// With `rest_total_hits_as_int`, the total is only a number.
+    fn search_with(&self, mut body: Value, p: &Params) -> Res<Value> {
+        if !p.flag("rest_total_hits_as_int")? { return self.search(&body) }
+        match &body["track_total_hits"] { Value::Null => body["track_total_hits"] = json!(true), Value::Bool(_) => {}, n => return Err(EsError::bad(format!("[rest_total_hits_as_int] cannot be used if the tracking of total hits is not accurate, got {n}"))) }
+        let mut r = self.search(&body)?;
+        r["hits"]["total"] = r["hits"]["total"].get("value").cloned().unwrap_or(json!(-1));
+        Ok(r)
     }
-    fn search(&self, body: &Value) -> Res<Value> {
-        if self.only.is_none() { return search::search(&self.ix, body) }
-        let mut b = body.clone();
-        // Anything but an object is an error either way.
-        if let Some(o) = b.as_object_mut() { let q = self.narrow(o.get("query")); o.insert("query".into(), q.unwrap()); }
-        search::search(&self.ix, &b)
-    }
-    fn count(&self, query: Option<&Value>) -> Res<u64> { search::count(&self.ix, self.narrow(query).as_ref()) }
-    fn get(&self, id: &str) -> Res<Option<Found>> {
+    fn count(&self, query: Option<&Value>) -> Res<u64> { search::count(&self.ix, query, self.only.as_ref()) }
+    fn get(&self, id: &str, routing: Option<&str>) -> Res<Option<Found>> {
+        self.ix.check_open()?;
+        if routing.is_none() && self.ix.mapping().needs_routing() { return Err(needs_routing(&self.ix.name, id)) }
         if self.only.is_none() { return self.ix.get(id) }
         // Read and check it in one search, so it can't change in between.
         self.ix.refresh_record(id)?;
         let mut found = self.search(&json!({"query": {"ids": {"values": [id]}}, "size": 1, "version": true, "seq_no_primary_term": true}))?;
-        Ok(found["hits"]["hits"].as_array_mut().and_then(|h| h.pop()).map(|mut h| Found { version: h["_version"].as_u64().unwrap_or(1), seq: h["_seq_no"].as_u64().unwrap_or(0), source: h["_source"].take() }))
+        Ok(found["hits"]["hits"].as_array_mut().and_then(|h| h.pop()).map(|mut h| Found { version: h["_version"].as_u64().unwrap_or(1), seq: h["_seq_no"].as_u64().unwrap_or(0), routing: h["_routing"].as_str().map(str::to_string), source: h["_source"].take() }))
     }
 }
 
@@ -148,6 +219,7 @@ impl Engine {
     fn index(&self, who: &Access, name: &str, need: Need) -> Res<Arc<Index>> { Ok(self.view(who, name, need)?.ix) }
     fn find(&self, name: &str) -> Res<Arc<Index>> {
         if name.contains(['*', ',']) || name == "_all" { return Err(EsError::unsupported(format!("several indexes in one request ([{name}])"))) }
+        if name.starts_with('<') || name.contains(':') { return Err(EsError::unsupported(format!("date math and other clusters in index names ([{name}])"))) }
         self.indexes.read().unwrap().get(name).cloned().ok_or_else(|| EsError::no_index(name))
     }
     fn create(&self, name: &str, body: &Value) -> Res<Arc<Index>> {
@@ -176,7 +248,11 @@ impl Engine {
 
     pub fn handle(&self, r: &Request) -> Response {
         match self.route(r) {
-            Ok(mut resp) => { if r.method == "HEAD" { resp.body = Body::Empty } resp }
+            Ok(mut resp) => {
+                if r.method == "HEAD" { resp.body = Body::Empty }
+                if let (Body::Json(v), Some(f)) = (&mut resp.body, Params::parse(&r.query).ok().and_then(|p| FilterPath::parse(p.get("filter_path")?))) { *v = f.apply(v.take()) }
+                resp
+            }
             Err(e) => Response { status: e.status, body: if r.method == "HEAD" { Body::Empty } else { Body::Json(e.response()) } },
         }
     }
@@ -190,7 +266,7 @@ impl Engine {
         let who = &r.who;
         match (m, parts.as_slice()) {
             ("GET" | "HEAD", []) => Response::ok(json!({"name": "speir", "cluster_name": "speir", "cluster_uuid": "speir", "version": {"number": ES_VERSION, "build_flavor": "default", "build_type": "docker", "build_hash": env!("CARGO_PKG_VERSION"), "build_date": "2026-12-22T00:00:00Z", "build_snapshot": false, "lucene_version": "10.0.0", "minimum_wire_compatibility_version": "8.19.0", "minimum_index_compatibility_version": "8.0.0"}, "tagline": "You Know, for Search"})),
-            ("GET", ["_cluster", "health"]) => { p.check(path, &["wait_for_status", "wait_for_no_relocating_shards", "level"])?; let n = self.each().len(); Response::ok(json!({"cluster_name": "speir", "status": "green", "timed_out": false, "number_of_nodes": 1, "number_of_data_nodes": 1, "active_primary_shards": n, "active_shards": n, "relocating_shards": 0, "initializing_shards": 0, "unassigned_shards": 0, "active_shards_percent_as_number": 100.0})) }
+            ("GET", ["_cluster", "health"]) => { p.check(path, &["wait_for_status", "wait_for_no_relocating_shards", "wait_for_no_initializing_shards", "wait_for_nodes", "wait_for_events", "level"])?; let n = self.each().len(); Response::ok(json!({"cluster_name": "speir", "status": "green", "timed_out": false, "number_of_nodes": 1, "number_of_data_nodes": 1, "active_primary_shards": n, "active_shards": n, "relocating_shards": 0, "initializing_shards": 0, "unassigned_shards": 0, "active_shards_percent_as_number": 100.0})) }
             ("GET", ["_cat", "indices"]) => self.cat(who, &p, path),
             ("GET" | "POST", ["_analyze"]) => self.analyze(None, &json_body(&r.body)?),
             ("GET" | "POST", [i, "_analyze"]) => self.analyze(Some(&*self.index(who, i, Need::Metadata)?), &json_body(&r.body)?),
@@ -200,26 +276,66 @@ impl Engine {
             ("GET" | "POST", [i, "_mget"]) => self.mget(who, Some(i), &need_body(&r.body)?, &p, path),
             ("GET" | "POST", ["_msearch"]) => self.msearch(who, None, &r.body, &p, path),
             ("GET" | "POST", [i, "_msearch"]) => self.msearch(who, Some(i), &r.body, &p, path),
-            ("GET" | "POST", ["_refresh" | "_flush"]) => { p.check(path, &[])?; who.everything("refresh every index at once")?; for i in self.each() { i.refresh()? } Response::ok(json!({"_shards": {"total": 1, "successful": 1, "failed": 0}})) }
-            ("GET" | "POST", [i, "_refresh" | "_flush"]) => { p.check(path, &[])?; self.index(who, i, Need::Write).or_else(|_| self.index(who, i, Need::Manage))?.refresh()?; Response::ok(json!({"_shards": {"total": 1, "successful": 1, "failed": 0}})) }
+            ("GET" | "POST", ["_refresh" | "_flush"]) => { p.check(path, &[])?; who.everything("refresh every index at once")?; for i in self.each().iter().filter(|i| !i.is_closed()) { i.refresh()? } Response::ok(json!({"_shards": {"total": 1, "successful": 1, "failed": 0}})) }
+            ("GET" | "POST", [i, "_refresh" | "_flush"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Write).or_else(|_| self.index(who, i, Need::Manage))?; ix.check_open()?; ix.refresh()?; Response::ok(json!({"_shards": {"total": 1, "successful": 1, "failed": 0}})) }
             ("GET" | "POST", ["_search"]) => Err(EsError::unsupported("searching every index at once; use /index/_search")),
             ("GET" | "POST", [i, "_search"]) => {
-                p.check(path, &["size", "from", "track_total_hits", "_source"])?;
+                p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int"]].concat())?;
                 let mut b = json_body(&r.body)?;
                 if !b.is_object() { return Err(EsError::parse("the search body must be a JSON object")) }
-                for k in ["size", "from", "_source"] { if let Some(v) = p.get(k) { b[k] = json!(v) } }
-                if let Some(v) = p.get("track_total_hits") { b["track_total_hits"] = json!(v != "false") }
-                if b["_source"] == "false" || b["_source"] == "true" { b["_source"] = json!(b["_source"] == "true") }
-                Response::ok(self.view(who, i, Need::Read)?.search(&b)?)
+                p.search(&mut b)?;
+                Response::ok(or_nothing(false, &p, self.view(who, i, Need::Read).and_then(|v| v.search_with(b, &p)))?)
             }
             ("GET" | "POST", [i, "_count"]) => {
-                p.check(path, &[])?;
-                let b = json_body(&r.body)?;
-                if let Some(k) = b.as_object().into_iter().flat_map(|o| o.keys()).find(|k| *k != "query") { return Err(EsError::parse(format!("request does not support [{k}]"))) }
-                Response::ok(json!({"count": self.view(who, i, Need::Read)?.count(b.get("query"))?, "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0}}))
+                p.check(path, &[&QUERY[..], &["routing"]].concat())?;
+                let query = self.query_of(&r.body, &p, path)?;
+                Response::ok(json!({"count": self.view(who, i, Need::Read)?.count(query.as_ref())?, "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0}}))
             }
+            ("GET" | "POST", [i, "_explain", id]) => {
+                p.check(path, &[&QUERY[..], &SOURCE, &["routing"]].concat())?;
+                let query = self.query_of(&r.body, &p, path)?.ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: query is missing;"))?;
+                let view = self.view(who, i, Need::Read)?;
+                let Some(e) = search::explain(&view.ix, id, &query, view.only.as_ref())? else { return Response::with(404, json!({"_index": i, "_id": id, "matched": false})) };
+                let mut out = json!({"_index": i, "_id": id, "matched": crate::explain::matched(&e), "explanation": e});
+                if SOURCE.iter().any(|k| p.get(k).is_some()) { out["get"] = p.shown()?.embed(id, view.get(id, p.get("routing"))?, &view.ix.mapping())? }
+                Response::ok(out)
+            }
+            ("GET" | "POST", [i, "_validate", "query"]) => {
+                p.check(path, &[&QUERY[..], &["explain", "rewrite", "all_shards"]].concat())?;
+                let ix = self.index(who, i, Need::Read).or_else(|_| self.index(who, i, Need::Metadata))?;
+                let body = if r.body.is_empty() { json!({"query": p.query()?.unwrap_or(json!({"match_all": {}}))}) } else { json_body(&r.body)? };
+                Response::ok(info::validate(&ix, &body, p.flag("explain")? || p.flag("rewrite")? || p.flag("all_shards")?, p.flag("all_shards")?)?)
+            }
+            ("GET" | "POST", [i, "_field_caps"]) => {
+                p.check(path, &["fields", "include_unmapped", "include_empty_fields", "filters", "types"])?;
+                if p.get("include_empty_fields") == Some("false") { return Err(EsError::unsupported("[include_empty_fields=false]")) }
+                let body = json_body(&r.body)?;
+                if let Some(k) = body.as_object().into_iter().flat_map(|o| o.keys()).find(|k| *k != "fields") { return Err(EsError::unsupported(format!("[{k}] in [_field_caps]"))) }
+                let fields = match &body["fields"] { Value::Null => p.list("fields"), Value::String(s) => vec![s.as_str()], Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), _ => return Err(EsError::parse("[fields] must be a name or a list of names")) };
+                if fields.is_empty() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no fields specified;")) }
+                // Whoever sees only some of the records doesn't hear about the fields of the others.
+                let ix = match self.view(who, i, Need::Read) { Ok(v) if v.only.is_none() => v.ix, _ => self.index(who, i, Need::Metadata)? };
+                ix.check_open()?;
+                Response::ok(info::field_caps(i, &ix.mapping(), &fields, &p.list("filters"), &p.list("types"))?)
+            }
+            ("GET", [i, "_stats", rest @ ..]) if rest.len() < 2 => {
+                p.check(path, &["level", "forbid_closed_indices"])?;
+                if p.get("level").is_some_and(|l| l == "shards") { return Err(EsError::unsupported("[level=shards]")) }
+                let metrics: Vec<&str> = rest.iter().flat_map(|m| m.split(',')).collect();
+                let ix = self.index(who, i, Need::Monitor)?;
+                ix.check_open()?;
+                Response::ok(info::stats(&ix, &metrics, path)?)
+            }
+            ("POST", [i, "_close"]) => {
+                p.check(path, &[])?;
+                let ix = self.index(who, i, Need::Manage)?;
+                let was_open = !ix.is_closed();
+                if was_open { ix.set_closed(true)? }
+                Response::ok(json!({"acknowledged": true, "shards_acknowledged": was_open, "indices": if was_open { json!({*i: {"closed": true}}) } else { json!({}) }}))
+            }
+            ("POST", [i, "_open"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Manage)?; if ix.is_closed() { ix.set_closed(false)? } Response::ok(json!({"acknowledged": true, "shards_acknowledged": true})) }
             ("POST", [i, "_delete_by_query"]) => self.delete_by_query(&*{ self.index(who, i, Need::Write)?; self.index(who, i, Need::Read)? }, &need_body(&r.body)?, &p, path),
-            ("GET" | "HEAD", [i, "_mapping"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Metadata)?; Response::ok(json!({ix.name.clone(): {"mappings": ix.mapping().json}})) }
+            ("GET" | "HEAD", [i, "_mapping"]) => { p.check(path, &[])?; let ix = match self.index(who, i, Need::Metadata) { Err(e) if e.status == 404 && p.flag("ignore_unavailable")? && p.get("allow_no_indices") != Some("false") => return Response::ok(json!({})), ix => ix? }; Response::ok(json!({ix.name.clone(): {"mappings": ix.mapping().json}})) }
             ("PUT" | "POST", [i, "_mapping"]) => { p.check(path, &[])?; self.index(who, i, Need::Manage)?.put_mapping(&need_body(&r.body)?)?; Response::ok(json!({"acknowledged": true})) }
             ("GET", [i, "_settings"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Metadata)?; Response::ok(json!({ix.name.clone(): {"settings": settings(&ix)}})) }
             ("PUT", [i, "_settings"]) => {
@@ -227,22 +343,27 @@ impl Engine {
                 let ix = self.index(who, i, Need::Manage)?;
                 let body = need_body(&r.body)?;
                 let new = crate::mapping::normalise_settings(Some(body.get("settings").unwrap_or(&body)))?;
-                // The first two do nothing here, as when creating an index.
-                if let Some((k, _)) = new.as_object().into_iter().flatten().find(|(k, _)| !["refresh_interval", "number_of_replicas", "default_pipeline"].contains(&k.as_str())) { return Err(EsError::bad(format!("Can't update non dynamic settings [[index.{k}]] for open indices [[{i}]]"))) }
+                if let Some((k, _)) = new.as_object().into_iter().flatten().find(|(k, _)| !crate::mapping::can_change(k)) { return Err(EsError::bad(format!("Can't update non dynamic settings [[index.{k}]] for open indices [[{i}]]"))) }
                 if let Some(n) = new["default_pipeline"].as_str().filter(|n| *n != "_none") { self.processors.check(n)? }
                 ix.put_settings(&new)?;
                 Response::ok(json!({"acknowledged": true}))
             }
             (_, [i, "_doc" | "_create", id]) => self.document(m, i, Some(id), parts[1] == "_create", r, &p),
             ("POST", [i, "_doc"]) => self.document(m, i, None, false, r, &p),
-            ("GET", [i, "_source", id]) => { p.check(path, &["_source", "_source_includes", "_source_excludes", "realtime"])?; let f = source_params(&p)?; match self.view(who, i, Need::Read)?.get(id)? { Some(d) => Response::ok(f.apply(d.source).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{i}]/[{id}]"))) } }
+            ("GET" | "HEAD", [i, "_source", id]) => {
+                p.check(path, &["_source", "_source_includes", "_source_excludes", "realtime", "refresh", "routing"])?;
+                match self.view(who, i, Need::Read)?.get(id, p.get("routing"))? { Some(d) => Response::ok(p.shown()?.source.apply(d.source).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{i}]/[{id}]"))) }
+            }
             ("POST", [i, "_update", id]) => {
-                p.check(path, &["refresh", "retry_on_conflict"])?;
-                let ix = self.index_for_writing(who, i)?;
+                p.check(path, &["refresh", "retry_on_conflict", "routing", "if_seq_no", "if_primary_term", "_source", "_source_includes", "_source_excludes"])?;
+                let (ix, body) = (self.index_for_writing(who, i)?, need_body(&r.body)?);
+                let shown = body.get("_source").cloned().or(p.source()).map(|s| Shown::parse(Some(&s), None)).transpose()?.filter(|s| !s.source.off);
                 let mut w = ix.begin()?;
-                let done = w.update(id, &need_body(&r.body)?)?;
+                let done = w.update(id, &body, p.how()?)?;
+                let mut out = written(i, &done, &p);
+                if let Some(s) = shown { out["get"] = s.embed(id, w.get(id)?, &ix.mapping())? }
                 w.finish(p.refresh()?)?;
-                Response::with(write_status(&done), written(i, &done, &p))
+                Response::with(write_status(&done), out)
             }
             (_, ["_security", rest @ ..]) => self.security(m, rest, r, &p, path),
             (_, ["_ingest", "pipeline", rest @ ..]) => self.pipelines(m, rest, r, &p, path),
@@ -260,32 +381,43 @@ impl Engine {
         }
     }
 
+    /// The query of a request that has nothing but a query, in its body or in its URL.
+    fn query_of(&self, body: &[u8], p: &Params, path: &str) -> Res<Option<Value>> {
+        let b = json_body(body)?;
+        if let Some(k) = b.as_object().ok_or_else(|| EsError::parse("the request must be a JSON object"))?.keys().find(|k| *k != "query") { return Err(EsError::parse(format!("request does not support [{k}]"))) }
+        if !body.is_empty() && let Some(k) = QUERY.iter().find(|k| p.get(k).is_some()) { return Err(EsError::bad(format!("request [{path}] contains unrecognized parameter: [{k}]"))) }
+        Ok(b.get("query").cloned().or(p.query()?))
+    }
+
     fn document(&self, m: &str, i: &str, id: Option<&str>, create: bool, r: &Request, p: &Params) -> Res<Response> {
         match m {
             "PUT" | "POST" => {
-                p.check(&r.path, &["refresh", "op_type", "pipeline"])?;
+                p.check(&r.path, &["refresh", "op_type", "pipeline", "routing", "if_seq_no", "if_primary_term"])?;
                 let op = match p.get("op_type") { _ if create => OpType::Create, Some("create") => OpType::Create, None | Some("index") => OpType::Index, Some(x) => return Err(EsError::bad(format!("opType must be 'create' or 'index', found: [{x}]"))) };
-                let refresh = p.refresh()?;
+                let (refresh, how) = (p.refresh()?, p.how()?);
+                if op == OpType::Create && how.if_seq.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
                 let mut body = need_body(&r.body)?;
                 let ix = self.index_for_writing(&r.who, i)?;
                 let id = id.map_or_else(|| self.new_id(), str::to_string);
                 if let Some(name) = pipeline(p.get("pipeline"), &ix) { body = self.processors.run(&name, &[Incoming { index: i, id: &id, source: &body }]).remove(0)? }
                 let mut w = ix.begin()?;
-                let done = w.put(&id, &body, op)?;
+                let done = w.put(&id, &body, op, how)?;
                 w.finish(refresh)?;
                 Response::with(write_status(&done), written(i, &done, &p))
             }
             "GET" | "HEAD" if !create => {
-                p.check(&r.path, &["_source", "_source_includes", "_source_excludes", "realtime", "refresh"])?;
-                let (f, id) = (source_params(p)?, id.unwrap());
-                let doc = self.view(&r.who, i, Need::Read)?.get(id)?;
-                Response::with(if doc.is_some() { 200 } else { 404 }, found(i, id, doc, &f))
+                p.check(&r.path, &[&SOURCE[..], &["realtime", "refresh", "routing", "version"]].concat())?;
+                let (shown, id) = (p.shown()?, id.unwrap());
+                let view = self.view(&r.who, i, Need::Read)?;
+                let doc = view.get(id, p.get("routing"))?;
+                if let (Some(d), Some(v)) = (&doc, p.number("version")?) && d.version != v { return Err(conflict(format!("[{id}]: version conflict, current version [{}] is different than the one provided [{v}]", d.version))) }
+                Response::with(if doc.is_some() { 200 } else { 404 }, shown.show(i, id, doc, &view.ix.mapping())?)
             }
             "DELETE" if !create => {
-                p.check(&r.path, &["refresh"])?;
+                p.check(&r.path, &["refresh", "routing", "if_seq_no", "if_primary_term"])?;
                 let ix = self.index(&r.who, i, Need::Write)?;
                 let mut w = ix.begin()?;
-                let done = w.delete(id.unwrap())?;
+                let done = w.delete(id.unwrap(), p.how()?)?;
                 w.finish(p.refresh()?)?;
                 Response::with(write_status(&done), written(i, &done, &p))
             }
@@ -294,17 +426,17 @@ impl Engine {
     }
 
     fn bulk(&self, who: &Access, default: Option<&str>, body: &[u8], p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["refresh", "pipeline"])?;
+        p.check(path, &["refresh", "pipeline", "routing", "_source", "_source_includes", "_source_excludes"])?;
         let (refresh, started) = (p.refresh()?, std::time::Instant::now());
         // Read the whole request before changing anything, so a malformed one does nothing.
         let mut ops = vec![];
         let mut lines = body.split(|b| *b == b'\n').enumerate().filter(|(_, l)| !l.iter().all(u8::is_ascii_whitespace));
         while let Some((n, line)) = lines.next() {
-            let bad = |why: &str| EsError::bad(format!("Malformed action/metadata line [{}]: {why}", n + 1));
+            let bad = |why: &str| EsError::bad(format!("Malformed action/metadata line [{}], {why}", n + 1));
             let head: Value = serde_json::from_slice(line).map_err(|e| bad(&e.to_string()))?;
-            let Some((action, meta)) = head.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) else { return Err(bad("expected one of index, create, update, delete")) };
+            let Some((action, meta)) = head.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) else { return Err(bad("expected FIELD_NAME but found [END_OBJECT]")) };
             let action = match action.as_str() { "index" => "index", "create" => "create", "update" => "update", "delete" => "delete", x => return Err(bad(&format!("unknown action [{x}]"))) };
-            for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias", "pipeline"].contains(&k.as_str()) { return Err(bad(&format!("Speir doesn't support [{k}]"))) } }
+            for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias", "pipeline", "routing", "if_seq_no", "if_primary_term", "_source"].contains(&k.as_str()) { return Err(bad(&format!("Speir doesn't support [{k}]"))) } }
             if meta["require_alias"] == true { return Err(EsError::unsupported("[require_alias]: it has no aliases")) }
             let index = meta["_index"].as_str().or(default).ok_or_else(|| bad("index is missing"))?.to_string();
             let id = match &meta["_id"] { Value::Null => None, Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[_id] must be a string")) };
@@ -316,7 +448,12 @@ impl Engine {
                 serde_json::from_slice(line).map_err(|e| EsError::bad(format!("line {} isn't valid JSON: {e}", n + 1)))?
             };
             let id = id.or_else(|| Some(self.new_id()));
-            ops.push(Op { action, index, id, pipeline, body });
+            let routing = match &meta["routing"] { Value::Null => p.get("routing").map(str::to_string), Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[routing] must be a string")) };
+            let number = |k: &str| -> Res<Option<u64>> { match &meta[k] { Value::Null => Ok(None), v => v.as_u64().map(Some).ok_or_else(|| bad(&format!("[{k}] must be a whole number"))) } };
+            let if_seq = if_seq(number("if_seq_no")?, number("if_primary_term")?)?;
+            if action == "create" && if_seq.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
+            let shown = if action != "update" { None } else { body.get("_source").or(meta.get("_source")).cloned().or(p.source()).map(|s| Shown::parse(Some(&s), None)).transpose()?.filter(|s| !s.source.off) };
+            ops.push(Op { action, index, id, pipeline, routing, if_seq, shown, body });
         }
         if ops.is_empty() { return Err(EsError::parse("request body is required")) }
         // Each index's writes happen in order under one lock and are made durable together.
@@ -326,13 +463,13 @@ impl Engine {
         let mut errors = false;
         for (name, which) in &by_index {
             let only_deletes = which.iter().all(|n| ops[*n].action == "delete");
-            let ix = if only_deletes { self.index(who, name, Need::Write) } else { self.index_for_writing(who, name) };
+            let ix = if only_deletes { self.index(who, name, Need::Write) } else { self.index_for_writing(who, name) }.and_then(|ix| ix.check_open().map(|_| ix));
             // Before taking the index's write lock: a processor can be slow.
             let refused = ix.as_ref().map(|ix| self.process(ix, &mut ops, which)).unwrap_or_default();
-            let mut item = |n: usize, r: Res<Written>| {
+            let mut item = |n: usize, r: Res<(Written, Option<Value>)>| {
                 let op = &ops[n];
-                let mut v = match &r { Ok(w) => written(name, w, p), Err(e) => { errors = true; json!({"_index": name, "_id": op.id, "error": e.body()}) } };
-                v["status"] = json!(match &r { Ok(w) => write_status(w), Err(e) => e.status });
+                let mut v = match &r { Ok((w, None)) => written(name, w, p), Ok((w, Some(get))) => { let mut v = written(name, w, p); v["get"] = get.clone(); v } Err(e) => { errors = true; json!({"_index": name, "_id": op.id, "error": e.body()}) } };
+                v["status"] = json!(match &r { Ok((w, _)) => write_status(w), Err(e) => e.status });
                 items[n] = json!({op.action: v});
             };
             let ix = match ix { Ok(ix) => ix, Err(e) => { for n in which { item(*n, Err(e.clone())) } continue } };
@@ -341,7 +478,9 @@ impl Engine {
                 let op = &ops[*n];
                 if let Some(e) = refused.get(n) { item(*n, Err(e.clone())); continue }
                 let id = op.id.as_deref().expect("every operation has an id by now");
-                item(*n, match op.action { "delete" => w.delete(id), "update" => w.update(id, &op.body), "create" => w.put(id, &op.body, OpType::Create), _ => w.put(id, &op.body, OpType::Index) });
+                let how = How { routing: op.routing.as_deref(), if_seq: op.if_seq };
+                let done = match op.action { "delete" => w.delete(id, how), "update" => w.update(id, &op.body, how), "create" => w.put(id, &op.body, OpType::Create, how), _ => w.put(id, &op.body, OpType::Index, how) };
+                item(*n, done.and_then(|d| Ok((d, op.shown.as_ref().map(|s| s.embed(id, w.get(id)?, &ix.mapping())).transpose()?))));
             }
             w.finish(refresh)?;
         }
@@ -369,7 +508,7 @@ impl Engine {
             ("POST" | "PUT", ["api_key"]) => {
                 p.check(path, &["refresh"])?;
                 let names: Vec<String> = self.each().iter().map(|i| i.name.clone()).collect();
-                Response::ok(self.keys.create(&need_body(&r.body)?, |index, q| self.find(index).and_then(|ix| search::count(&ix, Some(q))).map(|_| ()), &names)?)
+                Response::ok(self.keys.create(&need_body(&r.body)?, |index, q| self.find(index).and_then(|ix| search::count(&ix, Some(q), None)).map(|_| ()), &names)?)
             }
             ("GET", ["api_key"]) => { p.check(path, &["id", "name", "owner"])?; Response::ok(self.keys.list(p.get("id"), p.get("name"))?) }
             ("DELETE", ["api_key"]) => { p.check(path, &[])?; Response::ok(self.keys.delete(&need_body(&r.body)?)?) }
@@ -400,23 +539,24 @@ impl Engine {
     }
 
     fn mget(&self, who: &Access, default: Option<&str>, body: &Value, p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["_source", "_source_includes", "_source_excludes", "realtime"])?;
-        let common = source_params(p)?;
+        p.check(path, &[&SOURCE[..], &["realtime", "refresh", "routing"]].concat())?;
+        let common = p.shown()?;
         let list: Vec<Value> = match (body["ids"].as_array(), body["docs"].as_array()) { (Some(ids), None) => ids.iter().map(|i| json!({"_id": i})).collect(), (None, Some(d)) => d.clone(), (None, None) => vec![], _ => return Err(EsError::parse("[_mget] needs either [ids] or [docs]")) };
         if list.is_empty() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no documents to get;")) }
         let mut docs = vec![];
         for d in list {
-            if let Some(k) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["_index", "_id", "_source"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_mget]"))) }
-            let index = d["_index"].as_str().or(default).ok_or_else(|| EsError::bad("index is missing"))?;
-            let id = d["_id"].as_str().map(str::to_string).or_else(|| d["_id"].as_i64().map(|n| n.to_string())).ok_or_else(|| EsError::bad("id is missing"))?;
-            let own = d.get("_source").map(|s| search::SourceFilter::parse(Some(s))).transpose()?;
-            docs.push(match self.view(who, index, Need::Read).and_then(|v| v.get(&id)) { Ok(doc) => found(index, &id, doc, own.as_ref().unwrap_or(&common)), Err(e) => json!({"_index": index, "_id": id, "error": e.body()}) });
+            if let Some(k) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["_index", "_id", "_source", "routing", "stored_fields"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_mget]"))) }
+            let index = d["_index"].as_str().or(default).ok_or_else(|| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: index is missing for doc {};", docs.len())))?;
+            let id = d["_id"].as_str().map(str::to_string).or_else(|| d["_id"].as_i64().map(|n| n.to_string())).ok_or_else(|| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: id is missing for doc {};", docs.len())))?;
+            let own = (d.get("_source").is_some() || d.get("stored_fields").is_some()).then(|| Shown::parse(d.get("_source"), d.get("stored_fields"))).transpose()?;
+            let routing = d["routing"].as_str().map(str::to_string).or_else(|| d["routing"].as_i64().map(|n| n.to_string())).or(p.get("routing").map(str::to_string));
+            docs.push(match self.view(who, index, Need::Read).and_then(|v| own.as_ref().unwrap_or(&common).show(index, &id, v.get(&id, routing.as_deref())?, &v.ix.mapping())) { Ok(doc) => doc, Err(e) => json!({"_index": index, "_id": id, "error": e.body()}) });
         }
         Response::ok(json!({"docs": docs}))
     }
 
     fn msearch(&self, who: &Access, default: Option<&str>, body: &[u8], p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["max_concurrent_searches"])?;
+        p.check(path, &["max_concurrent_searches", "rest_total_hits_as_int", "routing"])?;
         let lines: Vec<&[u8]> = body.split(|b| *b == b'\n').collect();
         let lines = lines.strip_suffix(&[&b""[..]]).unwrap_or(&lines);
         if lines.is_empty() || !lines.len().is_multiple_of(2) { return Err(EsError::parse("[_msearch] needs a header line and a body line for each search")) }
@@ -424,20 +564,21 @@ impl Engine {
         let responses: Vec<Value> = lines.chunks(2).map(|c| {
             let run = || -> Res<Value> {
                 let head = json_body(c[0])?;
-                for k in head.as_object().into_iter().flat_map(|o| o.keys()) { if k != "index" && !HARMLESS.contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in an [_msearch] header"))) } }
+                for k in head.as_object().into_iter().flat_map(|o| o.keys()) { if k != "index" && k != "routing" && !HARMLESS.contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in an [_msearch] header"))) } }
                 let name = match &head["index"] { Value::String(s) => Some(s.as_str()), Value::Array(a) if a.len() == 1 => a[0].as_str(), Value::Null => default, _ => return Err(EsError::unsupported("several indexes in one search")) };
-                let mut r = self.view(who, name.ok_or_else(|| EsError::bad("index is missing"))?, Need::Read)?.search(&json_body(c[1])?)?;
+                let mut r = or_nothing(head["ignore_unavailable"] == true, p, self.view(who, name.ok_or_else(|| EsError::unsupported("searching every index at once"))?, Need::Read).and_then(|v| v.search_with(json_body(c[1])?, p)))?;
                 r["status"] = json!(200);
                 Ok(r)
             };
             // One malformed search fails the whole request; one that can't run only fails itself.
-            run().or_else(|e| if e.kind == "parsing_exception" { Err(e) } else { Ok(e.response()) })
+            run().or_else(|e| if e.kind == "parsing_exception" || e.reason.starts_with("[rest_total_hits_as_int]") { Err(e) } else { Ok(e.response()) })
         }).collect::<Res<_>>()?;
         Response::ok(json!({"took": started.elapsed().as_millis() as u64, "responses": responses}))
     }
 
     fn delete_by_query(&self, ix: &Index, body: &Value, p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["refresh", "conflicts", "wait_for_completion"])?;
+        p.check(path, &["refresh", "conflicts", "wait_for_completion", "routing"])?;
+        ix.check_open()?;
         if p.get("wait_for_completion") == Some("false") { return Err(EsError::unsupported("[wait_for_completion=false]")) }
         if let Some(k) = body.as_object().into_iter().flat_map(|o| o.keys()).find(|k| *k != "query") { return Err(EsError::unsupported(format!("[{k}] in [_delete_by_query]"))) }
         let query = body.get("query").ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: query is missing;"))?;
@@ -445,18 +586,26 @@ impl Engine {
         let ids = search::ids(ix, query)?;
         let mut w = ix.begin()?;
         let mut deleted = 0;
-        for id in &ids { deleted += (w.delete(id)?.result == "deleted") as u64 }
+        for id in &ids { deleted += (w.delete(id, How { routing: Some(""), ..How::default() })?.result == "deleted") as u64 }
         w.finish(p.refresh()?)?;
         Response::ok(json!({"took": started.elapsed().as_millis() as u64, "timed_out": false, "total": ids.len(), "deleted": deleted, "batches": 1, "version_conflicts": 0, "noops": 0, "retries": {"bulk": 0, "search": 0}, "throttled_millis": 0, "requests_per_second": -1.0, "throttled_until_millis": 0, "failures": []}))
     }
 
     fn analyze(&self, ix: Option<&Index>, b: &Value) -> Res<Response> {
-        if let Some(k) = b.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["analyzer", "text", "field"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_analyze]"))) }
+        if let Some(k) = b.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["analyzer", "text", "field", "normalizer"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_analyze]"))) }
         let mapping = ix.map(|i| i.mapping());
-        let of_field = b["field"].as_str().and_then(|f| match &mapping.as_ref()?.field(f)?.ty { crate::mapping::Type::Text { analyzer, .. } => Some(analyzer.clone()), _ => Some("keyword".into()) });
+        let texts = match &b["text"] { Value::String(s) => vec![s.as_str()], Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), _ => return Err(EsError::bad("[text] is missing")) };
+        let field = b["field"].as_str().and_then(|f| mapping.as_ref()?.field(f));
+        let normalizer = match (b["normalizer"].as_str(), field.as_ref().map(|f| &f.ty)) { (Some(n), _) => Some(n), (None, Some(crate::mapping::Type::Keyword { normalizer, .. })) if b["analyzer"].is_null() => normalizer.as_deref(), _ => None };
+        if let Some(n) = normalizer {
+            let m = mapping.as_ref().ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: index is required if normalizer is specified;"))?;
+            if !m.analyzers.has_normalizer(n) { return Err(EsError::bad(format!("failed to find normalizer under [{n}]"))) }
+            let tokens: Vec<Value> = texts.iter().enumerate().map(|(i, t)| json!({"token": m.analyzers.normalize(n, t), "start_offset": 0, "end_offset": t.encode_utf16().count(), "type": "word", "position": i})).collect();
+            return Response::ok(json!({"tokens": tokens}));
+        }
+        let of_field = field.map(|f| match &f.ty { crate::mapping::Type::Text { analyzer, .. } => analyzer.clone(), _ => "keyword".into() });
         let name = b["analyzer"].as_str().map(str::to_string).or(of_field).unwrap_or_else(|| "standard".into());
         let analyzer = match &mapping { Some(m) => m.analyzers.get(&name), None => crate::analysis::Analyzers::from_settings(None)?.get(&name) }.map_err(|e| EsError::bad(e.reason))?;
-        let texts = match &b["text"] { Value::String(s) => vec![s.as_str()], Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), _ => return Err(EsError::bad("[text] is missing")) };
         let tokens: Vec<Value> = texts.iter().flat_map(|text| {
             // Offsets count UTF-16 units, as Java and JavaScript strings do.
             let units = |to: usize| text[..to].encode_utf16().count();
@@ -469,6 +618,7 @@ impl Engine {
         p.check(path, &["format", "v", "bytes", "s", "h"])?;
         for k in ["s", "h"] { if p.get(k).is_some() { return Err(EsError::unsupported(format!("[{k}] in [_cat/indices]"))) } }
         let rows: Vec<Map<String, Value>> = self.each().iter().filter(|i| who.to(&i.name, Need::Monitor).is_ok()).map(|i| {
+            if i.is_closed() { return [("health", "green"), ("status", "close"), ("index", &i.name), ("uuid", &i.uuid), ("pri", "1"), ("rep", "0")].into_iter().map(|(k, v)| (k.to_string(), json!(v))).chain(["docs.count", "docs.deleted", "store.size", "pri.store.size"].map(|k| (k.to_string(), Value::Null))).collect() }
             let (s, size) = (i.searcher(), i.size_bytes().to_string());
             let deleted: u64 = s.segment_readers().iter().map(|r| r.num_deleted_docs() as u64).sum();
             [("health", "green".into()), ("status", "open".into()), ("index", i.name.clone()), ("uuid", i.uuid.clone()), ("pri", "1".into()), ("rep", "0".into()), ("docs.count", s.num_docs().to_string()), ("docs.deleted", deleted.to_string()), ("store.size", size.clone()), ("pri.store.size", size)].into_iter().map(|(k, v)| (k.to_string(), Value::String(v))).collect()
@@ -484,20 +634,19 @@ impl Engine {
 fn settings(ix: &Index) -> Value {
     // As they were sent, also the ones that do nothing here.
     let mut s = json!({"number_of_shards": "1", "number_of_replicas": "0", "uuid": ix.uuid, "provided_name": ix.name});
-    for (k, v) in ix.mapping().settings.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) { s[k] = if v.is_object() || v.is_string() { v.clone() } else { json!(v.to_string()) } }
+    for (k, v) in ix.mapping().settings.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) {
+        let (mut at, mut names) = (&mut s, k.split('.').peekable());
+        while let Some(n) = names.next() { if names.peek().is_some() { if !at[n].is_object() { at[n] = json!({}) } at = &mut at[n] } else { at[n] = if v.is_object() || v.is_string() { v.clone() } else { json!(v.to_string()) } } }
+    }
     json!({"index": s})
 }
 /// The processor for a record: the one the request names, or else the index's own. `_none` is none.
 fn pipeline(asked: Option<&str>, ix: &Index) -> Option<String> {
     match asked { Some("_none") => None, Some(p) => Some(p.into()), None => ix.mapping().default_pipeline().map(str::to_string) }
 }
-fn source_params(p: &Params) -> Res<search::SourceFilter> {
-    let v = match (p.get("_source"), p.get("_source_includes"), p.get("_source_excludes")) { (Some("false"), ..) => json!(false), (None | Some("true" | ""), None, None) => json!(true), (s, i, e) => json!({"includes": i.or(s.filter(|s| *s != "true")), "excludes": e}) };
-    search::SourceFilter::parse(Some(&v))
-}
-fn found(index: &str, id: &str, doc: Option<crate::index::Found>, f: &search::SourceFilter) -> Value {
-    match doc {
-        None => json!({"_index": index, "_id": id, "found": false}),
-        Some(d) => { let mut v = json!({"_index": index, "_id": id, "_version": d.version, "_seq_no": d.seq, "_primary_term": 1, "found": true}); if let Some(s) = f.apply(d.source) { v["_source"] = s } v }
-    }
+/// With `ignore_unavailable`, searching an index that isn't there or is closed finds nothing.
+fn or_nothing(ignore: bool, p: &Params, r: Res<Value>) -> Res<Value> {
+    let ignore = (ignore || p.flag("ignore_unavailable")?) && p.get("allow_no_indices") != Some("false");
+    let total = if p.flag("rest_total_hits_as_int")? { json!(0) } else { json!({"value": 0, "relation": "eq"}) };
+    match r { Err(e) if ignore && ["index_not_found_exception", "index_closed_exception"].contains(&e.kind) => Ok(json!({"took": 0, "timed_out": false, "_shards": {"total": 0, "successful": 0, "skipped": 0, "failed": 0}, "hits": {"total": total, "max_score": 0.0, "hits": []}})), r => r }
 }

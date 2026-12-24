@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 use tantivy::indexer::{IndexWriterOptions, LogMergePolicy};
@@ -29,6 +30,8 @@ pub struct Index {
     /// Always replaced before the mapping, so whoever reads the mapping first gets a searcher that has its fields.
     core: RwLock<Arc<Core>>,
     mapping: RwLock<Arc<Mapping>>,
+    /// `_close`d: it keeps its records, but they can't be read or changed until `_open`.
+    closed: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -59,6 +62,7 @@ impl Core {
 struct Pending {
     version: u64,
     seq: u64,
+    routing: Option<String>,
     /// `None` when deleted.
     source: Option<Arc<str>>,
 }
@@ -80,8 +84,19 @@ struct State {
     replaying: bool,
 }
 
+/// One write, as it's in the log.
+struct Op<'a> { id: &'a str, version: u64, seq: u64, routing: Option<&'a str> }
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum OpType { Index, Create }
+
+/// What a write needs besides the record.
+#[derive(Clone, Copy, Default)]
+pub struct How<'a> {
+    pub routing: Option<&'a str>,
+    /// Only write if the record is still at this number, in this primary term. The term is always 1 here.
+    pub if_seq: Option<(u64, u64)>,
+}
 
 pub struct Written {
     pub id: String,
@@ -93,7 +108,14 @@ pub struct Written {
 pub struct Found {
     pub version: u64,
     pub seq: u64,
+    pub routing: Option<String>,
     pub source: Value,
+}
+
+/// The values of one of a record's keyword columns, in order.
+pub fn words(searcher: &Searcher, column: &str, addr: tantivy::DocAddress) -> Res<Vec<String>> {
+    let Some(c) = searcher.segment_reader(addr.segment_ord).fast_fields().str(column)? else { return Ok(vec![]) };
+    c.ords().values_for_doc(addr.doc_id).map(|o| { let mut s = String::new(); c.ord_to_str(o, &mut s)?; Ok(s) }).collect()
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> { File::open(dir)?.sync_all() }
@@ -127,7 +149,7 @@ impl Index {
     pub fn open(root: &Path, name: &str) -> Res<Self> {
         let dir = root.join(name);
         let meta: Value = serde_json::from_slice(&fs::read(dir.join("meta.json"))?).map_err(EsError::internal)?;
-        let mapping = Mapping::load(&meta)?;
+        let (mapping, rebuild) = Mapping::load(&meta).map_err(|e| EsError::internal(format!("[{name}]: {}", e.reason)))?;
         let data = meta["data"].as_str().ok_or_else(|| EsError::internal(format!("[{name}] has no data folder in its meta.json")))?;
         for e in fs::read_dir(&dir)? {
             // Left over from a crash while the index was being rebuilt.
@@ -138,7 +160,11 @@ impl Index {
         let payload = core.tantivy.load_metas()?.payload.unwrap_or_else(|| "0:0".into());
         let (generation, next_seq) = payload.split_once(':').and_then(|(g, s)| Some((g.parse().ok()?, s.parse().ok()?))).ok_or_else(|| EsError::internal(format!("[{name}] has an unreadable commit marker {payload:?}")))?;
         let state = State { writer: None, wal: None, generation, next_seq, pending: HashMap::new(), pending_bytes: 0, dirty: false, last_write: Instant::now(), failed: None, deleted: false, replaying: false };
-        let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), state: Mutex::new(state) };
+        let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state) };
+        if rebuild {
+            eprintln!("[{name}] was written by an earlier version of Speir, so it's being rebuilt");
+            index.grow(&mut *index.state.lock().unwrap(), (*index.mapping()).clone())?;
+        }
         index.replay()?;
         Ok(index)
     }
@@ -156,7 +182,21 @@ impl Index {
         Ok(s)
     }
 
-    pub fn begin(&self) -> Res<Write_<'_>> { Ok(Write_ { state: self.lock()?, index: self, searcher: self.searcher() }) }
+    pub fn is_closed(&self) -> bool { self.closed.load(Ordering::Relaxed) }
+    pub fn check_open(&self) -> Res<()> {
+        if !self.is_closed() { return Ok(()) }
+        let mut e = EsError::new(400, "index_closed_exception", "closed");
+        e.index = Some(self.name.clone());
+        Err(e)
+    }
+    pub fn set_closed(&self, closed: bool) -> Res<()> {
+        let mut state = self.lock()?;
+        self.commit(&mut state)?;
+        let before = self.closed.swap(closed, Ordering::Relaxed);
+        self.save_meta(&self.mapping(), &self.core().data).inspect_err(|_| self.closed.store(before, Ordering::Relaxed))
+    }
+
+    pub fn begin(&self) -> Res<Write_<'_>> { self.check_open()?; Ok(Write_ { state: self.lock()?, index: self, searcher: self.searcher() }) }
 
     /// Current state of a record, including writes that aren't searchable yet.
     pub fn get(&self, id: &str) -> Res<Option<Found>> {
@@ -167,10 +207,10 @@ impl Index {
     fn current(&self, state: &State, searcher: &Searcher, id: &str) -> Res<Option<Found>> {
         if let Some(p) = state.pending.get(id) {
             let Some(s) = &p.source else { return Ok(None) };
-            return Ok(Some(Found { version: p.version, seq: p.seq, source: serde_json::from_str(s).map_err(EsError::internal)? }));
+            return Ok(Some(Found { version: p.version, seq: p.seq, routing: p.routing.clone(), source: serde_json::from_str(s).map_err(EsError::internal)? }));
         }
         let Some((addr, version, seq)) = self.lookup(searcher, id)? else { return Ok(None) };
-        Ok(Some(Found { version, seq, source: self.source(searcher, addr)?.1 }))
+        Ok(Some(Found { version, seq, routing: words(searcher, mapping::ROUTING, addr)?.pop(), source: self.source(searcher, addr)?.1 }))
     }
 
     /// (id, source) of a stored record.
@@ -226,9 +266,9 @@ impl Index {
                 // A record without its newline was cut off by the crash, so it was never acknowledged.
                 if !line.ends_with('\n') { break }
                 let op: Value = serde_json::from_str(&line).map_err(|e| EsError::internal(format!("{}: damaged log record: {e}", path.display())))?;
-                let (id, version, seq) = (op["id"].as_str().unwrap_or_default(), op["v"].as_u64().unwrap_or(1), op["n"].as_u64().unwrap_or(0));
-                self.apply(&mut state, id, version, seq, op["s"].as_str().map(Into::into))?;
-                state.next_seq = state.next_seq.max(seq + 1);
+                let write = Op { id: op["id"].as_str().unwrap_or_default(), version: op["v"].as_u64().unwrap_or(1), seq: op["n"].as_u64().unwrap_or(0), routing: op["r"].as_str() };
+                self.apply(&mut state, &write, op["s"].as_str().map(Into::into))?;
+                state.next_seq = state.next_seq.max(write.seq + 1);
                 replayed += 1;
             }
         }
@@ -242,26 +282,31 @@ impl Index {
     }
 
     /// Give a write to Tantivy. The log already has it, or is being replayed.
-    fn apply(&self, state: &mut State, id: &str, version: u64, seq: u64, source: Option<Arc<str>>) -> Res<()> {
+    fn apply(&self, state: &mut State, op: &Op, source: Option<Arc<str>>) -> Res<()> {
         let doc = match &source {
             None => None,
             Some(s) => {
                 let value: Value = serde_json::from_str(s).map_err(EsError::internal)?;
-                Some(self.build(state, id, &value)?)
+                Some(self.build(state, op.id, op.routing, &value)?)
             }
         };
-        self.apply_built(state, id, version, seq, source, doc)
+        self.apply_built(state, op, source, doc)
     }
 
     /// Parse a record, adding any new fields to the mapping first.
-    fn build(&self, state: &mut State, id: &str, value: &Value) -> Res<TantivyDocument> {
-        let (doc, new) = self.mapping().document(&self.core().schema, id, value)?;
-        let Some(new) = new else { return Ok(doc) };
-        self.update_mapping(state, &new)?;
-        Ok(self.mapping().document(&self.core().schema, id, value)?.0)
+    fn build(&self, state: &mut State, id: &str, routing: Option<&str>, value: &Value) -> Res<TantivyDocument> {
+        loop {
+            let (doc, new) = self.mapping().document(&self.core().schema, id, routing, value)?;
+            // A template can say that a new object is of a type that treats what's in it differently, so look again.
+            let Some(new) = new else { return Ok(doc) };
+            let before = self.mapping();
+            self.update_mapping(state, &new)?;
+            if self.mapping().json == before.json { return Err(EsError::internal(format!("adding the new fields of [{id}] changed nothing"))) }
+        }
     }
 
-    fn apply_built(&self, state: &mut State, id: &str, version: u64, seq: u64, source: Option<Arc<str>>, doc: Option<TantivyDocument>) -> Res<()> {
+    fn apply_built(&self, state: &mut State, op: &Op, source: Option<Arc<str>>, doc: Option<TantivyDocument>) -> Res<()> {
+        let &Op { id, version, seq, routing } = op;
         // While replaying, the index may already have this very write.
         let replaces = state.replaying || state.pending.contains_key(id) || version > 1 || doc.is_none();
         if state.writer.is_none() { state.writer = Some(self.core().writer()?) }
@@ -274,7 +319,7 @@ impl Index {
             writer.add_document(doc)?;
         }
         state.pending_bytes += id.len() + source.as_ref().map_or(0, |s| s.len()) + 64;
-        state.pending.insert(id.into(), Pending { version, seq, source });
+        state.pending.insert(id.into(), Pending { version, seq, routing: routing.map(str::to_string), source });
         state.dirty = true;
         state.last_write = Instant::now();
         Ok(())
@@ -351,6 +396,7 @@ impl Index {
     fn save_meta(&self, m: &Mapping, data: &str) -> Res<()> {
         let mut meta = m.save();
         (meta["uuid"], meta["data"]) = (json!(self.uuid), json!(data));
+        if self.is_closed() { meta["closed"] = json!(true) }
         Ok(write_atomically(&self.dir.join("meta.json"), &serde_json::to_vec_pretty(&meta).map_err(EsError::internal)?)?)
     }
 
@@ -371,14 +417,18 @@ impl Index {
         let core = Core::open(&self.dir, &data, &m)?;
         let mut writer = core.writer()?;
         let searcher = old.reader.searcher();
+        let field = |name: &str| core.schema.get_field(name);
+        let (source_field, version_field, seq_field) = (field(mapping::SOURCE)?, field(mapping::VERSION)?, field(mapping::SEQ)?);
         for (ord, seg) in searcher.segment_readers().iter().enumerate() {
             let (version, seq) = (seg.fast_fields().u64(mapping::VERSION)?, seg.fast_fields().u64(mapping::SEQ)?);
             for d in seg.doc_ids_alive() {
-                let (id, source) = self.source(&searcher, tantivy::DocAddress::new(ord as u32, d))?;
-                let mut doc = m.document(&core.schema, &id, &source)?.0;
-                doc.add_bytes(self.field(mapping::SOURCE), source.to_string().as_bytes());
-                doc.add_u64(self.field(mapping::VERSION), version.first(d).unwrap_or(1));
-                doc.add_u64(self.field(mapping::SEQ), seq.first(d).unwrap_or(0));
+                let addr = tantivy::DocAddress::new(ord as u32, d);
+                let (id, source) = self.source(&searcher, addr)?;
+                let routing = words(&searcher, mapping::ROUTING, addr)?.pop();
+                let mut doc = m.document(&core.schema, &id, routing.as_deref(), &source)?.0;
+                doc.add_bytes(source_field, source.to_string().as_bytes());
+                doc.add_u64(version_field, version.first(d).unwrap_or(1));
+                doc.add_u64(seq_field, seq.first(d).unwrap_or(0));
                 writer.add_document(doc)?;
             }
         }
@@ -430,7 +480,7 @@ impl Write_<'_> {
         }
     }
 
-    fn log(&mut self, id: &str, version: u64, seq: u64, source: Option<&str>) -> Res<()> {
+    fn log(&mut self, op: &Op, source: Option<&str>) -> Res<()> {
         let result = (|| {
             if self.state.wal.is_none() {
                 let path = self.index.wal_path(self.state.generation);
@@ -438,7 +488,9 @@ impl Write_<'_> {
                 sync_dir(path.parent().unwrap())?;
                 self.state.wal = Some(BufWriter::with_capacity(1 << 16, f));
             }
-            let mut line = serde_json::to_vec(&json!({"id": id, "v": version, "n": seq, "s": source}))?;
+            let mut entry = json!({"id": op.id, "v": op.version, "n": op.seq, "s": source});
+            if let Some(r) = op.routing { entry["r"] = json!(r) }
+            let mut line = serde_json::to_vec(&entry)?;
             line.push(b'\n');
             self.state.wal.as_mut().unwrap().write_all(&line)
         })();
@@ -449,14 +501,14 @@ impl Write_<'_> {
         EsError::internal(format!("couldn't write the log: {e}"))
     }
 
-    fn write(&mut self, id: &str, version: u64, source: Option<&Value>) -> Res<u64> {
-        let doc = source.map(|s| self.index.build(&mut self.state, id, s)).transpose()?;
+    fn write(&mut self, id: &str, version: u64, routing: Option<&str>, source: Option<&Value>) -> Res<u64> {
+        let doc = source.map(|s| self.index.build(&mut self.state, id, routing, s)).transpose()?;
         self.searcher = self.index.searcher(); // Adding a field can commit, which moves this batch's writes to the index.
         let text: Option<Arc<str>> = source.map(|s| s.to_string().into());
-        let seq = self.state.next_seq;
-        self.log(id, version, seq, text.as_deref())?;
+        let op = Op { id, version, seq: self.state.next_seq, routing };
+        self.log(&op, text.as_deref())?;
         self.state.next_seq += 1;
-        if let Err(e) = self.index.apply_built(&mut self.state, id, version, seq, text, doc) {
+        if let Err(e) = self.index.apply_built(&mut self.state, &op, text, doc) {
             self.state.failed = Some(e.reason.clone());
             return Err(e);
         }
@@ -465,33 +517,50 @@ impl Write_<'_> {
             self.index.commit(&mut self.state)?;
             self.searcher = self.index.searcher();
         }
-        Ok(seq)
+        Ok(op.seq)
     }
 
-    pub fn put(&mut self, id: &str, source: &Value, op: OpType) -> Res<Written> {
+    fn check(&self, id: &str, how: &How, old: Option<(u64, u64)>) -> Res<()> {
+        check_id(id)?;
+        if how.routing.is_none() && self.index.mapping().needs_routing() { return Err(needs_routing(&self.index.name, id)) }
+        match (how.if_seq, old) {
+            (None, _) => Ok(()),
+            (Some(want), Some((_, seq))) if want == (seq, 1) => Ok(()),
+            (Some((want, term)), Some((_, seq))) => Err(conflict(format!("[{id}]: version conflict, required seqNo [{want}], primary term [{term}]. current document has seqNo [{seq}] and primary term [1]"))),
+            (Some((want, term)), None) => Err(conflict(format!("[{id}]: version conflict, required seqNo [{want}], primary term [{term}]. but no document was found"))),
+        }
+    }
+
+    /// A record as it is after the writes so far.
+    pub fn get(&self, id: &str) -> Res<Option<Found>> { self.index.current(&self.state, &self.searcher, id) }
+
+    pub fn put(&mut self, id: &str, source: &Value, op: OpType, how: How) -> Res<Written> {
         check_id(id)?;
         let old = self.existing(id)?;
+        self.check(id, &how, old)?;
         if let (Some((v, _)), OpType::Create) = (old, op) {
-            return Err(EsError::new(409, "version_conflict_engine_exception", format!("[{id}]: version conflict, document already exists (current version [{v}])")));
+            return Err(conflict(format!("[{id}]: version conflict, document already exists (current version [{v}])")));
         }
         let version = old.map_or(1, |(v, _)| v + 1);
-        let seq = self.write(id, version, Some(source))?;
+        let seq = self.write(id, version, how.routing, Some(source))?;
         Ok(Written { id: id.into(), version, seq, result: if old.is_some() { "updated" } else { "created" } })
     }
 
-    pub fn delete(&mut self, id: &str) -> Res<Written> {
+    pub fn delete(&mut self, id: &str, how: How) -> Res<Written> {
         check_id(id)?;
-        let Some((v, _)) = self.existing(id)? else { return Ok(Written { id: id.into(), version: 1, seq: self.state.next_seq.saturating_sub(1), result: "not_found" }) };
-        let seq = self.write(id, v + 1, None)?;
+        let old = self.existing(id)?;
+        self.check(id, &how, old)?;
+        let Some((v, _)) = old else { return Ok(Written { id: id.into(), version: 1, seq: self.state.next_seq.saturating_sub(1), result: "not_found" }) };
+        let seq = self.write(id, v + 1, None, None)?;
         Ok(Written { id: id.into(), version: v + 1, seq, result: "deleted" })
     }
 
     /// `_update`: merge `doc` into the record, keeping every field it doesn't mention.
-    pub fn update(&mut self, id: &str, body: &Value) -> Res<Written> {
+    pub fn update(&mut self, id: &str, body: &Value, how: How) -> Res<Written> {
         check_id(id)?;
         let obj = body.as_object().ok_or_else(|| EsError::parse("the update must be a JSON object"))?;
         for k in obj.keys() {
-            if !["doc", "upsert", "doc_as_upsert", "detect_noop"].contains(&k.as_str()) {
+            if !["doc", "upsert", "doc_as_upsert", "detect_noop", "_source"].contains(&k.as_str()) {
                 return Err(if k == "script" { EsError::unsupported("[script] in updates") } else { EsError::parse(format!("[UpdateRequest] unknown field [{k}]")) });
             }
         }
@@ -501,19 +570,17 @@ impl Write_<'_> {
             _ => return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: script or doc is missing;")),
         };
         let current = self.index.current(&self.state, &self.searcher, id)?;
+        if current.is_none() && !as_upsert && body.get("upsert").is_none() { return Err(EsError::new(404, "document_missing_exception", format!("[{id}]: document missing"))) }
+        self.check(id, &how, current.as_ref().map(|c| (c.version, c.seq)))?;
         let Some(cur) = current else {
-            let upsert = if as_upsert { Some(doc) } else { body.get("upsert") };
-            return match upsert {
-                Some(u) => self.put(id, u, OpType::Index),
-                None => Err(EsError::new(404, "document_missing_exception", format!("[{id}]: document missing"))),
-            };
+            return self.put(id, if as_upsert { doc } else { &body["upsert"] }, OpType::Index, how);
         };
         let mut merged = cur.source.clone();
         merge_doc(&mut merged, doc);
         if merged == cur.source && body["detect_noop"] != false {
             return Ok(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" });
         }
-        let seq = self.write(id, cur.version + 1, Some(&merged))?;
+        let seq = self.write(id, cur.version + 1, how.routing.or(cur.routing.as_deref()), Some(&merged))?;
         Ok(Written { id: id.into(), version: cur.version + 1, seq, result: "updated" })
     }
 
@@ -530,8 +597,10 @@ impl Write_<'_> {
     }
 }
 
+pub fn conflict(why: String) -> EsError { EsError::new(409, "version_conflict_engine_exception", why) }
+pub fn needs_routing(index: &str, id: &str) -> EsError { EsError::new(400, "routing_missing_exception", format!("routing is required for [{index}]/[{id}]")) }
 fn check_id(id: &str) -> Res<()> {
-    if id.is_empty() || id.len() > 512 { return Err(EsError::bad(format!("id must be 1 to 512 bytes long, but was {}", id.len()))) }
+    if id.is_empty() || id.len() > 512 { return Err(EsError::bad(if id.is_empty() { "if _id is specified it must not be empty".to_string() } else { format!("id is too long, must be no longer than 512 bytes but was: {}", id.len()) })) }
     Ok(())
 }
 

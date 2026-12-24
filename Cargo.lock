@@ -1077,6 +1077,7 @@ dependencies = [
  "libmimalloc-sys",
  "memmap2",
  "mimalloc",
+ "regex",
  "serde_json",
  "sha2",
  "tantivy",

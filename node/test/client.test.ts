@@ -269,7 +269,7 @@ test('mistakes are errors, not other answers', async () => {
   await assert.rejects(books.putMany(BOOKS, {} as any), /needs to know the ids/);
   await assert.rejects(books.put('1', { ...BOOKS[0]!, year: 'x' as any }), (e: any) => e instanceof SpeirError && e.status === 400 && /PUT/.test(e.message));
   await assert.rejects(books.query({ query: { function_score: {} } }), SpeirError);
-  await assert.rejects(books.query({ explain: true }), UnsupportedError);
+  await assert.rejects(books.query({ profile: true }), UnsupportedError);
   await assert.rejects(books.query({ query: { multi_match: { query: 'wizrd ear', fields: ['title'], type: 'bool_prefix', fuzziness: 'AUTO' } } }), UnsupportedError);
   assert.throws(() => speir.index('x', { a: {} } as any), /needs a type/);
   assert.throws(() => new Speir('localhost:9200'), TypeError);
@@ -283,7 +283,7 @@ describe('the index', () => {
     await fresh.put('1', { a: 'x', b: 'kept' }, { refresh: true });
     assert.deepEqual(await fresh.get('1'), { a: 'x', b: 'kept' });
     const mapping = await speir.request('GET', `/${fresh.name}/_mapping`);
-    assert.deepEqual(mapping[fresh.name].mappings, { dynamic: false, properties: { a: { type: 'keyword' } } });
+    assert.deepEqual(mapping[fresh.name].mappings, { dynamic: 'false', properties: { a: { type: 'keyword' } } });
   });
 
   test('gets new fields added, and says so when a type was changed', async () => {

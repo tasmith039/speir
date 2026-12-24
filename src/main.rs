@@ -2,10 +2,16 @@
 mod aggs;
 mod analysis;
 mod api;
+mod columns;
 mod dates;
 mod docs;
+mod document;
 mod error;
+mod explain;
+mod fields;
+mod filter;
 mod index;
+mod info;
 mod ingest;
 mod intervals;
 mod keys;
