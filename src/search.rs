@@ -4,9 +4,9 @@ use crate::columns::Words;
 use crate::dates::{self, Format};
 use crate::docs::Docs;
 use crate::error::{EsError, Res};
-use crate::fields::{About, Fetch};
+use crate::fields::{About, Fetch, single};
 use crate::highlight::{Highlight, Ready};
-use crate::index::{Index, words};
+use crate::index::{Found, Index, needs_routing, words};
 use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, signed, unsigned};
 use crate::marks::Mark;
 use crate::query::{Ctx, Q};
@@ -308,12 +308,12 @@ fn sort_json(k: &Key, s: &SortField) -> Value {
     let n = match &k.value { KeyValue::None => return Value::Null, KeyValue::Text(t) => return json!(t), KeyValue::Number(n) => *n };
     let float = |v: Value, f: f64| if f.is_finite() { v } else { json!(if f > 0.0 { "Infinity" } else { "-Infinity" }) };
     match &s.out {
-        Out::Score => json!(f32::from_bits(n as u32)),
+        Out::Score => single(f32::from_bits(n as u32)),
         Out::Raw | Out::Text => json!(n),
         Out::Int => json!(key_i64(n)),
         Out::Unsigned => json!(signed(key_i64(n))),
         Out::Float => float(json!(key_f64(n)), key_f64(n)),
-        Out::Single => float(json!(key_f64(n) as f32), key_f64(n)),
+        Out::Single => float(single(key_f64(n) as f32), key_f64(n)),
         Out::Date { shown: true, .. } if matches!(s.missing, Miss::Number(m) if m == n) => Value::Null,
         Out::Date { formats, nanos: true, shown: true } => { let v = key_i64(n); json!(dates::show(v.div_euclid(1_000_000), v.rem_euclid(1_000_000) as u32, formats)) }
         Out::Date { formats, shown: true, .. } => json!(dates::show(key_i64(n), 0, formats)),
@@ -432,7 +432,7 @@ fn by_segment(searcher: &Searcher, fruits: &mut [SegFruit]) -> Res<Matches> {
     Ok(out)
 }
 
-const KEYS: [&str; 20] = ["collapse", "rescore", "query", "from", "size", "sort", "aggs", "aggregations", "track_total_hits", "search_after", "post_filter", "min_score", "track_scores", "timeout", "explain", "profile", "include_named_queries_score", "stats", "terminate_after", "indices_boost"];
+const KEYS: [&str; 21] = ["suggest", "collapse", "rescore", "query", "from", "size", "sort", "aggs", "aggregations", "track_total_hits", "search_after", "post_filter", "min_score", "track_scores", "timeout", "explain", "profile", "include_named_queries_score", "stats", "terminate_after", "indices_boost"];
 
 /// Both must match, and only the first one counts for the score.
 fn within(q: Box<dyn Query>, filter: Box<dyn Query>) -> Box<dyn Query> {
@@ -461,13 +461,17 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let (from, size) = (number("from", 0)?, number("size", 10)?);
     if from.saturating_add(size) > MAX_WINDOW { return Err(EsError::bad(format!("Result window is too large, from + size must be less than or equal to: [{MAX_WINDOW}] but was [{}]. Use [search_after] to page further.", from.saturating_add(size)))) }
 
-    let ctx = Ctx::new(&index.name, mapping, searcher);
+    let ctx = Ctx::new(index, mapping, searcher, only);
+    let given = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
+    let suggestions = o.get("suggest").filter(|s| !s.is_null()).map(|s| if only.is_some() { Err(EsError::bad("[suggest] would show words from records that this API key can't see")) } else { crate::suggest::run(&ctx, s) }).transpose()?;
     let sort = parse_sort(o.get("sort"), mapping)?;
     let by_score = sort.is_empty();
     let show_score = by_score || yes("track_scores") || sort.iter().any(|s| matches!(s.by, By::Score));
     let name_scores = yes("include_named_queries_score");
     ctx.unscored.set(!show_score && !o.contains_key("min_score") && !name_scores);
-    let asked = o.get("query").filter(|q| !q.is_null()).cloned().unwrap_or(json!({"match_all": {}}));
+    // Suggestions alone don't search for anything.
+    let only_suggest = suggestions.is_some() && !given("query") && !given("aggs") && !given("aggregations");
+    let asked = o.get("query").filter(|q| !q.is_null()).cloned().unwrap_or(if only_suggest { json!({"match_none": {}}) } else { json!({"match_all": {}}) });
     if o.contains_key("highlight") { ctx.marks.replace(Some(vec![])); }
     let mut query = ctx.query(&asked)?;
     let found = ctx.marks.take().unwrap_or_default();
@@ -514,10 +518,10 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
 
     let at: Vec<DocAddress> = hits.iter().map(|h| h.addr).collect();
     let mut matched: Vec<Map<String, Value>> = vec![Map::new(); at.len()];
-    for (name, q) in &names { for (m, s) in matched.iter_mut().zip(scores(searcher, &**q, &at, name_scores)?) { if let Some(s) = s { m.insert(name.clone(), json!(s)); } } }
+    for (name, q) in &names { for (m, s) in matched.iter_mut().zip(scores(searcher, &**q, &at, name_scores)?) { if let Some(s) = s { m.insert(name.clone(), single(s)); } } }
     let mut out = vec![];
     for ((h, matched), mut hit) in hits.iter().zip(matched).zip(show.hits(index, mapping, searcher, &at)?) {
-        hit["_score"] = if show_score { json!(h.score) } else { Value::Null };
+        hit["_score"] = if show_score { single(h.score) } else { Value::Null };
         if !by_score { hit["sort"] = h.keys.iter().zip(&collect.sort).map(|(k, s)| sort_json(k, s)).collect() }
         if !matched.is_empty() { hit["matched_queries"] = if name_scores { json!(matched) } else { matched.keys().map(|k| json!(k)).collect() } }
         if let (Some(c), Some(g)) = (&collapse, &h.group) {
@@ -527,13 +531,14 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
         if yes("explain") { hit["_explanation"] = crate::explain::explain(&ctx, &asked, h.addr)?; }
         out.push(hit);
     }
-    let mut result = json!({"hits": {"total": {"value": total, "relation": "eq"}, "max_score": if (by_score || yes("track_scores")) && size > 0 && total > 0 { json!(max_score) } else { Value::Null }, "hits": out}});
+    let mut result = json!({"hits": {"total": {"value": total, "relation": "eq"}, "max_score": if (by_score || yes("track_scores")) && size > 0 && total > 0 { single(max_score) } else { Value::Null }, "hits": out}});
     match o.get("track_total_hits") {
         None | Some(Value::Null | Value::Bool(true)) => {}
         Some(Value::Bool(false)) => { result["hits"].as_object_mut().unwrap().shift_remove("total"); }
         Some(n) => { let n = n.as_i64().filter(|n| *n >= -1).ok_or_else(|| EsError::bad(format!("[track_total_hits] parameter must be positive or equals to -1, got {n}")))?; if n >= 0 && total > n as u64 { result["hits"]["total"] = json!({"value": n, "relation": "gte"}) } }
     }
     if let Some(a) = aggregations { result["aggregations"] = a }
+    if let Some(s) = suggestions.filter(|s| !s.is_empty()) { result["suggest"] = Value::Object(s) }
     Ok(result)
 }
 
@@ -611,15 +616,26 @@ impl Rescore {
 
 /// The records that somebody may see, as a query of its own: nothing they ask for can change it.
 fn visible(index: &Index, mapping: &Mapping, searcher: &Searcher, only: &Value) -> Res<Box<dyn Query>> {
-    let ctx = Ctx::new(&index.name, mapping, searcher);
+    let ctx = Ctx::new(index, mapping, searcher, None);
     ctx.unscored.set(true);
     ctx.query(only)
+}
+
+/// A record as it is now, if whoever asks may see it.
+pub fn record(index: &Index, id: &str, routing: Option<&str>, only: Option<&Value>) -> Res<Option<Found>> {
+    index.check_open()?;
+    if routing.is_none() && index.mapping().needs_routing() { return Err(needs_routing(&index.name, id)) }
+    if only.is_none() { return index.get(id) }
+    // Read and check it in one search, so it can't change in between.
+    index.refresh_record(id)?;
+    let mut found = search(index, &json!({"query": {"ids": {"values": [id]}}, "size": 1, "version": true, "seq_no_primary_term": true}), only)?;
+    Ok(found["hits"]["hits"].as_array_mut().and_then(|h| h.pop()).map(|mut h| Found { version: h["_version"].as_u64().unwrap_or(1), seq: h["_seq_no"].as_u64().unwrap_or(0), routing: h["_routing"].as_str().map(str::to_string), source: h["_source"].take() }))
 }
 
 pub fn count(index: &Index, query: Option<&Value>, only: Option<&Value>) -> Res<u64> {
     index.check_open()?;
     let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx::new(&index.name, &mapping, &searcher);
+    let ctx = Ctx::new(index, &mapping, &searcher, only);
     ctx.unscored.set(true);
     let mut q = match (query.filter(|q| !q.is_null()), only) { (None, None) => return Ok(searcher.num_docs()), (None, Some(_)) => ctx.query(&json!({"match_all": {}}))?, (Some(q), _) => ctx.query(q)? };
     if let Some(only) = only { q = within(q, visible(index, &mapping, &searcher, only)?) }
@@ -634,7 +650,7 @@ pub fn explain(index: &Index, id: &str, query: &Value, only: Option<&Value>) -> 
     index.check_open()?;
     index.refresh_record(id)?;
     let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx::new(&index.name, &mapping, &searcher);
+    let ctx = Ctx::new(index, &mapping, &searcher, only);
     let mut one = ctx.query(&json!({"ids": {"values": [id]}}))?;
     if let Some(only) = only { one = within(one, visible(index, &mapping, &searcher, only)?) }
     let found = matching(&searcher, &*one)?.iter().enumerate().find_map(|(s, d)| Some(DocAddress::new(s as u32, d.iter().next()?)));
@@ -668,7 +684,7 @@ mod tests {
 pub fn ids(index: &Index, query: &Value) -> Res<Vec<String>> {
     index.refresh()?;
     let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx::new(&index.name, &mapping, &searcher);
+    let ctx = Ctx::new(index, &mapping, &searcher, None);
     ctx.unscored.set(true);
     let mut out = vec![];
     for (seg, docs) in matching(&searcher, &*ctx.query(query)?)?.into_iter().enumerate() {

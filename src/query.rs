@@ -3,6 +3,7 @@ use crate::analysis::tokens;
 use crate::dates;
 use crate::error::{EsError, Res};
 use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, Typed, unsigned};
+use crate::index::Index;
 use crate::intervals::{Intervals, Rule};
 use crate::marks::{Find, Mark};
 use crate::nested::{Nested, Place, Test};
@@ -21,7 +22,9 @@ pub type Q = Box<dyn Query>;
 const MAX_CLAUSES: usize = 4096;
 
 pub struct Ctx<'a> {
-    pub index: &'a str,
+    pub index: &'a Index,
+    /// A query for the records that whoever asks may see, when that isn't all of them.
+    pub only: Option<&'a Value>,
     pub mapping: &'a Mapping,
     pub searcher: &'a Searcher,
     pub now: i64,
@@ -133,7 +136,7 @@ impl Fuzzy {
 pub type Opts<'v> = Map<String, Value>;
 
 /// Queries that Elasticsearch has and Speir doesn't.
-const ELSEWHERE: [&str; 35] = ["combined_fields", "common", "distance_feature", "geo_bounding_box", "geo_distance", "geo_grid", "geo_polygon", "geo_shape", "has_child", "has_parent", "knn", "more_like_this", "parent_id", "percolate", "pinned", "rank_feature", "rule", "script", "script_score", "semantic", "shape", "span_containing", "span_field_masking", "span_first", "span_multi", "span_near", "span_not", "span_or", "span_term", "span_within", "sparse_vector", "terms_set", "text_expansion", "weighted_tokens", "wrapper"];
+const ELSEWHERE: [&str; 34] = ["combined_fields", "common", "distance_feature", "geo_bounding_box", "geo_distance", "geo_grid", "geo_polygon", "geo_shape", "has_child", "has_parent", "knn", "parent_id", "percolate", "pinned", "rank_feature", "rule", "script", "script_score", "semantic", "shape", "span_containing", "span_field_masking", "span_first", "span_multi", "span_near", "span_not", "span_or", "span_term", "span_within", "sparse_vector", "terms_set", "text_expansion", "weighted_tokens", "wrapper"];
 /// A query that can't work on this index, though there's nothing wrong with how it's written.
 pub fn cant(why: String) -> EsError { EsError::new(400, "query_shard_exception", format!("failed to create query: {why}")) }
 
@@ -171,6 +174,16 @@ fn field_body(v: &Value, query: &str, key: &str) -> Res<(String, Opts<'static>)>
 pub fn min_should_match(v: &Value, clauses: usize) -> Res<usize> {
     let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
     let bad = || EsError::parse(format!("Speir doesn't support minimum_should_match [{s}]"));
+    // "3<90% 25<-3": up to 3, all of them. Up to 25, 90%. Above that, all but 3.
+    if s.contains('<') {
+        let mut rule = None;
+        for part in s.replace(" <", "<").replace("< ", "<").split_whitespace() {
+            let (above, then) = part.split_once('<').ok_or_else(bad)?;
+            if clauses as i64 <= above.parse::<i64>().map_err(|_| bad())? { break }
+            rule = Some(then.to_string());
+        }
+        return rule.map_or(Ok(clauses), |r| min_should_match(&json!(r), clauses));
+    }
     let n = match s.trim().strip_suffix('%') {
         Some(p) => { let p: i64 = p.parse().map_err(|_| bad())?; let part = clauses as i64 * p.abs() / 100; if p < 0 { clauses as i64 - part } else { part } }
         None => { let n: i64 = s.trim().parse().map_err(|_| bad())?; if n < 0 { clauses as i64 + n } else { n } }
@@ -193,7 +206,7 @@ pub fn lenient(q: Res<Q>, on: bool) -> Res<Q> { match q { Err(e) if on && e.stat
 fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(index: &'a str, mapping: &'a Mapping, searcher: &'a Searcher) -> Self { Ctx { index, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), filter: Cell::new(false), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None } }
+    pub fn new(index: &'a Index, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), filter: Cell::new(false), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None } }
     /// Build something whose score isn't used.
     pub fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
         let before = self.unscored.replace(true);
@@ -296,6 +309,7 @@ impl<'a> Ctx<'a> {
             "multi_match" => self.multi_match(body),
             "function_score" => self.function_score(body),
             "boosting" => self.boosting(body),
+            "more_like_this" => self.more_like_this(body),
             "query_string" => self.query_string(body),
             "simple_query_string" => self.simple_query_string(body),
             "prefix" | "wildcard" | "regexp" => {
@@ -383,9 +397,9 @@ impl<'a> Ctx<'a> {
         let q = match (field, query) {
             (mapping::ID | "_index", "exists") => all(),
             (mapping::ID, "term" | "terms" | "match") => { let f = self.searcher.schema().get_field(mapping::ID)?; Box::new(TermSetQuery::new(values()?.iter().map(|v| Term::from_field_text(f, v)).collect::<Vec<_>>())) }
-            ("_index", "term" | "terms" | "match") => if values()?.iter().any(|v| v == self.index) { all() } else { none() },
-            ("_index", "prefix") => if self.index.starts_with(&values()?[0]) { all() } else { none() },
-            ("_index", "wildcard") => if crate::search::glob(&values()?[0], self.index) { all() } else { none() },
+            ("_index", "term" | "terms" | "match") => if values()?.iter().any(|v| *v == self.index.name) { all() } else { none() },
+            ("_index", "prefix") => if self.index.name.starts_with(&values()?[0]) { all() } else { none() },
+            ("_index", "wildcard") => if crate::search::glob(&values()?[0], &self.index.name) { all() } else { none() },
             (mapping::SOURCE | mapping::VERSION, _) => return Err(EsError::new(400, "query_shard_exception", format!("failed to create query: The {field} field is not searchable"))),
             _ => return Err(EsError::unsupported(format!("[{query}] on [{field}]"))),
         };
@@ -567,7 +581,7 @@ impl<'a> Ctx<'a> {
         }
         let unscored = o.get("score_mode").is_some_and(|m| m == "none");
         if !unscored && !self.unscored.get() { return Err(EsError::unsupported("scores from [nested]; put it in a [filter], or use [score_mode: none]")) }
-        let inside = Ctx { index: self.index, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(true), filter: Cell::new(true), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.clone()) };
+        let inside = Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(true), filter: Cell::new(true), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.clone()) };
         let (candidates, test) = inside.object_test(query)?;
         let Some(count) = self.mapping.count_slot(&path) else { return Ok(none()) };
         // Elasticsearch shows these whichever object they're in.
@@ -800,29 +814,48 @@ impl<'a> Ctx<'a> {
         if self.outside(f) { return Ok(none()) }
         if edits == 0 { return self.unmarked(|| self.word(f, word)) }
         let len = word.chars().count();
-        let prefix: String = word.chars().take(fz.prefix).collect();
-        let dfa = || LevenshteinAutomatonBuilder::new(edits, fz.transpositions).build_dfa(word);
-        let measure = dfa();
-        let mut found: BTreeMap<Vec<u8>, (u8, u64)> = BTreeMap::new();
-        for seg in self.searcher.segment_readers() {
-            let inv = seg.inverted_index(field)?;
-            let mut s = inv.terms().search(Typos(dfa())).into_stream()?;
-            while s.advance() {
-                if !s.key().starts_with(prefix.as_bytes()) { continue }
-                let Distance::Exact(d) = measure.eval(s.key()) else { continue };
-                found.entry(s.key().to_vec()).or_insert((d, 0)).1 += s.value().doc_freq as u64;
-            }
-        }
-        let mut ranked: Vec<(f32, String, u64)> = found.into_iter().filter_map(|(k, (d, df))| {
-            let t = String::from_utf8(k).ok()?;
-            Some((1.0 - d as f32 / len.min(t.chars().count()).max(1) as f32, t, df))
-        }).collect();
+        let mut ranked: Vec<(f32, String, u64)> = self.near(f, word, edits, fz.prefix, fz.transpositions)?.into_iter().map(|(t, (d, df))| (1.0 - d as f32 / len.min(t.chars().count()).max(1) as f32, t, df)).collect();
         ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         ranked.truncate(fz.max_expansions);
         if ranked.is_empty() { return Ok(none()) }
         if f.unranked() { return Ok(constant(any(ranked.into_iter().map(|(_, t, _)| Box::new(TermQuery::new(Term::from_field_text(field, &t), IndexRecordOption::Basic)) as Q).collect()), 1.0)) }
         let df = ranked.iter().map(|r| r.2).max().unwrap();
         self.scored(f, Some(df), any(ranked.into_iter().map(|(b, t, _)| boosted(Box::new(TermQuery::new(Term::from_field_text(field, &t), IndexRecordOption::WithFreqs)), b.max(0.0))).collect()))
+    }
+
+    /// Indexed words that are a few letters off from this one: how many, and how many records have them.
+    pub fn near(&self, f: &FieldDef, word: &str, edits: u8, prefix: usize, transpositions: bool) -> Res<BTreeMap<String, (u8, u64)>> {
+        let field = self.slot(f)?;
+        let prefix: String = word.chars().take(prefix).collect();
+        let dfa = || LevenshteinAutomatonBuilder::new(edits, transpositions).build_dfa(word);
+        let measure = dfa();
+        let mut found = BTreeMap::new();
+        for seg in self.searcher.segment_readers() {
+            let inv = seg.inverted_index(field)?;
+            let mut s = inv.terms().search(Typos(dfa())).into_stream()?;
+            while s.advance() {
+                if !s.key().starts_with(prefix.as_bytes()) { continue }
+                let (Distance::Exact(d), Ok(t)) = (measure.eval(s.key()), std::str::from_utf8(s.key())) else { continue };
+                found.entry(t.to_string()).or_insert((d, 0)).1 += s.value().doc_freq as u64;
+            }
+        }
+        Ok(found)
+    }
+    /// How many records have a word.
+    pub fn word_count(&self, f: &FieldDef, word: &str) -> Res<u64> { Ok(self.searcher.doc_freq(&Term::from_field_text(self.slot(f)?, &f.word(word)))?) }
+    /// How many records there are, counting nested objects as records too, and what was deleted but not yet cleaned up.
+    pub fn objects(&self) -> Res<u64> { self.count_objects(true) }
+    pub fn records(&self) -> Res<u64> { self.count_objects(false) }
+    fn count_objects(&self, deleted: bool) -> Res<u64> {
+        let mut n = 0;
+        for seg in self.searcher.segment_readers() {
+            n += if deleted { seg.max_doc() } else { seg.num_docs() } as u64;
+            for path in self.mapping.nested_paths() {
+                let Some(column) = self.mapping.count_slot(&path).map(|s| seg.fast_fields().i64(s)).transpose()? else { continue };
+                n += (0..seg.max_doc()).filter(|d| deleted || !seg.is_deleted(*d)).filter_map(|d| column.first(d)).sum::<i64>() as u64;
+            }
+        }
+        Ok(n)
     }
 
     /// Indexed words starting with `prefix`, in order, at most `max`.

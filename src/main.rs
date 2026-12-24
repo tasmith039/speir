@@ -1,5 +1,6 @@
 //! Speir: a small search server that speaks a strict subset of the Elasticsearch API.
 mod aggs;
+mod alike;
 mod analysis;
 mod breaks;
 mod api;
@@ -26,6 +27,7 @@ mod query;
 mod score;
 mod search;
 mod strings;
+mod suggest;
 
 use api::{Body, Engine, Request};
 use axum::http::{HeaderMap, StatusCode, header};

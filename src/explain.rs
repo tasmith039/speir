@@ -1,5 +1,6 @@
 //! `_explain`: the score each part of a query gives a record. The numbers are Elasticsearch's; the words aren't.
 use crate::error::Res;
+use crate::fields::single;
 use crate::query::Ctx;
 use crate::search::scores;
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ pub fn matched(e: &Value) -> bool { !e["description"].as_str().is_some_and(|d| d
 
 pub fn explain(ctx: &Ctx, query: &Value, at: DocAddress) -> Res<Value> {
     // The parts have been counted already, and their names aren't asked for here.
-    let own = Ctx::new(ctx.index, ctx.mapping, ctx.searcher);
+    let own = Ctx::new(ctx.index, ctx.mapping, ctx.searcher, ctx.only);
     let score = scores(ctx.searcher, &*own.query(query)?, &[at], true)?[0];
     own.check_failed()?;
     let mut text = query.to_string();
@@ -23,10 +24,10 @@ pub fn explain(ctx: &Ctx, query: &Value, at: DocAddress) -> Res<Value> {
         "dis_max" => ("the best of", list("queries")),
         "function_score" => ("functions on", list("query")),
         "boosting" => ("the positive part of", list("positive")),
-        _ => return Ok(json!({"value": score, "description": format!("score of {text}"), "details": []})),
+        _ => return Ok(json!({"value": single(score), "description": format!("score of {text}"), "details": []})),
     };
     let mut details = vec![];
     for p in parts { let e = explain(ctx, &p, at)?; if matched(&e) { details.push(e) } }
     let boost = body.get("boost").map_or(String::new(), |b| format!(", times the boost of {b}"));
-    Ok(json!({"value": score, "description": format!("{what} these parts{boost}"), "details": details}))
+    Ok(json!({"value": single(score), "description": format!("{what} these parts{boost}"), "details": details}))
 }

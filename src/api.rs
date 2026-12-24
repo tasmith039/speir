@@ -2,7 +2,7 @@
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch};
 use crate::filter::FilterPath;
-use crate::index::{Found, How, Index, OpType, Written, conflict, needs_routing};
+use crate::index::{Found, How, Index, OpType, Written, conflict};
 use crate::info;
 use crate::ingest::{Incoming, Processors};
 use crate::keys::{self, Access, Keys, Need};
@@ -173,15 +173,7 @@ impl View {
         Ok(r)
     }
     fn count(&self, query: Option<&Value>) -> Res<u64> { search::count(&self.ix, query, self.only.as_ref()) }
-    fn get(&self, id: &str, routing: Option<&str>) -> Res<Option<Found>> {
-        self.ix.check_open()?;
-        if routing.is_none() && self.ix.mapping().needs_routing() { return Err(needs_routing(&self.ix.name, id)) }
-        if self.only.is_none() { return self.ix.get(id) }
-        // Read and check it in one search, so it can't change in between.
-        self.ix.refresh_record(id)?;
-        let mut found = self.search(&json!({"query": {"ids": {"values": [id]}}, "size": 1, "version": true, "seq_no_primary_term": true}))?;
-        Ok(found["hits"]["hits"].as_array_mut().and_then(|h| h.pop()).map(|mut h| Found { version: h["_version"].as_u64().unwrap_or(1), seq: h["_seq_no"].as_u64().unwrap_or(0), routing: h["_routing"].as_str().map(str::to_string), source: h["_source"].take() }))
-    }
+    fn get(&self, id: &str, routing: Option<&str>) -> Res<Option<Found>> { search::record(&self.ix, id, routing, self.only.as_ref()) }
 }
 
 impl Engine {
@@ -302,9 +294,10 @@ impl Engine {
             }
             ("GET" | "POST", [i, "_validate", "query"]) => {
                 p.check(path, &[&QUERY[..], &["explain", "rewrite", "all_shards"]].concat())?;
-                let ix = self.index(who, i, Need::Read).or_else(|_| self.index(who, i, Need::Metadata))?;
+                // Whoever may only see the fields doesn't see any records.
+                let view = self.view(who, i, Need::Read).or_else(|_| Ok::<_, EsError>(View { only: Some(json!({"match_none": {}})), ..self.view(who, i, Need::Metadata)? }))?;
                 let body = if r.body.is_empty() { json!({"query": p.query()?.unwrap_or(json!({"match_all": {}}))}) } else { json_body(&r.body)? };
-                Response::ok(info::validate(&ix, &body, p.flag("explain")? || p.flag("rewrite")? || p.flag("all_shards")?, p.flag("all_shards")?)?)
+                Response::ok(info::validate(&view.ix, &body, view.only.as_ref(), p.flag("explain")? || p.flag("rewrite")? || p.flag("all_shards")?, p.flag("all_shards")?)?)
             }
             ("GET" | "POST", [i, "_field_caps"]) => {
                 p.check(path, &["fields", "include_unmapped", "include_empty_fields", "filters", "types"])?;

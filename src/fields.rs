@@ -48,7 +48,8 @@ fn short_words(v: &Value, limit: usize) -> Option<Value> {
 
 /// A date's text in the first of these formats, or in the field's own.
 fn date_text(m: Moment, own: &[Format], asked: Option<&[Format]>) -> Value { json!(dates::show(m.ms, m.nanos, asked.unwrap_or(own))) }
-fn single(n: f64) -> Value { (n as f32).to_string().parse::<f64>().map_or(Value::Null, |n| json!(n)) }
+/// A number with 32 bits, without the digits it only gets from being written with 64.
+pub fn single(n: f32) -> Value { n.to_string().parse::<f64>().map_or(Value::Null, |n| json!(n)) }
 
 impl Mapping {
     /// Where in a record a field's values come from: itself, and the fields that are copied to it.
@@ -71,7 +72,7 @@ impl Mapping {
             }
             (Type::Bool, Typed::Int(n)) => json!(n != 0),
             (Type::Unsigned, Typed::Int(n)) => json!(signed(n)),
-            (Type::Float(Precision::Single | Precision::Half), Typed::Float(n)) => single(n),
+            (Type::Float(Precision::Single | Precision::Half), Typed::Float(n)) => single(n as f32),
             (_, Typed::Str(s)) => json!(s),
             (_, Typed::Int(n)) => json!(n),
             (_, Typed::Float(n)) => json!(n),
@@ -179,7 +180,7 @@ impl Fetch {
 }
 
 /// A field's values in a record or, given its nested field, in one of its objects. And the ones that were left out.
-fn collect(m: &Mapping, f: &FieldDef, source: &Value, nested: Option<&str>, formats: Option<&[Format]>) -> (Vec<Value>, Vec<Value>) {
+pub fn collect(m: &Mapping, f: &FieldDef, source: &Value, nested: Option<&str>, formats: Option<&[Format]>) -> (Vec<Value>, Vec<Value>) {
     let (mut kept, mut ignored) = (vec![], vec![]);
     for path in m.sources(f) {
         let path = match nested { None => path.as_str(), Some(n) => match path.strip_prefix(n) { Some(p) => &p[1..], None => continue } };

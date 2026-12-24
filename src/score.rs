@@ -180,7 +180,7 @@ fn murmur3(data: &[u8], seed: u32) -> u32 {
 }
 fn finish(mut h: u32) -> u32 { h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b); h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35); h ^ (h >> 16) }
 /// Java's `String.hashCode`.
-fn java_hash(s: &str) -> i32 { s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) }
+pub fn java_hash(s: &str) -> i32 { s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) }
 
 /// "3d" in milliseconds.
 fn duration(s: &str) -> Option<f64> {
@@ -283,14 +283,14 @@ impl Ctx<'_> {
                 let from = match b.get("field").and_then(Value::as_str) {
                     None | Some(mapping::SEQ) => Texts::Seq,
                     Some(n) => {
-                        let f = self.mapping.field(n).ok_or_else(|| cant(format!("Field [{n}] is not mapped on [{}] and cannot be used as a source of random numbers.", self.index)))?;
+                        let f = self.mapping.field(n).ok_or_else(|| cant(format!("Field [{n}] is not mapped on [{}] and cannot be used as a source of random numbers.", self.index.name)))?;
                         let numbers = self.numbers(&f, false)?;
                         if let Type::Unsigned | Type::DateNanos(_) = f.ty { return Err(EsError::unsupported(format!("[random_score] from [{n}] of type [{}]", f.type_name()))) }
                         if let Type::Keyword { .. } | Type::Flattened { .. } = f.ty { Texts::Words(f.clone(), numbers.slot) } else { Texts::Numbers(numbers) }
                     }
                 };
                 let seed = given.unwrap_or((self.now ^ (self.now >> 32)) as i32);
-                let salt = java_hash(self.index) << 10;
+                let salt = java_hash(&self.index.name) << 10;
                 What::Random { from: Some(from), seed: finish((seed ^ salt) as u32) as i32 }
             }
             _ => {

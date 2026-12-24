@@ -59,7 +59,7 @@ pub fn stats(ix: &Index, metrics: &[&str], path: &str) -> Res<Value> {
 }
 
 /// Whether a query makes sense for an index. One that only Speir can't run is an error, not an invalid query.
-pub fn validate(ix: &Index, body: &Value, explain: bool, each_shard: bool) -> Res<Value> {
+pub fn validate(ix: &Index, body: &Value, only: Option<&Value>, explain: bool, each_shard: bool) -> Res<Value> {
     ix.check_open()?;
     let shards = json!({"total": 1, "successful": 1, "failed": 0});
     let o = body.as_object().ok_or_else(|| EsError::parse("the request must be a JSON object"))?;
@@ -73,7 +73,7 @@ pub fn validate(ix: &Index, body: &Value, explain: bool, each_shard: bool) -> Re
     };
     if let Some(k) = o.keys().find(|k| *k != "query") { return invalid(EsError::parse(format!("request does not support [{k}]"))) }
     let (mapping, searcher) = (ix.mapping(), ix.searcher());
-    let ctx = Ctx::new(&ix.name, &mapping, &searcher);
+    let ctx = Ctx::new(ix, &mapping, &searcher, only);
     if let Err(e) = ctx.query(&o["query"]) { return invalid(e) }
     let mut out = json!({"_shards": shards, "valid": true});
     if explain {
