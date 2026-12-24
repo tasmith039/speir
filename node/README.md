@@ -24,14 +24,10 @@ There's no setup step. The index is made on first use, and fields you add to the
 
 ## Install
 
-It isn't on npm yet. Make a file in this folder and install that in your app:
-
 ```bash
-npm install && npm pack
-cd ~/my-app && npm install /path/to/speir/node/sneakykiwi-speir-0.1.0.tgz
+npm install @sneakykiwi/speir
+docker run -d --name speir -p 127.0.0.1:9200:9200 -v speir:/data --memory 512m ghcr.io/tasmith039/speir    # the server
 ```
-
-If your app is built somewhere else, such as in Docker, copy the `.tgz` into its repo first.
 
 ## Fields
 

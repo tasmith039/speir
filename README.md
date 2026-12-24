@@ -14,8 +14,7 @@ One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MI
 **A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again.
 
 ```bash
-docker build -t speir .
-docker run -d --name speir -p 127.0.0.1:9200:9200 -v speir:/data --memory 512m speir
+docker run -d --name speir -p 127.0.0.1:9200:9200 -v speir:/data --memory 512m ghcr.io/tasmith039/speir
 ```
 
 ```bash
@@ -23,9 +22,9 @@ curl -H 'content-type: application/json' 'localhost:9200/books/_doc/1?refresh=tr
 curl -H 'content-type: application/json' localhost:9200/books/_search -d '{"query": {"match": {"title": {"query": "drakness", "fuzziness": "AUTO"}}}}'
 ```
 
-Without Docker: `cargo run --release` (Rust 1.88+).
+The image is for Intel and ARM. To build it yourself: `docker build -t speir .`, or without Docker `cargo run --release` (Rust 1.88+).
 
-From Node.js, with [its own small library](node/README.md):
+From Node.js, with [its own small library](node/README.md), `npm install @sneakykiwi/speir`:
 
 ```ts
 const books = new Speir().index<Book>('books', { title: 'text', genre: 'keyword', year: 'integer' });
