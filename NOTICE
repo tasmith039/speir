@@ -3,7 +3,8 @@ Copyright (c) 2026 the Speir contributors
 
 Some parts of Speir follow two projects under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
 how it picks the passages for highlighting (src/highlight.rs), which words it suggests (src/suggest.rs), which words
-more_like_this looks for (src/alike.rs), and how span queries match (src/spans.rs). The code was written anew in Rust.
+more_like_this looks for (src/alike.rs), how span queries match (src/spans.rs), how patterns are read (src/regexp.rs), and
+which completions a typo finds (src/complete.rs). The code was written anew in Rust.
 
 Apache Lucene
 Copyright 2001-2026 The Apache Software Foundation
