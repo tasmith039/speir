@@ -58,6 +58,10 @@ impl Core {
         let mut policy = LogMergePolicy::default();
         policy.set_del_docs_ratio_before_merge(0.25);
         writer.set_merge_policy(Box::new(policy));
+        // Tantivy gives the first operation the number of the last commit. A merge that starts before the next commit then
+        // takes it for done in the files that commit deleted from, and a deleted record comes back. So the first one is a
+        // deletion that nothing matches: an id is never empty.
+        writer.delete_term(Term::from_field_text(self.schema.get_field(mapping::ID)?, ""));
         Ok(writer)
     }
 }
@@ -166,7 +170,7 @@ impl Index {
         let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state), objects: Mutex::default() };
         if rebuild {
             eprintln!("[{name}] was written by an earlier version of Speir, so it's being rebuilt");
-            index.grow(&mut *index.state.lock().unwrap(), (*index.mapping()).clone())?;
+            index.rebuild(&mut *index.state.lock().unwrap(), (*index.mapping()).clone(), true)?;
         }
         index.replay()?;
         Ok(index)
@@ -234,6 +238,20 @@ impl Index {
         let id = doc.get_first(self.field(mapping::ID)).and_then(|v| v.as_str()).unwrap_or_default().to_string();
         let raw = doc.get_first(self.field(mapping::SOURCE)).and_then(|v| v.as_bytes()).unwrap_or(b"{}");
         Ok((id, serde_json::from_slice(raw).map_err(EsError::internal)?))
+    }
+
+    /// Where a record is, and the numbers of the writes. There should be one at most.
+    fn versions(&self, searcher: &Searcher, id: &str) -> Res<Vec<(tantivy::DocAddress, u64)>> {
+        let (term, mut out) = (Term::from_field_text(self.field(mapping::ID), id), vec![]);
+        for (ord, seg) in searcher.segment_readers().iter().enumerate() {
+            let Some(mut postings) = seg.inverted_index(term.field())?.read_postings(&term, IndexRecordOption::Basic)? else { continue };
+            while postings.doc() != TERMINATED {
+                let doc = postings.doc();
+                if !seg.is_deleted(doc) { out.push((tantivy::DocAddress::new(ord as u32, doc), seg.fast_fields().u64(mapping::SEQ)?.first(doc).unwrap_or(0))) }
+                postings.advance();
+            }
+        }
+        Ok(out)
     }
 
     fn lookup(&self, searcher: &Searcher, id: &str) -> Res<Option<(tantivy::DocAddress, u64, u64)>> {
@@ -417,7 +435,9 @@ impl Index {
 
     /// Copy every record into a new Tantivy index with room for more fields, then switch to it. Searches carry on with
     /// the old one meanwhile; writes wait. The switch is the replacement of `meta.json`, so a crash leaves one or the other.
-    fn grow(&self, state: &mut State, m: Mapping) -> Res<()> {
+    fn grow(&self, state: &mut State, m: Mapping) -> Res<()> { self.rebuild(state, m, false) }
+    /// With `repair`, only the last version of each record: 0.1.0 could leave an earlier one beside it.
+    fn rebuild(&self, state: &mut State, m: Mapping, repair: bool) -> Res<()> {
         let started = Instant::now();
         self.commit(state)?;
         if let Some(w) = state.writer.take() { w.wait_merging_threads()?; }
@@ -439,6 +459,7 @@ impl Index {
             for d in seg.doc_ids_alive() {
                 let addr = tantivy::DocAddress::new(ord as u32, d);
                 let (id, source) = self.source(&searcher, addr)?;
+                if repair && self.versions(&searcher, &id)?.into_iter().any(|(_, s)| s > seq.first(d).unwrap_or(0)) { continue }
                 let routing = words(&searcher, mapping::ROUTING, addr)?.pop();
                 let mut doc = m.document(&core.schema, &id, routing.as_deref(), &source)?.0;
                 doc.add_bytes(source_field, source.to_string().as_bytes());
@@ -625,5 +646,51 @@ fn merge_doc(into: &mut Value, add: &Value) {
             match a.get_mut(k) { Some(old) if old.is_object() && v.is_object() => merge_doc(old, v), _ => { a.insert(k.clone(), v.clone()); } }
         },
         (a, b) => *a = b.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first write after a start replaces the record, also while files from before it are being merged.
+    #[test]
+    fn a_new_writer_replaces_records_during_a_merge() {
+        let root = std::env::temp_dir().join(format!("speir-index-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        for round in 0..5 {
+            let index = Index::create(&root, &format!("i{round}"), "u", Mapping::create(None, None).unwrap()).unwrap();
+            let put = |ids: Vec<String>| { let mut w = index.begin().unwrap(); for id in ids { w.put(&id, &json!({"v": 1}), OpType::Index, How::default()).unwrap(); } w.finish(true).unwrap(); };
+            for file in 0..9 {
+                put((0..20).map(|n| format!("{file}-{n}")).collect());
+                index.state.lock().unwrap().writer.as_ref().unwrap().set_merge_policy(Box::new(tantivy::indexer::NoMergePolicy));
+            }
+            put((0..10).map(|n| format!("small-{n}")).collect());
+            // The last commit deletes something from the smallest file, and then the writer goes, as it does when it's idle.
+            let mut w = index.begin().unwrap(); w.delete("small-0", How::default()).unwrap(); w.finish(true).unwrap();
+            index.state.lock().unwrap().writer.take().unwrap().wait_merging_threads().unwrap();
+            put(vec!["small-1".into()]);
+            index.state.lock().unwrap().writer.take().unwrap().wait_merging_threads().unwrap();
+            index.core().reader.reload().unwrap();
+            assert!(index.searcher().segment_readers().len() < 9, "the files should have been merged");
+            let versions = |index: &Index, id: &str| index.versions(&index.searcher(), id).unwrap().len();
+            assert_eq!((versions(&index, "small-1"), versions(&index, "small-0"), index.searcher().num_docs()), (1, 0, 189));
+            // What 0.1.0 could leave behind: another version of a record. Opening its data keeps the last one.
+            let mut writer = index.core().writer().unwrap();
+            let field = |name: &str| index.field(name);
+            for (seq, v) in [(999_998, 7), (999_999, 8)] {
+                let mut doc = index.mapping().document(&index.core().schema, "small-1", None, &json!({"v": v})).unwrap().0;
+                doc.add_bytes(field(mapping::SOURCE), json!({"v": v}).to_string().as_bytes()); doc.add_u64(field(mapping::VERSION), 3); doc.add_u64(field(mapping::SEQ), seq);
+                writer.add_document(doc).unwrap();
+            }
+            let mut last = writer.prepare_commit().unwrap(); last.set_payload("99:1000000"); last.commit().unwrap(); writer.wait_merging_threads().unwrap();
+            index.core().reader.reload().unwrap(); assert_eq!(versions(&index, "small-1"), 3);
+            let meta = root.join(format!("i{round}/meta.json"));
+            let mut old: Value = serde_json::from_slice(&fs::read(&meta).unwrap()).unwrap(); old["format"] = json!(1); fs::write(&meta, old.to_string()).unwrap();
+            drop(index);
+            let index = Index::open(&root, &format!("i{round}")).unwrap();
+            assert_eq!((versions(&index, "small-1"), index.searcher().num_docs(), index.get("small-1").unwrap().unwrap().source), (1, 189, json!({"v": 8})));
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }
