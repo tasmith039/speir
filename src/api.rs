@@ -148,7 +148,7 @@ impl Shown {
         let mut v = json!({"_index": index, "_id": id, "_version": d.version, "_seq_no": d.seq, "_primary_term": 1});
         if let Some(r) = &d.routing { v["_routing"] = json!(r) }
         v["found"] = json!(true);
-        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[] }, &d.source, &mut v)?;
+        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[] }, &d.source, None, &mut v)?;
         if let Some(s) = self.source.apply(d.source) { v["_source"] = s }
         Ok(v)
     }

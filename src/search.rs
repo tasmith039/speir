@@ -9,6 +9,7 @@ use crate::highlight::{Highlight, Ready};
 use crate::index::{Found, Index, needs_routing, words};
 use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, signed, unsigned};
 use crate::marks::Mark;
+use crate::nested::{Objects, Test};
 use crate::query::{Ctx, Q};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
@@ -19,6 +20,9 @@ use tantivy::columnar::Column;
 use tantivy::query::{BooleanQuery, ConstScoreQuery, EnableScoring, Occur, Query};
 use tantivy::{DocAddress, DocId, DocSet, Score, Searcher, SegmentOrdinal, SegmentReader};
 
+mod inner;
+pub use inner::Inner;
+
 const MAX_WINDOW: usize = 10_000;
 
 /// Matching records per segment, in order.
@@ -27,7 +31,11 @@ pub type Matches = Vec<Docs>;
 #[derive(Clone, Debug)]
 struct SortField { by: By, desc: bool, missing: Miss, pick: Pick, out: Out }
 #[derive(Clone, Debug)]
-enum By { Score, Doc, Number(String), Text(Arc<FieldDef>, String), Nothing }
+enum By {
+    Score, Doc, Number(String), Text(Arc<FieldDef>, String), Nothing,
+    /// A field of the objects being sorted, and the slot that says which object each value is of.
+    Within(Box<By>, String),
+}
 /// Where a record without a value goes. For numbers that's always a number, such as the largest one there is.
 #[derive(Clone, Debug)]
 enum Miss { First, Last, Number(u64), Word(String) }
@@ -66,7 +74,8 @@ fn numbers(ty: &Type) -> (Out, u64, u64) {
     }
 }
 
-fn parse_sort(v: Option<&Value>, m: &Mapping) -> Res<Vec<SortField>> {
+/// `within`: the nested field whose objects are being sorted, if it isn't records.
+fn parse_sort(v: Option<&Value>, m: &Mapping, within: Option<&str>) -> Res<Vec<SortField>> {
     let list: Vec<&Value> = match v { None | Some(Value::Null) => return Ok(vec![]), Some(Value::Array(a)) => a.iter().collect(), Some(one) => vec![one] };
     let mut out = vec![];
     for item in list {
@@ -87,7 +96,11 @@ fn parse_sort(v: Option<&Value>, m: &Mapping) -> Res<Vec<SortField>> {
         let field = if name == mapping::SEQ { None } else { m.field(name) };
         let (by, ty) = match &field {
             _ if name == mapping::SEQ => (By::Number(mapping::SEQ.into()), None),
-            Some(f) => { let slot = f.column()?.to_string(); (if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot) }, Some(f.ty.clone())) }
+            Some(f) => {
+                let slot = (if within.is_some() { f.values() } else { f.column() })?.to_string();
+                let by = if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot) };
+                (match m.objects_slot(f) { Some(o) if within.is_some() && f.nested.as_deref() == within => By::Within(by.into(), o.into()), _ if within.is_some() => By::Nothing, _ => by }, Some(f.ty.clone()))
+            }
             None => match opts["unmapped_type"].as_str() {
                 Some(t) => { let mut def = json!({"type": t}); if t == "scaled_float" { def["scaling_factor"] = json!(1) } let made = Mapping::create(Some(&json!({"properties": {"x": def}})), None)?; let f = made.own("x").expect("just made"); f.column()?; (By::Nothing, Some(f.ty.clone())) }
                 None => return Err(EsError::new(400, "query_shard_exception", format!("No mapping found for [{name}] in order to sort on"))),
@@ -226,8 +239,13 @@ fn pick(c: &Column<u64>, doc: DocId, s: &SortField) -> Option<u64> {
     let v = c.values_for_doc(doc);
     if s.pick == Pick::Min { return v.min() }
     if s.pick == Pick::Max { return v.max() }
-    let mut v: Vec<u64> = v.collect();
+    choose(v.collect(), s)
+}
+/// The one of these values that counts, or what is made of them.
+fn choose(mut v: Vec<u64>, s: &SortField) -> Option<u64> {
     if v.len() < 2 { return v.pop() }
+    if s.pick == Pick::Min { return v.into_iter().min() }
+    if s.pick == Pick::Max { return v.into_iter().max() }
     v.sort_unstable();
     let (n, middle) = (v.len() as f64, &v[(v.len() - 1) / 2..=v.len() / 2]);
     Some(if let Out::Float | Out::Single = s.out {
@@ -273,7 +291,7 @@ impl Collector for Collect {
             Ok(match by {
                 By::Score => Source::Score,
                 By::Doc => Source::Number(seq.clone()),
-                By::Nothing => Source::Nothing,
+                By::Nothing | By::Within(..) => Source::Nothing,
                 By::Number(slot) => ff.u64_lenient(slot)?.map_or(Source::Nothing, |(c, _)| Source::Number(c)),
                 By::Text(f, slot) => match Words::open(reader, f, slot)? { None => Source::Nothing, Some(w) => { let missing = if let Miss::Word(m) = missing { place(&w, f, m)? } else { 0 }; Source::Text(w, missing) } },
             })
@@ -345,9 +363,8 @@ impl Show {
     fn parse(o: &Map<String, Value>, ctx: &Ctx, found: Vec<Mark>) -> Res<Self> {
         let m = ctx.mapping;
         let fetch = Fetch::parse(o)?;
-        fetch.check(m)?;
-        let mut source = SourceFilter::parse(o.get("_source"))?;
-        if o.get("_source").is_none() && fetch.hides_source() { source.off = true }
+        fetch.check(m, None)?;
+        let source = SourceFilter::of(o, &fetch)?;
         if fetch.nothing() && o.get("_source").is_some_and(|s| s != false) { return Err(EsError::bad("[stored_fields] cannot be disabled if [_source] is requested")) }
         Ok(Show { source, fetch, version: o.get("version").is_some_and(|v| v == true), seq: o.get("seq_no_primary_term").is_some_and(|v| v == true), highlight: o.get("highlight").filter(|h| !h.is_null()).map(|h| Highlight::parse(h, ctx, found)).transpose()? })
     }
@@ -369,7 +386,7 @@ impl Show {
         let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
         if self.version { hit["_version"] = json!(version) }
         if self.seq { hit["_seq_no"] = json!(seq); hit["_primary_term"] = json!(1) }
-        self.fetch.add(m, &About { index: &index.name, id: &id, version, seq, routing: routing.as_deref(), ignored: &ignored }, &source, &mut hit)?;
+        self.fetch.add(m, &About { index: &index.name, id: &id, version, seq, routing: routing.as_deref(), ignored: &ignored }, &source, None, &mut hit)?;
         if let Some((f, i)) = found && let Some(h) = f.of(i, m, &index.name, &source)? { hit["highlight"] = h }
         if let Some(s) = self.source.apply(source) { hit["_source"] = s }
         Ok(hit)
@@ -379,6 +396,11 @@ impl Show {
 /// `_source` filtering: which fields to return with each hit.
 pub struct SourceFilter { pub off: bool, include: Vec<String>, exclude: Vec<String> }
 impl SourceFilter {
+    /// What a request asks for, with what [stored_fields] says about it.
+    fn of(o: &Map<String, Value>, fetch: &Fetch) -> Res<Self> {
+        let f = Self::parse(o.get("_source"))?;
+        Ok(SourceFilter { off: if fetch.wants_source() { false } else { f.off || o.get("_source").is_none() && fetch.hides_source() }, ..f })
+    }
     pub fn parse(v: Option<&Value>) -> Res<Self> {
         let strings = |v: &Value| -> Res<Vec<String>> { match v { Value::String(s) => Ok(s.split(',').map(str::to_string).collect()), Value::Array(a) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| EsError::parse("[_source] entries must be strings"))).collect(), Value::Null => Ok(vec![]), _ => Err(EsError::parse("malformed [_source]")) } };
         let mut f = SourceFilter { off: false, include: vec![], exclude: vec![] };
@@ -464,17 +486,20 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let ctx = Ctx::new(index, mapping, searcher, only);
     let given = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
     if given("suggest") && only.is_some() { return Err(EsError::bad("[suggest] would show words from records that this API key can't see")) }
-    let sort = parse_sort(o.get("sort"), mapping)?;
+    let sort = parse_sort(o.get("sort"), mapping, None)?;
     let by_score = sort.is_empty();
     let show_score = by_score || yes("track_scores") || sort.iter().any(|s| matches!(s.by, By::Score));
     let name_scores = yes("include_named_queries_score");
     ctx.unscored.set(!show_score && !o.contains_key("min_score") && !name_scores);
+    ctx.all_scores.set(name_scores);
     // Suggestions alone don't search for anything.
     let only_suggest = given("suggest") && !given("query") && !given("aggs") && !given("aggregations");
     let asked = o.get("query").filter(|q| !q.is_null()).cloned().unwrap_or(if only_suggest { json!({"match_none": {}}) } else { json!({"match_all": {}}) });
     if o.contains_key("highlight") { ctx.marks.replace(Some(vec![])); }
+    ctx.inner.replace(Some(vec![]));
     let mut query = ctx.query(&asked)?;
     let found = ctx.marks.take().unwrap_or_default();
+    let named = (ctx.names.borrow().len(), ctx.tests.borrow().len());
     ctx.unscored.set(!name_scores);
     let after = o.get("search_after").map(|a| parse_after(a, &sort)).transpose()?;
     let collapse = o.get("collapse").filter(|c| !c.is_null()).map(|c| Collapse::parse(c, mapping)).transpose()?;
@@ -485,14 +510,22 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     if after.is_some() && from > 0 { return Err(EsError::bad("`from` parameter must be set to 0 when `search_after` is used.")) }
     let agg_spec = o.get("aggs").or(o.get("aggregations"));
     let post = o.get("post_filter").filter(|f| !f.is_null()).map(|f| ctx.query(f)).transpose()?;
-    let names = ctx.names.take();
+    let mut inner = ctx.inner.take().unwrap_or_default();
+    if !inner.is_empty() && named != (ctx.names.borrow().len(), ctx.tests.borrow().len()) { return Err(EsError::unsupported("a [_name] in [post_filter] or [rescore] together with [inner_hits]")) }
+    let names = Names::new(ctx.names.take(), ctx.tests.take(), name_scores);
+    // Elasticsearch prepares them one after another, and each also has the names of the ones before it.
+    crate::score::java_order(&mut inner, 16, |i| &i.name);
+    let mut before = vec![];
+    let inner: Vec<(Inner, Names)> = inner.into_iter().map(|i| { before.extend(i.names.iter().cloned()); (i, Names::new(vec![], before.clone(), name_scores)) }).collect();
     if let Some(only) = only { query = within(query, visible(index, mapping, searcher, only)?) }
     let show = Show::parse(o, &ctx, found)?;
+    if !inner.is_empty() && show.fetch.nothing() { return Err(EsError::unsupported("[stored_fields: _none_] together with [inner_hits]")) }
     let suggestions = o.get("suggest").filter(|s| !s.is_null()).map(|s| crate::suggest::run(&ctx, s, &|at| {
         if yes("explain") { return Err(EsError::unsupported("[explain] together with a [completion] suggester")) }
         if !by_score { return Err(EsError::bad("[sort] can't be used together with a [completion] suggester")) }
+        if !inner.is_empty() { return Err(EsError::unsupported("[inner_hits] together with a [completion] suggester")) }
         let mut hits = show.hits(index, mapping, searcher, at)?;
-        for (hit, matched) in hits.iter_mut().zip(named(searcher, &names, at, name_scores)?) { matched.show(hit) }
+        for (hit, matched) in hits.iter_mut().zip(names.of(searcher, at)?) { matched.show(hit) }
         Ok(hits)
     })).transpose()?;
     let min_score = o.get("min_score").map(|m| m.as_f64().map(|m| m as f32).ok_or_else(|| EsError::parse("[min_score] must be a number"))).transpose()?;
@@ -524,15 +557,16 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let hits: Vec<Hit> = hits.into_iter().skip(from).take(size).collect();
 
     let at: Vec<DocAddress> = hits.iter().map(|h| h.addr).collect();
-    let matched = named(searcher, &names, &at, name_scores)?;
+    let matched = names.of(searcher, &at)?;
     let mut out = vec![];
     for ((h, matched), mut hit) in hits.iter().zip(matched).zip(show.hits(index, mapping, searcher, &at)?) {
         hit["_score"] = if show_score { single(h.score) } else { Value::Null };
         if !by_score { hit["sort"] = h.keys.iter().zip(&collect.sort).map(|(k, s)| sort_json(k, s)).collect() }
         matched.show(&mut hit);
+        for (i, names) in &inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names)? }
         if let (Some(c), Some(g)) = (&collapse, &h.group) {
             if *g != KeyValue::None { hit["fields"][&c.name] = json!([c.value(g)]); }
-            for (name, inner) in &c.inner { hit["inner_hits"][name] = json!({"hits": run(index, mapping, searcher, &c.within(inner, g, &asked, o.get("post_filter")), only)?["hits"]}); }
+            for (name, inner) in &c.inner { hit["inner_hits"][name] = json!({"hits": run(index, mapping, searcher, &c.within(inner, g, &asked, o.get("post_filter"), name_scores), only)?["hits"]}); }
         }
         if yes("explain") { hit["_explanation"] = crate::explain::explain(&ctx, &asked, h.addr)?; }
         out.push(hit);
@@ -551,10 +585,39 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
 /// The queries with a [_name] that match a record, and what they score.
 struct Matched { of: Map<String, Value>, scores: bool }
 impl Matched { fn show(self, hit: &mut Value) { if !self.of.is_empty() { hit["matched_queries"] = if self.scores { json!(self.of) } else { self.of.keys().map(|k| json!(k)).collect() } } } }
-fn named(searcher: &Searcher, names: &[(String, Q)], at: &[DocAddress], scored: bool) -> Res<Vec<Matched>> {
-    let mut out: Vec<Matched> = at.iter().map(|_| Matched { of: Map::new(), scores: scored }).collect();
-    for (name, q) in names { for (m, s) in out.iter_mut().zip(scores(searcher, &**q, at, scored)?) { if let Some(s) = s { m.of.insert(name.clone(), single(s)); } } }
-    Ok(out)
+/// A condition on nested objects that has a [_name], and which nested field it's about.
+pub type Condition = (String, String, Test);
+/// The queries with a [_name], and the conditions on nested objects that have one.
+struct Names { all: Vec<(String, Named)>, scores: bool }
+enum Named { Query(Q), Test(String, Test) }
+impl Names {
+    fn new(queries: Vec<(String, Q)>, tests: Vec<Condition>, scores: bool) -> Self {
+        let mut all: Vec<_> = queries.into_iter().map(|(n, q)| (n, Named::Query(q))).chain(tests.into_iter().map(|(n, path, t)| (n, Named::Test(path, t)))).collect();
+        // Of two by the same name, the last one counts.
+        let mut seen = HashSet::new();
+        all.reverse();
+        all.retain(|(n, _)| seen.insert(n.clone()));
+        all.reverse();
+        crate::score::java_order(&mut all, 16, |(n, _)| n);
+        Names { all, scores }
+    }
+    fn of(&self, searcher: &Searcher, at: &[DocAddress]) -> Res<Vec<Matched>> {
+        let mut out: Vec<Matched> = at.iter().map(|_| Matched { of: Map::new(), scores: self.scores }).collect();
+        for (name, n) in &self.all {
+            let found = match n {
+                Named::Query(q) => scores(searcher, &**q, at, self.scores)?,
+                // To Elasticsearch, a record is one more object, without any of the fields: a [match_all] finds it too.
+                Named::Test(_, t) => at.iter().map(|a| Ok(Objects::open(t, None, searcher.segment_reader(a.segment_ord))?.score(a.doc_id, -1))).collect::<Res<_>>()?,
+            };
+            for (m, s) in out.iter_mut().zip(found) { if let Some(s) = s { m.of.insert(name.clone(), single(s)); } }
+        }
+        Ok(out)
+    }
+    fn of_object(&self, reader: &SegmentReader, doc: DocId, path: &str, object: i64) -> Res<Matched> {
+        let mut out = Matched { of: Map::new(), scores: self.scores };
+        for (name, n) in &self.all { if let Named::Test(p, t) = n && let Some(s) = Objects::open(t, None, reader)?.score(doc, if p == path { object } else { -1 }) { out.of.insert(name.clone(), single(s)); } }
+        Ok(out)
+    }
 }
 
 /// `collapse`: one hit for each value of a field.
@@ -585,12 +648,13 @@ impl Collapse {
     }
     fn value(&self, v: &KeyValue) -> Value { let s = SortField { by: By::Nothing, desc: false, missing: Miss::Last, pick: Pick::Min, out: self.out.clone() }; sort_json(&Key { rank: 1, value: v.clone() }, &s) }
     /// The search for more hits like one of them.
-    fn within(&self, inner: &Map<String, Value>, v: &KeyValue, query: &Value, post: Option<&Value>) -> Value {
+    fn within(&self, inner: &Map<String, Value>, v: &KeyValue, query: &Value, post: Option<&Value>, name_scores: bool) -> Value {
         let mut b = json!({"must": [query]});
         if *v == KeyValue::None { b["must_not"] = json!([{"exists": {"field": self.name}}]); b["filter"] = json!([]) } else { b["filter"] = json!([{"term": {&self.name: self.value(v)}}]) }
         if let (Some(p), Some(f)) = (post.filter(|p| !p.is_null()), b["filter"].as_array_mut()) { f.push(p.clone()) }
         let mut o = inner.clone();
         o.insert("query".into(), json!({"bool": b}));
+        o.insert("include_named_queries_score".into(), json!(name_scores));
         Value::Object(o)
     }
 }
@@ -610,7 +674,7 @@ fn rescores(v: Option<&Value>, ctx: &Ctx) -> Res<Vec<Rescore>> {
         let mode = q.get("score_mode").map_or(Some("total"), Value::as_str).unwrap_or_default().to_lowercase();
         if !["total", "multiply", "avg", "max", "min"].contains(&mode.as_str()) { return Err(EsError::bad(format!("illegal score_mode [{mode}]"))) }
         let before = ctx.unscored.replace(false);
-        let query = ctx.query(q.get("rescore_query").ok_or_else(|| EsError::parse("Required [rescore_query]"))?);
+        let query = ctx.alone(|| ctx.query(q.get("rescore_query").ok_or_else(|| EsError::parse("Required [rescore_query]"))?));
         ctx.unscored.set(before);
         Ok(Rescore { window, query: query?, first: number("query_weight")?, second: number("rescore_query_weight")?, mode })
     }).collect()

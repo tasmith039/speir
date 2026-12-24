@@ -7,7 +7,8 @@ use std::ops::Bound;
 use std::sync::Arc;
 use tantivy::columnar::{Column, StrColumn};
 use tantivy::query::{EnableScoring, Explanation, Query, Scorer, Weight};
-use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError};
+use tantivy::schema::IndexRecordOption;
+use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError, Term};
 
 /// A field's column, and the column that says which object each value came from.
 #[derive(Clone, Debug)]
@@ -26,10 +27,16 @@ pub enum Test {
     Every(Vec<Test>),
     AtLeast(usize, Vec<Test>),
     Not(Box<Test>),
+    /// What an object that passes scores. The rest score nothing.
+    Worth(Box<Test>, f32),
 }
 
+/// What a record scores for the objects that match.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Join { Avg, Sum, Max, Min, None }
+
 #[derive(Clone, Debug)]
-pub struct Nested { pub candidates: Arc<dyn Query>, pub test: Test, pub count: String }
+pub struct Nested { pub candidates: Arc<dyn Query>, pub test: Test, pub count: String, pub join: Join }
 impl Query for Nested {
     fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
         let off = match scoring { EnableScoring::Enabled { searcher, .. } => EnableScoring::disabled_from_searcher(searcher), off => off };
@@ -38,26 +45,36 @@ impl Query for Nested {
 }
 struct NestedWeight { candidates: Box<dyn Weight>, query: Nested }
 impl Weight for NestedWeight {
-    fn scorer(&self, reader: &SegmentReader, _: Score) -> tantivy::Result<Box<dyn Scorer>> {
-        let mut s = NestedScorer { candidates: self.candidates.scorer(reader, 1.0)?, check: Check::open(&self.query.test, reader)?, count: reader.fast_fields().column_opt(&self.query.count)? };
+    fn scorer(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Scorer>> {
+        let mut s = NestedScorer { candidates: self.candidates.scorer(reader, 1.0)?, objects: Objects::open(&self.query.test, Some(&self.query.count), reader)?, join: self.query.join, boost };
         s.settle();
         Ok(Box::new(s))
     }
     fn explain(&self, reader: &SegmentReader, doc: DocId) -> tantivy::Result<Explanation> {
         let mut scorer = self.scorer(reader, 1.0)?;
         if scorer.doc() > doc || scorer.seek(doc) != doc { return Err(TantivyError::InvalidArgument(format!("document {doc} doesn't match"))) }
-        Ok(Explanation::new("nested", 1.0))
+        Ok(Explanation::new("nested", scorer.score()))
     }
 }
 
-struct NestedScorer { candidates: Box<dyn Scorer>, check: Check, count: Option<Column<i64>> }
+/// The objects in one segment that pass a test.
+pub struct Objects { check: Check, count: Option<Column<i64>> }
+impl Objects {
+    pub fn open(test: &Test, count: Option<&str>, reader: &SegmentReader) -> tantivy::Result<Self> { Ok(Objects { check: Check::open(test, reader)?, count: count.map(|c| reader.fast_fields().column_opt(c)).transpose()?.flatten() }) }
+    fn all(&self, doc: DocId) -> std::ops::Range<i64> { 0..self.count.as_ref().and_then(|c| c.first(doc)).unwrap_or(0) }
+    pub fn any(&self, doc: DocId) -> bool { self.all(doc).any(|object| self.check.passes(doc, object)) }
+    /// A record's objects that pass, and what each scores.
+    pub fn of(&self, doc: DocId) -> impl Iterator<Item = (i64, f32)> + '_ { self.all(doc).filter_map(move |object| Some((object, self.score(doc, object)?))) }
+    pub fn score(&self, doc: DocId, object: i64) -> Option<f32> { self.check.score(doc, object).map(|s| s as f32) }
+}
+
+struct NestedScorer { candidates: Box<dyn Scorer>, objects: Objects, join: Join, boost: f32 }
 impl NestedScorer {
-    fn matches(&self, doc: DocId) -> bool { (0..self.count.as_ref().and_then(|c| c.first(doc)).unwrap_or(0)).any(|object| self.check.passes(doc, object)) }
     /// Move on until the current candidate really matches.
     fn settle(&mut self) -> DocId {
         loop {
             let doc = self.candidates.doc();
-            if doc == TERMINATED || self.matches(doc) { return doc }
+            if doc == TERMINATED || self.objects.any(doc) { return doc }
             self.candidates.advance();
         }
     }
@@ -68,7 +85,12 @@ impl DocSet for NestedScorer {
     fn doc(&self) -> DocId { self.candidates.doc() }
     fn size_hint(&self) -> u32 { self.candidates.size_hint() }
 }
-impl Scorer for NestedScorer { fn score(&mut self) -> Score { 1.0 } }
+impl Scorer for NestedScorer {
+    fn score(&mut self) -> Score {
+        let each = |f: fn(f64, f64) -> f64| self.objects.of(self.doc()).map(|(_, s)| (s * self.boost) as f64).reduce(f).unwrap_or(0.0);
+        (match self.join { Join::None => return 1.0, Join::Sum => each(|a, b| a + b), Join::Avg => each(|a, b| a + b) / self.objects.of(self.doc()).count().max(1) as f64, Join::Max => each(f64::max), Join::Min => each(f64::min) }) as f32
+    }
+}
 
 /// A test with its columns opened on one segment.
 enum Check {
@@ -81,6 +103,7 @@ enum Check {
     Every(Vec<Check>),
     AtLeast(usize, Vec<Check>),
     Not(Box<Check>),
+    Worth(Box<Check>, f32),
 }
 fn within<T: PartialOrd>(v: T, ranges: &[(Bound<T>, Bound<T>)]) -> bool {
     ranges.iter().any(|(low, high)| (match low { Bound::Included(x) => v >= *x, Bound::Excluded(x) => v > *x, Bound::Unbounded => true }) && (match high { Bound::Included(x) => v <= *x, Bound::Excluded(x) => v < *x, Bound::Unbounded => true }))
@@ -111,6 +134,7 @@ impl Check {
             Test::Every(t) => Check::Every(all(t)?),
             Test::AtLeast(n, t) => Check::AtLeast(*n, all(t)?),
             Test::Not(t) => Check::Not(Box::new(Check::open(t, reader)?)),
+            Test::Worth(t, score) => Check::Worth(Box::new(Check::open(t, reader)?), *score),
         })
     }
     fn passes(&self, doc: DocId, object: i64) -> bool {
@@ -124,6 +148,51 @@ impl Check {
             Check::Every(c) => c.iter().all(|c| c.passes(doc, object)),
             Check::AtLeast(n, c) => c.iter().filter(|c| c.passes(doc, object)).count() >= *n,
             Check::Not(c) => !c.passes(doc, object),
+            Check::Worth(c, _) => c.passes(doc, object),
         }
     }
+    /// What an object scores, or `None` if it doesn't pass.
+    fn score(&self, doc: DocId, object: i64) -> Option<f64> {
+        match self {
+            Check::Every(c) => c.iter().map(|c| c.score(doc, object)).sum(),
+            Check::AtLeast(n, c) => { let found: Vec<f64> = c.iter().filter_map(|c| c.score(doc, object)).collect(); (found.len() >= *n).then(|| found.iter().sum()) }
+            Check::Worth(c, score) => c.passes(doc, object).then_some(*score as f64),
+            other => other.passes(doc, object).then_some(0.0),
+        }
+    }
+}
+
+/// How many objects in a segment have a value, and how many different ones they have together. Deleted records count
+/// until their file is merged, as they do for Lucene.
+pub fn counts(reader: &SegmentReader, values: &str, objects: &str) -> tantivy::Result<(u64, u64)> {
+    let (Some((values, _)), Some(objects)) = (reader.fast_fields().u64_lenient(values)?, reader.fast_fields().column_opt::<i64>(objects)?) else { return Ok((0, 0)) };
+    let (mut having, mut different, mut all) = (0, 0, vec![]);
+    for doc in 0..reader.max_doc() {
+        all.clear();
+        all.extend(objects.values_for_doc(doc).zip(values.values_for_doc(doc)));
+        all.sort_unstable();
+        all.dedup();
+        different += all.len() as u64;
+        having += all.chunk_by(|a, b| a.0 == b.0).count() as u64;
+    }
+    Ok((having, different))
+}
+/// How many objects in a segment have this value.
+pub fn having(reader: &SegmentReader, values: &str, objects: &str, word: &Term) -> tantivy::Result<u64> {
+    let fast = reader.fast_fields();
+    let Some(objects) = fast.column_opt::<i64>(objects)? else { return Ok(0) };
+    let Some(mut docs) = reader.inverted_index(word.field())?.read_postings(word, IndexRecordOption::Basic)? else { return Ok(0) };
+    let mut count = |has: &dyn Fn(DocId) -> usize| { let mut n = 0; while docs.doc() != TERMINATED { n += has(docs.doc()); docs.advance(); } n as u64 };
+    fn each<T: PartialEq + PartialOrd + Copy + std::fmt::Debug + Send + Sync + 'static>(v: &Column<T>, objects: &Column<i64>, doc: DocId, value: T) -> usize {
+        let mut of: Vec<i64> = v.values_for_doc(doc).zip(objects.values_for_doc(doc)).filter(|(v, _)| *v == value).map(|(_, o)| o).collect();
+        of.dedup();
+        of.len()
+    }
+    if let Some(s) = word.value().as_str() {
+        let Some(words) = fast.str(values)? else { return Ok(0) };
+        let Some(ord) = words.dictionary().term_ord(s)? else { return Ok(0) };
+        return Ok(count(&|doc| each(words.ords(), &objects, doc, ord)));
+    }
+    let (Some(numbers), Some(n)) = (fast.column_opt::<i64>(values)?, word.value().as_i64()) else { return Ok(0) };
+    Ok(count(&|doc| each(&numbers, &objects, doc, n)))
 }

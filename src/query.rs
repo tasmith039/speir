@@ -6,7 +6,8 @@ use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, Typed, unsi
 use crate::index::Index;
 use crate::intervals::{Intervals, Rule};
 use crate::marks::{Find, Mark};
-use crate::nested::{Nested, Place, Test};
+use crate::nested::{Join, Nested, Place, Test};
+use crate::search::{Condition, Inner};
 use crate::phrase::Phrase;
 use crate::regexp::{ANY, Flags, translate};
 use crate::spans::SPANS;
@@ -32,6 +33,8 @@ pub struct Ctx<'a> {
     pub now: i64,
     /// Inside something that ignores scores, such as [filter].
     pub unscored: Cell<bool>,
+    /// Work out the scores of what's in filters too, because those of named queries are to be shown.
+    pub all_scores: Cell<bool>,
     /// Whether this is a filter, whatever the scores are for.
     pub filter: Cell<bool>,
     /// How many aggregation buckets the answer has so far.
@@ -44,6 +47,10 @@ pub struct Ctx<'a> {
     pub failed: crate::score::Failed,
     /// The nested field whose objects are being searched.
     pub nested: Option<String>,
+    /// The conditions on nested objects that have a [_name].
+    pub tests: RefCell<Vec<Condition>>,
+    /// The [inner_hits] asked for, when there are hits to show them with.
+    pub inner: RefCell<Option<Vec<Inner>>>,
 }
 
 pub fn none() -> Q { Box::new(EmptyQuery) }
@@ -220,14 +227,22 @@ pub fn check_like(o: &Opts, kind: &str) -> Res<()> {
 pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(index: &'a Index, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), filter: Cell::new(false), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None } }
+    pub fn new(index: &'a Index, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default() } }
     /// Build something whose score isn't used.
     pub fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
-        let before = self.unscored.replace(true);
+        let before = self.unscored.replace(!self.all_scores.get());
         let filter = self.filter.replace(true);
         let out = build();
         self.unscored.set(before);
         self.filter.set(filter);
+        out
+    }
+
+    /// Build something whose [inner_hits] aren't shown.
+    pub fn alone<T>(&self, build: impl FnOnce() -> T) -> T {
+        let before = self.inner.take();
+        let out = build();
+        self.inner.replace(before);
         out
     }
 
@@ -592,7 +607,7 @@ impl<'a> Ctx<'a> {
 
     fn nested(&self, body: &Value) -> Res<Q> {
         let o = object(body, "nested")?;
-        check(o, "nested", &["path", "query", "score_mode", "ignore_unmapped"])?;
+        check(o, "nested", &["path", "query", "score_mode", "ignore_unmapped", "inner_hits"])?;
         let path = text(o.get("path").unwrap_or(&Value::Null), "nested")?;
         let query = o.get("query").ok_or_else(|| EsError::parse("[nested] requires a [query]"))?;
         if self.nested.is_some() { return Err(EsError::unsupported("[nested] inside [nested]")) }
@@ -600,24 +615,65 @@ impl<'a> Ctx<'a> {
             if o.get("ignore_unmapped") == Some(&Value::Bool(true)) { return Ok(none()) }
             return Err(EsError::new(400, "query_shard_exception", format!("failed to create query: [nested] failed to find nested object under path [{path}]")));
         }
-        let unscored = o.get("score_mode").is_some_and(|m| m == "none");
-        if !unscored && !self.unscored.get() { return Err(EsError::unsupported("scores from [nested]; put it in a [filter], or use [score_mode: none]")) }
-        let inside = Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(true), filter: Cell::new(true), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.clone()) };
-        let (candidates, test) = inside.object_test(query)?;
+        let join = match o.get("score_mode").map_or(Some("avg"), Value::as_str) { Some("avg") => Join::Avg, Some("sum") => Join::Sum, Some("max") => Join::Max, Some("min") => Join::Min, Some("none") => Join::None, _ => return Err(EsError::bad(format!("No score mode for child query [{}] found", o["score_mode"]))) };
+        let hits = match o.get("inner_hits") { None | Some(Value::Null) => None, Some(v) => Some(v.as_object().ok_or_else(|| EsError::parse("[inner_hits] must be an object"))?) };
+        let scored = !self.unscored.get() && join != Join::None;
+        let inside = Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(!scored && hits.is_none()), all_scores: self.all_scores.clone(), filter: Cell::new(true), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.clone()), tests: RefCell::default(), inner: RefCell::default() };
+        let (candidates, test) = inside.object_test(query, 1.0)?;
+        if let Some(h) = hits {
+            let inner = Inner::parse(h, &path, test.clone(), inside.tests.borrow().clone(), self.mapping)?;
+            if let Some(all) = self.inner.borrow_mut().as_mut() {
+                if all.iter().any(|i| i.name == inner.name) { return Err(EsError::bad(format!("[inner_hits] already contains an entry for key [{}]", inner.name))) }
+                all.push(inner);
+            }
+        }
+        self.tests.borrow_mut().extend(inside.tests.take());
         let Some(count) = self.mapping.count_slot(&path) else { return Ok(none()) };
         // Elasticsearch shows these whichever object they're in.
         self.put(|| vec![Mark::Nested(inside.marks.take().unwrap_or_default())]);
-        let q: Q = Box::new(Nested { candidates: candidates.into(), test, count: count.into() });
+        let q: Q = Box::new(Nested { candidates: candidates.into(), test, count: count.into(), join: if scored { join } else { Join::None } });
         // Alone in a [filter], leave it as it is, so that it can be narrowed down.
-        Ok(if self.unscored.get() { q } else { constant(q, if unscored { 0.0 } else { boost(o)? }) })
+        Ok(if self.unscored.get() { q } else if scored { boosted(q, boost(o)?) } else { constant(q, 0.0) })
+    }
+
+    /// What an object scores for a word in one of its fields: more when fewer objects have it.
+    fn rarity(&self, f: &FieldDef, word: &Term) -> Res<f32> {
+        let (Some(slot), Some(objects)) = (f.slot.as_deref(), self.mapping.objects_slot(f)) else { return Ok(0.0) };
+        let (mut docs, mut words, mut having) = (0u64, 0u64, 0u64);
+        for r in self.searcher.segment_readers() {
+            let (n, w) = self.index.objects(self.searcher, r, slot, objects)?;
+            (docs, words) = (docs + n, words + w);
+            having += crate::nested::having(r, slot, objects, word)?;
+        }
+        if having == 0 { return Ok(0.0) }
+        // BM25 for one word in a field that has no lengths.
+        let idf = (1.0 + (docs.saturating_sub(having) as f64 + 0.5) / (having as f64 + 0.5)).ln() as f32;
+        let weight = 2.2 * idf;
+        let part = 1.0 / (1.2f32 * (0.25 + 0.75 / (words as f64 / docs as f64) as f32));
+        Ok(weight - weight / (1.0 + part))
     }
 
     /// A query on the objects of a nested field, as a query that finds every record that might match, and an exact test.
-    fn object_test(&self, v: &Value) -> Res<(Q, Test)> {
+    fn object_test(&self, v: &Value, times: f32) -> Res<(Q, Test)> {
+        let found = self.one_object_test(v, times)?;
+        // As in [query], those on a field have it beside their other options.
+        if let Some((name, Value::Object(b))) = v.as_object().and_then(|o| o.iter().next()) {
+            for n in b.get("_name").into_iter().chain(b.values().filter(|_| !["bool", "constant_score"].contains(&name.as_str())).filter_map(|v| v.get("_name"))) {
+                // Its score is its own, whatever boosts there are around it.
+                let before = self.tests.take();
+                let own = if times == 1.0 { Ok(found.1.clone()) } else { self.unmarked(|| Ok(self.one_object_test(v, 1.0)?.1)) };
+                self.tests.replace(before);
+                self.tests.borrow_mut().push((text(n, "_name")?, self.nested.clone().unwrap_or_default(), own?));
+            }
+        }
+        Ok(found)
+    }
+    fn one_object_test(&self, v: &Value, times: f32) -> Res<(Q, Test)> {
         let o = object(v, "query")?;
         let mut it = o.iter();
         let (Some((name, body)), None) = (it.next(), it.next()) else { return Err(EsError::parse("[query] malformed, it needs exactly one query name")) };
         let never = || Ok((none(), Test::Never));
+        let worth = |t: Test, o: &Opts| -> Res<Test> { Ok(if self.unscored.get() { t } else { Test::Worth(Box::new(t), times * boost(o)?) }) };
         let place = |f: &FieldDef| -> Res<Place> { Ok(Place { values: f.slot()?.into(), objects: self.mapping.objects_slot(f).unwrap_or_default().into() }) };
         let unsupported = |f: &FieldDef| Err(EsError::unsupported(format!("[{name}] on [{}] of type [{}] inside [nested]", f.path, f.type_name())));
         let exactly = |f: &FieldDef, values: &[Value]| -> Res<Test> {
@@ -631,16 +687,18 @@ impl<'a> Ctx<'a> {
             })
         };
         match name.as_str() {
-            "match_all" => { check(object(body, name)?, name, &[])?; Ok((all(), Test::Always)) }
+            "match_all" => { let o = object(body, name)?; check(o, name, &[])?; Ok((all(), worth(Test::Always, o)?)) }
             "match_none" => never(),
-            "constant_score" => { let o = object(body, name)?; check(o, name, &["filter"])?; self.object_test(o.get("filter").ok_or_else(|| EsError::parse("[constant_score] requires a [filter]"))?) }
+            "constant_score" => { let o = object(body, name)?; check(o, name, &["filter"])?; let (q, t) = self.filtering(|| self.object_test(o.get("filter").ok_or_else(|| EsError::parse("[constant_score] requires a [filter]"))?, 1.0))?; Ok((q, worth(t, o)?)) }
             "term" => {
                 let (field, o) = field_body(body, name, "value")?;
                 check(&o, name, &["value"])?;
                 let v = o.get("value").ok_or_else(|| EsError::parse("[term] query needs a [value]"))?;
                 let Some(f) = self.lookup(&field, name)? else { return never() };
                 if let Type::Text { .. } = f.ty { return unsupported(&f) }
-                Ok((self.term(&f, v)?, exactly(&f, std::slice::from_ref(v))?))
+                let test = exactly(&f, std::slice::from_ref(v))?;
+                let test = match self.value_term(&f, v) { Ok(Some(word)) if !self.unscored.get() && f.date().is_none() && !f.unranked() && (f.kind() == Kind::Keyword || f.ty == Type::Bool) => Test::Worth(Box::new(test), self.rarity(&f, &word)? * times * boost(&o)?), _ => worth(test, &o)? };
+                Ok((self.term(&f, v)?, test))
             }
             // Without text there is nothing to analyze, so it's the same as [term].
             "match" => {
@@ -648,7 +706,7 @@ impl<'a> Ctx<'a> {
                 let Some(f) = self.lookup(&field, name)? else { return never() };
                 if let Type::Text { .. } = f.ty { return unsupported(&f) }
                 check(&o, name, &["query"])?;
-                self.object_test(&json!({"term": {field: {"value": o.get("query").ok_or_else(|| EsError::parse("[match] requires a [query]"))?}}}))
+                self.one_object_test(&json!({"term": {field: {"value": o.get("query").ok_or_else(|| EsError::parse("[match] requires a [query]"))?, "boost": boost(&o)?}}}), times)
             }
             "exists" => {
                 let o = object(body, name)?;
@@ -660,14 +718,14 @@ impl<'a> Ctx<'a> {
                 for f in self.mapping.fields().filter(|f| (f.path == path || f.path.starts_with(&inside)) && f.nested == self.nested) {
                     tests.extend(self.mapping.objects_slot(f).filter(|_| f.slot.is_some()).map(|s| Test::Exists(s.into())));
                 }
-                Ok((all(), Test::AtLeast(1, tests)))
+                Ok((all(), worth(Test::AtLeast(1, tests), o)?))
             }
             "terms" => {
                 let q = self.terms(body)?;
                 let (field, values) = object(body, name)?.iter().find(|(k, _)| !["boost", "_name"].contains(&k.as_str())).unwrap();
                 let Some(f) = self.lookup(field, name)? else { return never() };
                 if let Type::Text { .. } = f.ty { return unsupported(&f) }
-                Ok((q, exactly(&f, values.as_array().map_or(&[], Vec::as_slice))?))
+                Ok((q, worth(exactly(&f, values.as_array().map_or(&[], Vec::as_slice))?, object(body, name)?)?))
             }
             "range" => {
                 let (field, o) = field_body(body, name, "")?;
@@ -679,25 +737,26 @@ impl<'a> Ctx<'a> {
                     Type::Float(_) => { let x = |b: &Bound<Term>| b.as_ref().map(|t| t.value().as_f64().unwrap()); Test::Floats(place(&f)?, vec![(x(&low), x(&high))]) }
                     _ => { let x = |b: &Bound<Term>| b.as_ref().map(|t| t.value().as_i64().unwrap()); Test::Ints(place(&f)?, vec![(x(&low), x(&high))]) }
                 };
-                Ok((if let (Bound::Unbounded, Bound::Unbounded) = (&low, &high) { all() } else { Box::new(RangeQuery::new(low, high)) }, test))
+                Ok((if let (Bound::Unbounded, Bound::Unbounded) = (&low, &high) { all() } else { Box::new(RangeQuery::new(low, high)) }, worth(test, &o)?))
             }
             "bool" => {
                 let o = object(body, name)?;
                 check(o, name, &["must", "filter", "should", "must_not", "minimum_should_match"])?;
+                let times = times * boost(o)?;
                 let list = |key: &str| -> Res<Vec<(Q, Test)>> {
-                    match o.get(key) { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.object_test(q)).collect(), Some(one) => Ok(vec![self.object_test(one)?]) }
+                    match o.get(key) { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.object_test(q, times)).collect(), Some(one) => Ok(vec![self.object_test(one, times)?]) }
                 };
-                let (mut required, should, not) = (list("must")?, list("should")?, self.unmarked(|| list("must_not"))?);
-                required.extend(list("filter")?);
+                let (mut required, should, not) = (list("must")?, list("should")?, self.filtering(|| self.unmarked(|| list("must_not")))?);
+                required.extend(self.filtering(|| list("filter"))?.into_iter().map(|(q, t)| (q, Test::Worth(Box::new(t), 0.0))));
+                if required.is_empty() && should.is_empty() && not.is_empty() { return Ok((all(), worth(Test::Always, o)?)) }
                 let min = at_least(o, should.len(), !required.is_empty())?;
                 if min > should.len() { return never() }
                 let (mut clauses, mut tests) = (vec![(Occur::Must, all())], vec![]);
                 for (q, t) in required { clauses.push((Occur::Must, q)); tests.push(t) }
-                if min > 0 {
-                    let (qs, ts): (Vec<Q>, Vec<Test>) = should.into_iter().unzip();
-                    clauses.push((Occur::Must, any(qs)));
-                    tests.push(Test::AtLeast(min, ts));
-                }
+                let (qs, ts): (Vec<Q>, Vec<Test>) = should.into_iter().unzip();
+                if min > 0 { clauses.push((Occur::Must, any(qs))) }
+                // What's optional still counts for the score.
+                if min > 0 || !self.unscored.get() { tests.push(Test::AtLeast(min, ts)) }
                 tests.extend(not.into_iter().map(|(_, t)| Test::Not(Box::new(t))));
                 if clauses.len() > 1 { clauses.remove(0); }
                 Ok((Box::new(BooleanQuery::new(clauses)), Test::Every(tests)))
@@ -766,7 +825,7 @@ impl<'a> Ctx<'a> {
             let all = match o.get(key) { None | Some(Value::Null) => &[][..], Some(Value::Array(a)) => a, Some(one) => std::slice::from_ref(one) };
             all.iter().map(|q| { let (q, marks) = self.taking(|| self.query(q))?; parts.push((occur, marks)); Ok(q) }).collect()
         };
-        let (must, filter, should, must_not) = (list("must", Occur::Must)?, self.filtering(|| list("filter", Occur::Must))?, list("should", Occur::Should)?, self.filtering(|| list("must_not", Occur::MustNot))?);
+        let (must, filter, should, must_not) = (list("must", Occur::Must)?, self.filtering(|| list("filter", Occur::Must))?, list("should", Occur::Should)?, self.alone(|| self.filtering(|| list("must_not", Occur::MustNot)))?);
         if must.is_empty() && filter.is_empty() && should.is_empty() && must_not.is_empty() { return Ok(constant(all(), boost(o)?)) }
         let required = !must.is_empty() || !filter.is_empty();
         let min = at_least(o, should.len(), required)?;

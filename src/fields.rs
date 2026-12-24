@@ -104,37 +104,40 @@ impl Fetch {
     }
     /// [stored_fields] without [_source] in it means that the record itself isn't wanted, unless it's asked for.
     pub fn hides_source(&self) -> bool { self.stored.as_ref().is_some_and(|s| !s.iter().any(|f| f == SOURCE)) }
+    /// With it in the list, it's shown even with [_source: false].
+    pub fn wants_source(&self) -> bool { self.stored.is_some() && !self.hides_source() }
     /// Leave out everything about the record, even its id.
     pub fn nothing(&self) -> bool { self.stored.as_ref().is_some_and(|s| s.iter().any(|f| f == "_none_")) }
 
-    /// Mistakes that would come up with any record.
-    pub fn check(&self, m: &Mapping) -> Res<()> {
+    /// Mistakes that would come up with any record. `within`: the nested field whose objects are the hits.
+    pub fn check(&self, m: &Mapping, within: Option<&str>) -> Res<()> {
         for w in &self.fields {
             if let Some(n) = [SEQ, FIELDS, SOURCE, "_tier", "_nested_path", "_doc_count", "_feature"].iter().find(|n| **n == w.pattern) { return Err(EsError::bad(format!("error fetching [{n}]: Cannot fetch values for internal field [{n}]."))) }
             for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(EsError::bad(format!("error fetching [{name}]{}: Field [{name}] of type [{}] doesn't support formats.", if name == w.pattern { String::new() } else { format!(" which matched [{}]", w.pattern) }, f.type_name()))) } }
         }
         for w in &self.columns {
             if w.pattern == "*" || [ID, SOURCE, FIELDS, "_tier"].contains(&w.pattern.as_str()) { return Err(EsError::bad(format!("Fielddata is not supported on [{}]", w.pattern))) }
-            for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(EsError::unsupported(format!("a [format] for [{name}] of type [{}] in [docvalue_fields]", f.type_name()))) } if f.nested.is_none() { f.values()?; } }
+            for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(EsError::unsupported(format!("a [format] for [{name}] of type [{}] in [docvalue_fields]", f.type_name()))) } if f.nested.is_none() || within.is_some() { f.values()?; } }
         }
         Ok(())
     }
 
-    /// Add `fields` and `ignored_field_values` to a hit.
-    pub fn add(&self, m: &Mapping, about: &About, source: &Value, hit: &mut Value) -> Res<()> {
+    /// Add `fields` and `ignored_field_values` to a hit. One that's an object of the nested field `within` has only the
+    /// fields in it.
+    pub fn add(&self, m: &Mapping, about: &About, source: &Value, within: Option<&str>, hit: &mut Value) -> Res<()> {
         let (mut out, mut left_out) = (json!({}), json!({}));
-        for w in &self.fields { self.of_pattern(m, w, about, source, &mut out, &mut left_out)? }
+        for w in &self.fields { self.of_pattern(m, w, about, source, within, &mut out, &mut left_out)? }
         for w in &self.columns {
             match w.pattern.as_str() { "_index" => out["_index"] = json!([about.index]), VERSION => out[VERSION] = json!([about.version]), SEQ => out[SEQ] = json!([about.seq]), _ => {} }
             for (name, f) in m.matching(&w.pattern) {
-                if f.nested.is_some() { continue }
+                if f.nested.as_deref() != within { continue }
                 let v = column(m, &f, about, source, w.formats.as_deref())?;
                 if !v.is_empty() { out[name] = json!(v) }
             }
         }
         for name in self.stored.iter().flatten() {
             for (name, f) in m.matching(name) {
-                if !f.stored { continue }
+                if !f.stored || within.is_some() && f.nested.as_deref() != within { continue }
                 let (mut all, mut found) = (vec![], vec![]);
                 for path in m.sources(&f) { values_at(source, &path, &mut all) }
                 for v in all { found.extend(m.seen(&f, v, None).ok().flatten()) }
@@ -145,10 +148,12 @@ impl Fetch {
         Ok(())
     }
 
-    fn of_pattern(&self, m: &Mapping, w: &Wanted, about: &About, source: &Value, out: &mut Value, left_out: &mut Value) -> Res<()> {
+    #[allow(clippy::too_many_arguments)]
+    fn of_pattern(&self, m: &Mapping, w: &Wanted, about: &About, source: &Value, within: Option<&str>, out: &mut Value, left_out: &mut Value) -> Res<()> {
         match w.pattern.as_str() { ID => out[ID] = json!([about.id]), "_index" => out["_index"] = json!([about.index]), VERSION => out[VERSION] = json!([about.version]), ROUTING => { if let Some(r) = about.routing { out[ROUTING] = json!([r]) } return Ok(()) } IGNORED => { if !about.ignored.is_empty() { out[IGNORED] = json!(about.ignored) } return Ok(()) } _ => {} }
-        let found = m.matching(&w.pattern);
-        let paths = if w.unmapped { m.nested_paths() } else { vec![] };
+        let mut found = m.matching(&w.pattern);
+        let mut paths = if w.unmapped { m.nested_paths() } else { vec![] };
+        if within.is_some() { found.retain(|(_, f)| f.nested.as_deref() == within); paths.retain(|p| Some(p.as_str()) == within) }
         let mut nested: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
         for (name, f) in &found {
             if let Some(n) = &f.nested { nested.insert(n); continue }

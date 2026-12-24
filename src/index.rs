@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 use tantivy::indexer::{IndexWriterOptions, LogMergePolicy};
 use tantivy::schema::{Field, IndexRecordOption, Schema, Value as _};
-use tantivy::{DocSet, IndexReader, IndexWriter, ReloadPolicy, Searcher, TERMINATED, TantivyDocument, Term};
+use tantivy::index::SegmentId;
+use tantivy::{DocSet, IndexReader, IndexWriter, ReloadPolicy, Searcher, SegmentReader, TERMINATED, TantivyDocument, Term};
 
 /// Commit early once this much uncommitted source has built up, to bound memory during big loads.
 const MAX_PENDING_BYTES: usize = 24 << 20;
@@ -33,6 +34,8 @@ pub struct Index {
     /// `_close`d: it keeps its records, but they can't be read or changed until `_open`.
     closed: AtomicBool,
     state: Mutex<State>,
+    /// How many nested objects have a value in a field, and how many different ones they have together.
+    objects: Mutex<HashMap<(SegmentId, String), (u64, u64)>>,
 }
 
 /// The Tantivy index in one of `<index>/data*`. `meta.json` names the current one.
@@ -160,7 +163,7 @@ impl Index {
         let payload = core.tantivy.load_metas()?.payload.unwrap_or_else(|| "0:0".into());
         let (generation, next_seq) = payload.split_once(':').and_then(|(g, s)| Some((g.parse().ok()?, s.parse().ok()?))).ok_or_else(|| EsError::internal(format!("[{name}] has an unreadable commit marker {payload:?}")))?;
         let state = State { writer: None, wal: None, generation, next_seq, pending: HashMap::new(), pending_bytes: 0, dirty: false, last_write: Instant::now(), failed: None, deleted: false, replaying: false };
-        let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state) };
+        let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state), objects: Mutex::default() };
         if rebuild {
             eprintln!("[{name}] was written by an earlier version of Speir, so it's being rebuilt");
             index.grow(&mut *index.state.lock().unwrap(), (*index.mapping()).clone())?;
@@ -189,6 +192,18 @@ impl Index {
         e.index = Some(self.name.clone());
         Err(e)
     }
+    /// How many objects in a segment have a value in a field, and how many different ones they have together. A segment
+    /// never changes, so it's counted once.
+    pub fn objects(&self, searcher: &Searcher, reader: &SegmentReader, slot: &str, objects: &str) -> Res<(u64, u64)> {
+        let key = (reader.segment_id(), slot.to_string());
+        if let Some(n) = self.objects.lock().unwrap_or_else(|e| e.into_inner()).get(&key) { return Ok(*n) }
+        let n = crate::nested::counts(reader, slot, objects)?;
+        let mut all = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|(id, _), _| searcher.segment_readers().iter().any(|r| r.segment_id() == *id));
+        all.insert(key, n);
+        Ok(n)
+    }
+
     pub fn set_closed(&self, closed: bool) -> Res<()> {
         let mut state = self.lock()?;
         self.commit(&mut state)?;

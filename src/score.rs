@@ -223,7 +223,7 @@ impl Ctx<'_> {
                 for f in list.as_array().ok_or_else(|| EsError::parse("[functions] must be a list"))? {
                     let f = object(f, "function_score")?;
                     if let Some(k) = f.keys().find(|k| !KINDS.contains(&k.as_str()) && !["filter", "_name"].contains(&k.as_str())) { return Err(EsError::parse(format!("failed to parse [function_score] query. field [{k}] is not supported by Speir"))) }
-                    let filter = f.get("filter").map(|q| self.filtering(|| self.unmarked(|| self.query(q)))).transpose()?;
+                    let filter = f.get("filter").map(|q| self.alone(|| self.filtering(|| self.unmarked(|| self.query(q))))).transpose()?;
                     if let (Some(n), Some(q)) = (f.get("_name"), &filter) { self.names.borrow_mut().push((text(n, "_name")?, q.box_clone())) }
                     let (what, weight) = self.function(f)?.ok_or_else(|| EsError::parse("failed to parse [function_score] query. an entry in functions list is missing a function."))?;
                     functions.push(Function { filter: filter.map(Into::into), what, weight });
