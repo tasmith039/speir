@@ -129,6 +129,10 @@ impl Open {
     }
 }
 
+/// Like Java's, these don't lose what isn't a number, such as the logarithm of a negative one.
+fn larger(a: f64, b: f64) -> f64 { if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) } }
+fn smaller(a: f64, b: f64) -> f64 { if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) } }
+
 impl ScoresScorer {
     /// Work out the score here, and go on from records whose score is too low.
     fn settle(&mut self) -> DocId {
@@ -147,15 +151,15 @@ impl ScoresScorer {
             if !f.applies(doc) { continue }
             let v = f.score(doc, &self.failed);
             weights += f.weight.unwrap_or(1.0) as f64;
-            factor = match self.mode { _ if !any => v, Mode::Multiply => factor * v, Mode::Max => factor.max(v), Mode::Min => factor.min(v), _ => factor + v };
+            factor = match self.mode { _ if !any => v, Mode::Multiply => factor * v, Mode::Max => larger(factor, v), Mode::Min => smaller(factor, v), _ => factor + v };
             any = true;
             if self.mode == Mode::First { break }
         }
         if any && self.mode == Mode::Avg { factor = if weights != 0.0 { factor / weights } else { 1.0 } }
         if any && self.mode == Mode::Sum && weights == 0.0 { factor = 1.0 }
-        let (score, capped) = (score as f64, factor.min(self.max as f64));
-        let out = match self.join { Mode::Multiply => score * capped, Mode::Sum => score + capped, Mode::Avg => (capped + score) / 2.0, Mode::Max => score.max(capped), Mode::Min => score.min(capped), Mode::Replace | Mode::First => capped } as f32;
-        if out < 0.0 || out.is_nan() { let _ = self.failed.set(EsError::bad(format!("function score query returned an invalid score: {out:?} for doc: {doc}"))); return 0.0 }
+        let (score, capped) = (score as f64, smaller(factor, self.max as f64));
+        let out = match self.join { Mode::Multiply => score * capped, Mode::Sum => score + capped, Mode::Avg => (capped + score) / 2.0, Mode::Max => larger(score, capped), Mode::Min => smaller(score, capped), Mode::Replace | Mode::First => capped } as f32;
+        if out < 0.0 || out.is_nan() { let _ = self.failed.set(EsError::bad(format!("function score query returned an invalid score: {out:?} for doc: {doc}; score must be a non-negative real number"))); return 0.0 }
         out
     }
 }

@@ -527,6 +527,8 @@ liked = {'field_value_factor': {'field': 'price', 'missing': 2, 'modifier': 'log
 for mode in ('multiply', 'sum', 'avg', 'first', 'max', 'min'): query(f'function_score, {mode}', fn(toys, near, liked, score_mode=mode))
 for mode in ('replace', 'sum', 'avg', 'max', 'min'): query(f'function_score, boost_mode {mode}', fn(toys, liked, boost_mode=mode, max_boost=4))
 query('function_score, linear and exp', fn({'linear': {'price': {'origin': 30, 'scale': 20}}}, {'exp': {'stock': {'origin': 200, 'scale': 50, 'decay': 0.3}}, 'filter': {'term': {'in_stock': True}}}, min_score=0.5))
+query('function_score, not a number', {'function_score': {'field_value_factor': {'field': 'stock', 'modifier': 'ln1p'}}})
+for mode in ('max', 'min'): query(f'function_score, not a number, {mode}', fn({'field_value_factor': {'field': 'stock', 'modifier': 'ln1p'}}, toys, score_mode=mode, boost_mode=mode))
 query('function_score, random', {'function_score': {'random_score': {'seed': 7, 'field': 'stock'}}})
 query('function_score, inside a filter', {'bool': {'filter': fn(toys, min_score=8), 'must': {'match': {'description': 'the'}}}})
 def marks(name, q, **o): search(f'highlight: {name}', {'query': q, 'size': 12, '_source': False, 'highlight': o}, whole)

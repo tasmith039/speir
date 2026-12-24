@@ -70752,6 +70752,18 @@ true,
 ]
 }
 },
+"query: function_score, not a number": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"query: function_score, not a number, max": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"query: function_score, not a number, min": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
 "query: function_score, random": {
 "status": 200,
 "answer": {
