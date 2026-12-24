@@ -16,6 +16,8 @@ export interface ConnectOptions {
   password?: string;
   /** `elastic` unless the server was started with `SPEIR_USERNAME`. */
   username?: string;
+  /** A key made with `createKey`, instead of the password. */
+  apiKey?: string;
   /** How long to wait for an answer, in milliseconds: 60,000 unless you say. */
   timeout?: number;
   /** How often to try again when the server can't be reached: 3 times over about 2 seconds, which covers a restart. */
@@ -44,7 +46,10 @@ export class Http {
     if (!/^https?:$/.test(url.protocol)) throw new TypeError(`The address must start with http:// or https://, not ${url.protocol}`);
     const password = options.password ?? decodeURIComponent(url.password);
     const username = options.username ?? (decodeURIComponent(url.username) || 'elastic');
-    if (password) this.#headers.authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+    if ('apiKey' in options && !options.apiKey) throw new TypeError('apiKey is empty. Leave it out if you don\'t use one');
+    if (options.apiKey && password) throw new TypeError('Give either a password or an apiKey, not both');
+    if (options.apiKey) this.#headers.authorization = `ApiKey ${options.apiKey}`;
+    else if (password) this.#headers.authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
     this.#base = url.origin + url.pathname.replace(/\/+$/, '');
     this.#timeout = options.timeout ?? 60_000;
     this.#retries = options.retries ?? 3;

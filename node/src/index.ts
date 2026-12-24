@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { BulkError, ConnectionError, type Failure, SpeirError, NotFoundError, serverError } from './errors.ts';
 import { type Field, Schema } from './fields.ts';
 import { type ConnectOptions, Http } from './http.ts';
-import { conditions, type Find, findQuery, type Hit, Page, type Search, searchBody, type SearchResponse, type Stored, type Walk, walkBody, type Where } from './search.ts';
+import { conditions, type Find, findQuery, type Hit, Page, type Query, type Search, searchBody, type SearchResponse, type Stored, type Walk, walkBody, type Where } from './search.ts';
 
 export { BulkError, ConflictError, ConnectionError, type Failure, SpeirError, NotFoundError, UnsupportedError } from './errors.ts';
 export type { Field, FieldSettings, FieldType } from './fields.ts';
@@ -24,7 +24,22 @@ export interface IndexOptions {
   dynamic?: boolean | 'strict';
   /** Your own analyzers: `{ analysis: { analyzer: { … } } }`. */
   settings?: Record<string, unknown>;
+  /** The processor that turns what you save into the record to keep, one of those in `SPEIR_PROCESSORS`. `update` doesn't use it. */
+  pipeline?: string;
 }
+export interface KeyOptions<T> {
+  /** To recognise it by in `keys()`. */
+  name: string;
+  /** `'read'` is the default. `'write'` can also save and delete records, but not change or delete the index. */
+  can?: 'read' | 'write';
+  /** The only records it finds, for a key that reads. To everyone who uses the key, the others don't exist. */
+  where?: Where<T>;
+  /** More conditions, as Elasticsearch queries. */
+  filter?: readonly Query[];
+  /** How long it works: `'12h'`, `'30d'`. For ever, unless you say. */
+  expires?: `${number}${'d' | 'h' | 'm' | 's'}`;
+}
+export interface KeyInfo { id: string; name: string; created: Date; expires: Date | undefined }
 
 /** Most text to put in one bulk request. The server takes 100 MB. */
 const BATCH_TEXT = 5_000_000;
@@ -51,10 +66,10 @@ export class Speir {
 
   /**
    * An index: a collection of records of one kind. With `fields`, it's created with them on first use, and fields you add
-   * later are added to it. Without, it's used as it is.
+   * later are added to it. Without, it's used as it is. `In` is what you save, if a `pipeline` turns it into something else.
    */
-  index<T extends object = Record<string, any>>(name: string, fields?: NoInfer<{ [K in keyof T & string]?: Field }>, options?: IndexOptions): Index<T> {
-    return new Index<T>(this.#http, this.#created, name, fields, options);
+  index<T extends object = Record<string, any>, In extends object = T>(name: string, fields?: NoInfer<{ [K in keyof T & string]?: Field }>, options?: IndexOptions): Index<T, In> {
+    return new Index<T, In>(this.#http, this.#created, name, fields, options);
   }
 
   /** Wait until the server answers. For apps that start at the same time as it does. */
@@ -72,6 +87,18 @@ export class Speir {
     return body.map((i: Record<string, string>) => ({ name: i.index, records: Number(i['docs.count']), bytes: Number(i['store.size']) }));
   }
 
+  /** The API keys that still work. Not the keys themselves: only whoever made one has that. */
+  async keys(): Promise<KeyInfo[]> {
+    const { body } = await this.#http.send('GET', '/_security/api_key', undefined, true);
+    return body.api_keys.map((k: any) => ({ id: k.id, name: k.name, created: new Date(k.creation), expires: k.expiration === undefined ? undefined : new Date(k.expiration) }));
+  }
+
+  /** Make a key stop working, at once. Takes the `id`, not the key. Returns whether there was one. */
+  async deleteKey(id: string): Promise<boolean> {
+    if (typeof id !== 'string' || !id) throw new TypeError('deleteKey needs the id of a key');
+    try { await this.#http.send('DELETE', '/_security/api_key', { ids: [id] }, true); return true; } catch (e) { return absent(e, false); }
+  }
+
   /** Anything else in the Elasticsearch API. An array is sent as one JSON per line, for `_bulk` and `_msearch`. */
   async request<R = any>(method: string, path: string, body?: unknown): Promise<R> {
     const again = method !== 'POST' || /\/_(search|count|mget|msearch|analyze|refresh)(\?|$)/.test(path);
@@ -79,7 +106,7 @@ export class Speir {
   }
 }
 
-export class Index<T extends object = Record<string, any>> {
+export class Index<T extends object = Record<string, any>, In extends object = T> {
   readonly name: string;
   readonly #http: Http;
   readonly #path: string;
@@ -100,20 +127,20 @@ export class Index<T extends object = Record<string, any>> {
   // ---- records
 
   /** Save a record under this id, replacing the one that's there. */
-  async put(id: Id, record: T, options: WriteOptions = {}): Promise<void> {
-    await this.#send('PUT', `/_doc/${segment('An id', id)}${refresh(options)}`, record);
+  async put(id: Id, record: In, options: WriteOptions = {}): Promise<void> {
+    await this.#send('PUT', `/_doc/${segment('An id', id)}${this.#how(options)}`, record);
   }
 
   /** Save a record under a new id, and return the id. */
-  async add(record: T, options: WriteOptions = {}): Promise<string> {
+  async add(record: In, options: WriteOptions = {}): Promise<string> {
     const id = newId();
     await this.put(id, record, options);
     return id;
   }
 
   /** Save a record unless there's one with this id already: that's a `ConflictError`. */
-  async insert(id: Id, record: T, options: WriteOptions = {}): Promise<void> {
-    await this.#send('POST', `/_create/${segment('An id', id)}${refresh(options)}`, record, false);
+  async insert(id: Id, record: In, options: WriteOptions = {}): Promise<void> {
+    await this.#send('POST', `/_create/${segment('An id', id)}${this.#how(options)}`, record, false);
   }
 
   /** Change some fields of a record and leave the others. A `NotFoundError` if it isn't there. */
@@ -147,10 +174,10 @@ export class Index<T extends object = Record<string, any>> {
    * `id` is the field that has the id, or a function that returns it. Returns how many were saved. If the server refuses
    * some, the others are saved first and then you get a `BulkError` that lists them. It stops early if it refuses a whole batch.
    */
-  async putMany(records: Iterable<T> | AsyncIterable<T>, options: BulkOptions & { id: (keyof T & string) | ((record: T) => Id) }): Promise<number> {
+  async putMany(records: Iterable<In> | AsyncIterable<In>, options: BulkOptions & { id: (keyof In & string) | ((record: In) => Id) }): Promise<number> {
     const { id } = options;
     if (typeof id !== 'string' && typeof id !== 'function') throw new TypeError('putMany needs to know the ids: { id: \'sku\' } or { id: (record) => … }');
-    return this.#bulk(records, options, (record) => {
+    return this.#bulk(this.#how({}), records, options, (record) => {
       if (typeof record !== 'object' || record === null) throw new TypeError(`The record is ${record === null ? 'null' : typeof record}, not an object`);
       const value = typeof id === 'function' ? id(record) : record[id] as Id;
       segment(typeof id === 'function' ? 'An id' : `The id in "${id}"`, value);
@@ -160,7 +187,7 @@ export class Index<T extends object = Record<string, any>> {
 
   /** Delete the records with these ids. Returns how many there were. */
   async deleteMany(ids: Iterable<Id> | AsyncIterable<Id>, options: BulkOptions = {}): Promise<number> {
-    return this.#bulk(ids, options, (id) => { segment('An id', id); return { id: String(id), lines: [{ delete: { _id: String(id) } }] }; });
+    return this.#bulk('', ids, options, (id) => { segment('An id', id); return { id: String(id), lines: [{ delete: { _id: String(id) } }] }; });
   }
 
   /** Delete every record these conditions fit. Returns how many. */
@@ -213,6 +240,27 @@ export class Index<T extends object = Record<string, any>> {
 
   // ---- the index itself
 
+  /**
+   * Make an API key for this index, for `new Speir(address, { apiKey: key })`. With `where`, whoever has it finds only
+   * those records. Keep `key`, because Speir doesn't, and `id` to delete it with. Only the password can make keys.
+   */
+  async createKey(options: KeyOptions<T>): Promise<{ id: string; key: string }> {
+    const { name, can = 'read', where, filter, expires } = options;
+    if (can !== 'read' && can !== 'write') throw new TypeError(`can must be "read" or "write", not ${String(can)}`);
+    const limits = [...conditions(where, this.#schema).map((c) => c.query), ...(filter ?? [])];
+    // A condition that got lost on the way here would make a key that finds everything.
+    for (const limit of ['where', 'filter'] as const) if (limit in options && !Object.keys(options[limit] ?? {}).length) throw new TypeError(`${limit} has no condition. Leave it out for a key that finds every record`);
+    const wrong = Object.keys(options).find((k) => !['name', 'can', 'where', 'filter', 'expires'].includes(k));
+    if (wrong) throw new TypeError(`There's no option "${wrong}". There are name, can, where, filter, expires`);
+    if (limits.length && can === 'write') throw new TypeError('A key that finds only some of the records can\'t write. Make one key to read and another to write');
+    await this.#ensure();
+    const { body } = await this.#http.send('POST', '/_security/api_key', {
+      name, ...(expires && { expiration: expires }),
+      role_descriptors: { [can]: { indices: [{ names: [this.name], privileges: [...(can === 'write' ? ['read', 'write'] : ['read']), 'view_index_metadata'], ...(limits.length && { query: { bool: { filter: limits } } }) }] } },
+    }, false);
+    return { id: body.id, key: body.encoded };
+  }
+
   /** Make everything written so far findable, now instead of within a second. */
   async refresh(): Promise<void> { await this.#send('POST', '/_refresh'); }
 
@@ -245,13 +293,29 @@ export class Index<T extends object = Record<string, any>> {
     return done;
   }
 
-  async #create(mappings: object): Promise<void> {
-    if (!(await this.exists())) {
+  async #create(mappings: { properties: Record<string, unknown> }): Promise<void> {
+    let there;
+    try { there = await this.exists(); } catch (e) {
+      if (e instanceof SpeirError && e.status === 403) return; // An API key that may not look. What it may do still works.
+      throw e;
+    }
+    if (!there) {
       try { await this.#http.send('PUT', this.#path, { mappings, ...(this.#options.settings && { settings: this.#options.settings }) }, true); return; } catch (e) {
         if (!(e instanceof SpeirError && e.type === 'resource_already_exists_exception')) throw e;
       }
     }
-    await this.#http.send('PUT', `${this.#path}/_mapping`, mappings, true);
+    try { await this.#http.send('PUT', `${this.#path}/_mapping`, mappings, true); } catch (e) {
+      if (!(e instanceof SpeirError && e.status === 403)) throw e;
+      // An API key that may not change the fields. That's fine unless there's something to change.
+      const { body } = await this.#http.send('GET', `${this.#path}/_mapping`, undefined, true);
+      const missing = lacks(body[this.name].mappings.properties, mappings.properties);
+      if (missing) throw new SpeirError(403, e.type, `${this.name} has no field "${missing}" of the type you declared, and this API key can't change its fields. Use the index once with the password first`);
+    }
+  }
+
+  #how(options: WriteOptions): string {
+    const { pipeline } = this.#options;
+    return refresh(options) + (pipeline === undefined ? '' : `${options.refresh ? '&' : '?'}pipeline=${encodeURIComponent(pipeline)}`);
   }
 
   async #send(method: string, path: string, body?: unknown, again = true): Promise<any> {
@@ -266,7 +330,7 @@ export class Index<T extends object = Record<string, any>> {
     }
   }
 
-  async #bulk<I>(items: Iterable<I> | AsyncIterable<I>, options: BulkOptions, prepare: (item: I) => { id: string; lines: object[] }): Promise<number> {
+  async #bulk<I>(how: string, items: Iterable<I> | AsyncIterable<I>, options: BulkOptions, prepare: (item: I) => { id: string; lines: object[] }): Promise<number> {
     const most = options.batch ?? 1000;
     if (!Number.isInteger(most) || most < 1) throw new TypeError(`batch must be a whole number from 1, not ${most}`);
     const failed: Failure[] = [];
@@ -276,7 +340,7 @@ export class Index<T extends object = Record<string, any>> {
     let text = 0;
     const flush = async () => {
       if (!waiting.length) return;
-      const { items } = await this.#send('POST', '/_bulk', lines);
+      const { items } = await this.#send('POST', `/_bulk${how}`, lines);
       items.forEach((result: Record<string, any>, i: number) => {
         const { status, error } = Object.values(result)[0];
         if (error) failed.push({ id: waiting[i]!.id, record: waiting[i]!.item, error: serverError(status, error) });
@@ -305,6 +369,17 @@ export class Index<T extends object = Record<string, any>> {
 }
 
 const refresh = (options: WriteOptions) => (options.refresh ? '?refresh=true' : '');
+
+/** The first declared field that an index doesn't have, or has with another type. */
+function lacks(has: Record<string, any> = {}, declared: Record<string, any> = {}): string | undefined {
+  for (const [name, field] of Object.entries(declared)) {
+    const there = has[name];
+    if (!there || (there.type ?? 'object') !== field.type) return name;
+    const inside = lacks(there.properties, field.properties) ?? lacks(there.fields, field.fields);
+    if (inside) return `${name}.${inside}`;
+  }
+  return undefined;
+}
 
 /** For requests where "it isn't there" is an answer, not a problem. */
 function absent<R>(e: unknown, answer: R): R {

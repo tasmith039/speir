@@ -346,6 +346,14 @@ for t in ('search_as_you_type', 'completion', 'geo_point', 'dense_vector'): case
 # ---- lists with an order, objects in lists --------------------------------------------------------------------------
 # Cakes with layers from the bottom up. `type` and `option` line up, so a search can mix them.
 C = '/cakes'
+# Easy to miss: things that change the answer without being part of what is searched for.
+query('named', {'term': {'brand': {'value': 'Alpha', '_name': 'a'}}}, supported=False)
+query('named, further in', {'bool': {'must': [{'match_all': {}}], 'filter': [{'range': {'price': {'gte': 1, '_name': 'b'}}}]}}, supported=False)
+agg('a kind it does not have, inside one that finds nothing', {'terms': {'field': 'brand'}, 'aggs': {'y': {'percentiles': {'field': 'price'}}}}, {'match_none': {}}, supported=False)
+case('doc: get, not in real time', 'GET', f'{P}/_doc/1?realtime=false', supported=False)
+case('doc: mget with a routing', 'POST', f'{P}/_mget', {'docs': [{'_id': '1', 'routing': 'x'}]}, supported=False)
+case('doc: only to an alias', 'PUT', f'{P}/_doc/1?require_alias=true', {'title': 'x'}, supported=False)
+
 def cakes(n=400):
     r, types, words = random.Random(7), ['cake', 'filling', 'frosting', 'crunch', 'glaze'], 'red velvet dark rich the of box lamp'.split()
     text = lambda: ' '.join(r.choices(words, k=r.randint(1, 4)))
@@ -479,7 +487,7 @@ if __name__ == '__main__':
     with Server(a.binary) as server: got = run(server.client)
     count = {'same': 0, 'unsupported': 0, 'WRONG': 0}
     for name, *_, supported in CASES:
-        want, have = golden['answers'][name], got[name]
+        want, have = golden['answers'].get(name), got[name]
         failed = have['status'] >= 400
         if supported is False: result = 'unsupported' if 400 <= have['status'] < 500 else 'WRONG'
         elif supported is None: result = 'same' if failed or same(want, have) else 'WRONG'  # stricter than Elasticsearch on purpose

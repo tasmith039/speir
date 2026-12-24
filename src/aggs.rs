@@ -7,6 +7,7 @@ use crate::mapping::{FieldDef, Kind, Type, Typed, convert};
 use crate::query::{Ctx, narrow};
 use crate::search::{Matches, date_or_number};
 use serde_json::{Map, Value, json};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -15,6 +16,7 @@ use tantivy::columnar::{Column, StrColumn};
 use tantivy::query::{EnableScoring, Query};
 
 const MAX_BUCKETS: usize = 65_536;
+const METRICS: [&str; 7] = ["avg", "min", "max", "sum", "stats", "value_count", "cardinality"];
 
 pub fn run(ctx: &Ctx, spec: &Value, docs: &Matches) -> Res<Value> {
     let spec = spec.as_object().ok_or_else(|| EsError::parse("[aggs] must be an object"))?;
@@ -24,13 +26,17 @@ pub fn run(ctx: &Ctx, spec: &Value, docs: &Matches) -> Res<Value> {
         let subs = def.get("aggs").or(def.get("aggregations"));
         let mut kinds = def.iter().filter(|(k, _)| !["aggs", "aggregations", "meta"].contains(&k.as_str()));
         let (Some((kind, body)), None) = (kinds.next(), kinds.next()) else { return Err(EsError::parse(format!("aggregation [{name}] needs exactly one type"))) };
-        out.insert(name.clone(), one(ctx, name, kind, body, subs, docs)?);
+        let a = Agg { ctx, name, kind, body, subs, docs, used: Cell::new(false) };
+        out.insert(name.clone(), result(&a)?);
+        // Without a bucket, nothing has looked at the ones inside yet. A mistake in them is an error all the same.
+        if let Some(s) = subs && !a.used.get() { run(ctx, s, &nothing_like(docs))?; }
     }
     Ok(Value::Object(out))
 }
 
-fn one(ctx: &Ctx, name: &str, kind: &str, body: &Value, subs: Option<&Value>, docs: &Matches) -> Res<Value> {
-    let a = Agg { ctx, name, kind, body, subs, docs };
+fn result(a: &Agg) -> Res<Value> {
+    let &Agg { ctx, name, kind, body, docs, .. } = a;
+    if a.subs.is_some() && METRICS.contains(&kind) { return Err(EsError::new(500, "aggregation_initialization_exception", format!("Aggregator [{name}] of type [{kind}] cannot accept sub-aggregations"))) }
     match kind {
         "terms" => a.terms(),
         "avg" | "min" | "max" | "sum" | "stats" | "value_count" => a.metric(),
@@ -110,7 +116,7 @@ fn each_value<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + '
     });
 }
 
-struct Agg<'a> { ctx: &'a Ctx<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches }
+struct Agg<'a> { ctx: &'a Ctx<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches, used: Cell<bool> }
 
 impl<'a> Agg<'a> {
     fn check(&self, allowed: &[&str]) -> Res<()> {
@@ -137,6 +143,7 @@ impl<'a> Agg<'a> {
     fn number(&self, k: &str) -> Res<Option<f64>> { self.body.get(k).map(|v| v.as_f64().ok_or_else(|| EsError::parse(format!("[{k}] must be a number")))).transpose() }
     fn bucket(&self, mut head: Value, docs: &Matches) -> Res<Value> {
         head["doc_count"] = json!(len(docs));
+        self.used.set(true);
         if let Some(s) = self.subs && let Value::Object(o) = run(self.ctx, s, docs)? { head.as_object_mut().unwrap().extend(o) }
         Ok(head)
     }

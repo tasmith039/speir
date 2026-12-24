@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { inspect } from 'node:util';
 import { BulkError, ConflictError, ConnectionError, type Index, Speir, SpeirError, NotFoundError, type RequestInfo, UnsupportedError } from '../src/index.ts';
+import { links, processor } from '../src/processor.ts';
 import { freePort, Server } from './server.ts';
 
 interface Book { id: string; title: string; author: string; genre: string; tags: string[]; year: number; price?: number; inStock: boolean; added: Date; publisher?: { name: string; city: string } }
@@ -415,5 +416,193 @@ describe('the connection', () => {
     assert.deepEqual([seen.length, seen[0]!.method, seen[0]!.path, seen[0]!.status], [1, 'POST', `/${books.name}/_count`, 200]);
     assert.match(seen[0]!.body!, /Fantasy/);
     assert.ok(seen[0]!.ms > 0);
+  });
+});
+
+describe('API keys', () => {
+  const locked = new Server({ SPEIR_PASSWORD: 'secret' });
+  let owner: Speir;
+  let shelf: Index<Book>;
+  const refused = (e: any) => e instanceof SpeirError && e.status === 403;
+  before(async () => {
+    owner = new Speir((await locked.start()).address, { password: 'secret' });
+    shelf = owner.index<Book>('shelf', FIELDS);
+    await shelf.putMany(BOOKS, { id: 'id', refresh: true });
+  });
+  after(() => locked.end());
+  const as = (apiKey: string) => new Speir(locked.address, { apiKey });
+
+  test('a key with a condition finds only those records, in every kind of request', async () => {
+    const { key } = await shelf.createKey({ name: 'fantasy', where: { genre: 'Fantasy' } });
+    const mine = as(key).index<Book>('shelf', FIELDS);
+    assert.equal(await mine.count(), 3);
+    assert.deepEqual(ids(await mine.search({ text: 'darkness' })), []);
+    const page = await mine.search({ counts: ['genre'] });
+    assert.deepEqual([page.total, page.counts.genre], [3, [{ value: 'Fantasy', count: 3 }]]);
+    assert.deepEqual([await mine.get('1'), await mine.has('1'), (await mine.get('2'))!.title], [undefined, false, 'A Wizard of Earthsea']);
+    assert.deepEqual((await mine.getMany(['1', '2'])).map((b) => b?.id), [undefined, '2']);
+    const all = [];
+    for await (const { id } of mine.all()) all.push(id);
+    assert.deepEqual(all.sort(), ['2', '5', '6']);
+    assert.deepEqual((await mine.queryMany([{ query: { match_all: {} } }]))[0]!.total, 3);
+    for (const write of [() => mine.put('2', BOOKS[1]!), () => mine.insert('9', BOOKS[1]!), () => mine.update('2', { year: 1 }), () => mine.delete('1'), () => mine.drop(), () => mine.createKey({ name: 'more' })]) await assert.rejects(write, refused);
+    await assert.rejects(mine.putMany(BOOKS, { id: 'id' }), (e: any) => e instanceof BulkError ? e.failed.every((f) => refused(f.error)) : refused(e));
+    assert.equal(await shelf.count(), 6);
+  });
+
+  test('a key that writes, and one for everything in the index', async () => {
+    const writer = as((await shelf.createKey({ name: 'importer', can: 'write' })).key).index<Book>('shelf', FIELDS);
+    await writer.put('w', { ...BOOKS[0]!, id: 'w' }, { refresh: true });
+    assert.deepEqual([await writer.count(), await writer.delete('w', { refresh: true })], [7, true]);
+    await assert.rejects(writer.drop(), refused);
+    const reader = as((await shelf.createKey({ name: 'reader' })).key);
+    assert.equal(await reader.index<Book>('shelf', FIELDS).count(), 6);
+    await assert.rejects(reader.index('other').count(), refused);
+    await assert.rejects(reader.index<Book>('shelf', { ...FIELDS, id: 'keyword' }).count(), /no field "id".*with the password first/);
+    await assert.rejects(reader.index<Book>('shelf', { ...FIELDS, year: 'keyword' }).count(), /no field "year" of the type/);
+  });
+
+  test('keys are listed, end, and can be deleted', async () => {
+    const { id, key } = await shelf.createKey({ name: 'guest', expires: '1d' });
+    const guest = (await owner.keys()).find((k) => k.id === id)!;
+    assert.equal(guest.name, 'guest');
+    assert.equal(Math.round((guest.expires!.getTime() - guest.created.getTime()) / 1000), 86_400);
+    assert.equal(await as(key).index('shelf').count(), 6);
+    assert.deepEqual([await owner.deleteKey(id), await owner.deleteKey(id)], [true, false]);
+    await assert.rejects(as(key).index('shelf').count(), (e: any) => e.status === 401);
+    const brief = await shelf.createKey({ name: 'brief', expires: '1s' });
+    await new Promise((r) => setTimeout(r, 1100));
+    await assert.rejects(as(brief.key).index('shelf').count(), (e: any) => e.status === 401);
+  });
+
+  test('mistakes that would make a key see too much are errors', async () => {
+    const wrong = (options: any, says: RegExp) => assert.rejects(shelf.createKey({ name: 'k', ...options }), says);
+    await wrong({ where: undefined }, /where has no condition/);
+    await wrong({ where: {} }, /where has no condition/);
+    await wrong({ filter: [] }, /filter has no condition/);
+    await wrong({ where: { genre: undefined } }, /undefined/);
+    await wrong({ where: { gnere: 'x' } }, /no field "gnere"/);
+    await wrong({ where: { title: 'Heart of Darkness' } }, /text field/);
+    await wrong({ were: { genre: 'x' } }, /no option "were"/);
+    await wrong({ where: { genre: 'x' }, can: 'write' }, /can't write/);
+    await wrong({ can: 'all' }, /"read" or "write"/);
+    await wrong({ filter: [{ mach: {} }] }, /mach/);
+    await wrong({ expires: 'soon' }, /expiration/);
+    assert.throws(() => new Speir('http://x', { apiKey: undefined }), /apiKey is empty/);
+    assert.throws(() => new Speir('http://x', { apiKey: 'a', password: 'b' }), /not both/);
+    assert.equal((await owner.keys()).some((k) => k.name === 'k'), false);
+  });
+});
+
+describe('processors', () => {
+  const seen: string[] = [];
+  const shout = processor(async (sent: { data: string }, { id, index, pipeline }) => {
+    seen.push(`${pipeline} ${index}/${id}`);
+    if (sent.data === 'bad') throw new Error('that is not a letter');
+    return { title: sent.data.toUpperCase() };
+  });
+  let working: Server;
+  let letters: Index<{ title: string }, { data: string }>;
+  before(async () => {
+    const port = await freePort();
+    shout.listen(port, '127.0.0.1');
+    working = await new Server({ SPEIR_PROCESSORS: `shout=http://127.0.0.1:${port}/` }).start();
+    letters = new Speir(working.address).index<{ title: string }, { data: string }>('letters', { title: 'text' }, { pipeline: 'shout' });
+  });
+  after(async () => { shout.close(); await working.end(); });
+
+  test('make the record that is saved', async () => {
+    await letters.put('1', { data: 'hello there' }, { refresh: true });
+    await letters.insert('2', { data: 'good bye' });
+    const id = await letters.add({ data: 'x' });
+    assert.deepEqual([await letters.get('1'), await letters.get('2'), await letters.get(id)], [{ title: 'HELLO THERE' }, { title: 'GOOD BYE' }, { title: 'X' }]);
+    assert.deepEqual(seen.slice(0, 2), ['shout letters/1', 'shout letters/2']);
+    assert.equal((await letters.search({ text: 'hello' })).total, 1);
+    await letters.update('1', { title: 'as sent' });
+    assert.equal((await letters.get('1'))!.title, 'as sent');
+    assert.equal(await letters.deleteMany(['1', '2', id]), 3);
+  });
+
+  test('a record they refuse isn\'t saved, and the others are', async () => {
+    await assert.rejects(letters.put('b', { data: 'bad' }), (e: any) => e instanceof SpeirError && e.status === 400 && /that is not a letter/.test(e.reason));
+    const many = Array.from({ length: 250 }, (_, i) => ({ data: i === 7 ? 'bad' : `n${i}` }));
+    await assert.rejects(letters.putMany(many, { id: (m) => many.indexOf(m as any), refresh: true }), (e: any) => e instanceof BulkError && e.saved === 249 && e.failed[0]!.id === '7' && /not a letter/.test(e.message));
+    assert.deepEqual([await letters.has('b'), await letters.has('7'), await letters.count()], [false, false, 249]);
+    const nobody = new Speir(working.address).index('letters', undefined, { pipeline: 'nope' });
+    await assert.rejects(nobody.put('1', {}), /\[nope\] does not exist/);
+  });
+
+  test('answers a health check, and says what is wrong with a request', async () => {
+    const at = `http://127.0.0.1:${(shout.address() as { port: number }).port}/`;
+    assert.deepEqual(await (await fetch(at)).json(), { ok: true });
+    const wrong = await fetch(at, { method: 'POST', body: '{' });
+    assert.equal(wrong.status, 400);
+    assert.match(await wrong.text(), /JSON/);
+  });
+});
+
+describe('links', () => {
+  const asked: { url: string; key: unknown; host: 'files' | 'other' }[] = [];
+  let atOnce = 0;
+  let mostAtOnce = 0;
+  const serve = (host: 'files' | 'other') => createServer(async (request, response) => {
+    const url = request.url!;
+    asked.push({ url, key: request.headers.authorization, host });
+    mostAtOnce = Math.max(mostAtOnce, ++atOnce);
+    response.on('close', () => atOnce--);
+    if (url.startsWith('/mail/to?')) return response.writeHead(302, { location: decodeURIComponent(url.slice(9)) }).end();
+    if (url === '/mail/loop') return response.writeHead(302, { location: '/mail/loop' }).end();
+    if (url === '/mail/slow') return void response.write('…');
+    if (url === '/mail/big') return response.end(Buffer.alloc(3000));
+    if (url === '/mail/gone') return response.writeHead(404).end();
+    if (url.startsWith('/mail/wait')) await new Promise((r) => setTimeout(r, 20));
+    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(`file ${url}`);
+  });
+  const [files, other] = [serve('files'), serve('other')];
+  let at: string;
+  let elsewhere: string;
+  let open: ReturnType<typeof links>;
+  before(async () => {
+    const ports = [await freePort(), await freePort()] as const;
+    files.listen(ports[0], '127.0.0.1');
+    other.listen(ports[1], '127.0.0.1');
+    [at, elsewhere] = [`http://127.0.0.1:${ports[0]}`, `http://127.0.0.1:${ports[1]}`];
+    open = links({ [`${at}/mail`]: async () => ({ authorization: 'Bearer files' }), [`${elsewhere}/public/`]: {} }, { most: 2000, timeout: 300 });
+  });
+  after(() => { for (const s of [files, other]) { s.close(); s.closeAllConnections(); } });
+
+  test('opens what is in the listed folders, with the headers of that folder only', async () => {
+    const { data, type } = await open(`${at}/mail/a%20b.msg?v=1`);
+    assert.deepEqual([data.toString(), type], ['file /mail/a%20b.msg?v=1', 'text/plain']);
+    assert.equal(asked.at(-1)!.key, 'Bearer files');
+    assert.equal((await open(`${at}/mail/to?${encodeURIComponent(`${elsewhere}/public/x`)}`)).data.toString(), 'file /public/x');
+    assert.deepEqual(asked.at(-1), { url: '/public/x', key: undefined, host: 'other' });
+    assert.equal((await open(`${at}/mail/to?${encodeURIComponent('../mail/y')}`)).data.toString(), 'file /mail/y');
+  });
+
+  test('refuses everything else, without asking for it', async () => {
+    const before = asked.length;
+    for (const link of [`${at}/`, `${at}/mailbox/x`, `${at}/mail/../secret`, `${at}/mail/%2e%2e/secret`, `${at}/mail/..%2fsecret`, `${at}/mail/..%5csecret`, `${elsewhere}/mail/x`, 'http://169.254.169.254/latest', at.replace('http', 'https') + '/mail/x', at.replace('//', '//me:pw@') + '/mail/x', 'file:///etc/passwd', 'x', '', undefined as any, { toString: () => `${at}/mail/x` } as any]) {
+      await assert.rejects(open(link), /isn't in a folder this processor may open|isn't a link/, String(link));
+    }
+    assert.equal(asked.length, before);
+    for (const to of [`${elsewhere}/secret`, `${at}/secret`, 'http://169.254.169.254/latest']) await assert.rejects(open(`${at}/mail/to?${encodeURIComponent(to)}`), /leads to .* isn't in a folder/, to);
+    await assert.rejects(open(`${at}/mail/to?file:///etc/passwd`), /isn't a link/);
+    assert.ok(asked.slice(before).every((a) => a.url.startsWith('/mail/to?')));
+  });
+
+  test('says what went wrong', async () => {
+    await assert.rejects(open(`${at}/mail/gone`), /gone answered with status 404/);
+    await assert.rejects(open(`${at}/mail/loop`), /more than 5 times/);
+    await assert.rejects(open(`${at}/mail/slow`), /took too long/);
+    await assert.rejects(open(`${at}/mail/big`), /more than 0.002 MB/);
+    await assert.rejects(links({ 'http://127.0.0.1:1/': {} })('http://127.0.0.1:1/x'), /Can't open/);
+    for (const folder of ['files.example.com', 'ftp://x/', 'https://me:pw@x/', 'https://x/?a']) assert.throws(() => links({ [folder]: {} }), /must be a folder/, folder);
+  });
+
+  test('opens a few at a time', async () => {
+    mostAtOnce = 0;
+    const all = await Promise.all(Array.from({ length: 40 }, (_, i) => open(`${at}/mail/wait${i}`)));
+    assert.deepEqual([all.length, all[39]!.data.toString(), mostAtOnce <= 8], [40, 'file /mail/wait39', true]);
   });
 });

@@ -47,6 +47,19 @@ export async function types(speir: Speir) {
   (await books.search()).records[0]?.author.name.trim();
   for await (const { id, record } of books.all({ select: ['title'] })) { id.trim(); record.title.trim(); }
 
+  await books.createKey({ name: 'k', where: { genre: 'sf' }, expires: '12h' });
+  // @ts-expect-error a misspelt field would let the key see everything
+  await books.createKey({ name: 'k', where: { gnere: 'sf' } });
+  // @ts-expect-error not a time
+  await books.createKey({ name: 'k', expires: 'tomorrow' });
+
+  const mails = speir.index<{ subject: string }, { data: string }>('mails', { subject: 'text' }, { pipeline: 'outlook' });
+  await mails.put('1', { data: 'x' });
+  await mails.putMany([{ data: 'x' }], { id: (m) => m.data });
+  // @ts-expect-error what comes out of the processor isn't what goes in
+  await mails.put('1', { subject: 'x' });
+  (await mails.get('1'))!.subject.trim();
+
   const loose = speir.index('loose', { a: 'keyword' });
   await loose.put(1, { a: 1, anything: { goes: true } });
   (await loose.search({ where: { b: 1, a: ['x'] }, select: ['a'] })).records[0]?.a.b.c;

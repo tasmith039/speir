@@ -29,6 +29,15 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as server:
     assert r['hits']['total']['value'] == 1 and r['aggregations']['g']['buckets'][0]['key'] == 'scifi'
     assert es.mget(index='books', ids=['1', '2'])['docs'][1]['found']
     assert len(es.msearch(searches=[{'index': 'books'}, {'size': 1}, {'index': 'books'}, {'size': 2}])['responses'][1]['hits']['hits']) == 2
+    made = es.security.create_api_key(name='novels only', expiration='1h', role_descriptors={'reader': {'indices': [{'names': ['books'], 'privileges': ['read'], 'query': {'term': {'genre': 'novel'}}}]}})
+    reader = elasticsearch.Elasticsearch(f'http://127.0.0.1:{server.port}', api_key=made['encoded'])
+    assert reader.count(index='books')['count'] == es.count(index='books')['count'] - 1 and not reader.exists(index='books', id='1')
+    assert reader.security.authenticate()['api_key']['name'] == 'novels only' and es.security.get_api_key(id=made['id'])['api_keys'][0]['name'] == 'novels only'
+    try: reader.index(index='books', id='1', document={}); raise SystemExit('writing should be refused')
+    except elasticsearch.AuthorizationException: pass
+    assert es.security.invalidate_api_key(ids=[made['id']])['invalidated_api_keys'] == [made['id']]
+    try: reader.count(index='books'); raise SystemExit('the key should be gone')
+    except elasticsearch.AuthenticationException: pass
     assert es.delete_by_query(index='books', query={'range': {'year': {'lt': 1950}}}, refresh=True)['deleted'] == 2500
     es.delete(index='books', id='1')
     es.indices.delete(index='books')

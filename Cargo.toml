@@ -11,14 +11,17 @@ description = "A small search server that speaks a strict subset of the Elastics
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = "0.4"
 levenshtein_automata = "0.2"
 memmap2 = "0.9"
 mimalloc = { version = "0.1", default-features = false }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = { version = "0.11", default-features = false }
 tantivy = { version = "0.26", default-features = false, features = ["mmap", "lz4-compression"] }
 tantivy-fst = "0.5"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time", "macros"] }
 unicode-segmentation = "1"
+ureq = { version = "3.6", default-features = false }
 
 [profile.release]
 lto = "thin"

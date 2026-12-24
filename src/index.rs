@@ -98,7 +98,7 @@ pub struct Found {
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> { File::open(dir)?.sync_all() }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     let mut f = File::create(&tmp)?;
     f.write_all(bytes)?;
@@ -319,6 +319,22 @@ impl Index {
     }
 
     pub fn put_mapping(&self, add: &Value) -> Res<()> { self.update_mapping(&mut *self.lock()?, add) }
+
+    pub fn put_settings(&self, new: &Value) -> Res<()> {
+        let _state = self.lock()?;
+        let mut m = (*self.mapping()).clone();
+        for (k, v) in new.as_object().into_iter().flatten() { m.settings[k] = v.clone() }
+        self.save_meta(&m, &self.core().data)?;
+        *self.mapping.write().unwrap() = Arc::new(m);
+        Ok(())
+    }
+
+    /// Make one record's latest version searchable, if it isn't yet.
+    pub fn refresh_record(&self, id: &str) -> Res<()> {
+        let mut state = self.lock()?;
+        if state.pending.contains_key(id) { self.commit(&mut state)? }
+        Ok(())
+    }
 
     fn update_mapping(&self, state: &mut State, add: &Value) -> Res<()> {
         let mut m = (*self.mapping()).clone();

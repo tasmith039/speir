@@ -103,7 +103,7 @@ fn parse_type(path: &str, def: &Value, analyzers: &Analyzers) -> Res<Type> {
             let gap = def.get("position_increment_gap").map_or(Ok(100), |g| g.as_u64().filter(|g| *g < 1_000_000).ok_or_else(|| EsError::mapping(format!("bad [position_increment_gap] on [{path}]"))))? as usize;
             Type::Text { analyzer, search_analyzer, gap }
         }
-        "keyword" => Type::Keyword { ignore_above: def["ignore_above"].as_u64().map(|n| n as usize) },
+        "keyword" => Type::Keyword { ignore_above: def.get("ignore_above").map(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::mapping(format!("[ignore_above] must be a positive number on [{path}], got [{v}]")))).transpose()?.map(|n| n as usize) },
         "long" => int("long", i64::MIN, i64::MAX),
         "integer" => int("integer", i32::MIN as i64, i32::MAX as i64),
         "short" => int("short", i16::MIN as i64, i16::MAX as i64),
@@ -195,6 +195,9 @@ impl Mapping {
         Ok(full)
     }
 
+    /// The processor that every record saved to this index goes through, unless the request names another.
+    pub fn default_pipeline(&self) -> Option<&str> { self.settings["default_pipeline"].as_str().filter(|p| *p != "_none") }
+
     pub fn schema(&self) -> Schema {
         let mut b = Schema::builder();
         let raw = TextFieldIndexing::default().set_tokenizer("raw").set_index_option(IndexRecordOption::Basic).set_fieldnorms(false);
@@ -274,6 +277,7 @@ pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
         match k {
             // Accepted because every Elasticsearch app sends them; there is always one shard and no replica.
             "number_of_shards" | "number_of_replicas" | "refresh_interval" | "analysis" => { out.insert(k.into(), v.clone()); }
+            "default_pipeline" if v.is_string() || v.is_null() => { out.insert(k.into(), v.clone()); }
             _ => return Err(EsError::bad(format!("Speir doesn't support index setting [{k}]"))),
         }
     }
@@ -299,7 +303,7 @@ fn collect(node: &Value, path: &str, nested: Option<&str>, analyzers: &Analyzers
     let Some(props) = node.get("properties") else { return Ok(()) };
     for (name, def) in props.as_object().ok_or_else(|| EsError::mapping("[properties] must be an object"))? {
         if name.is_empty() || name.contains('.') || name.starts_with('_') {
-            return Err(EsError::mapping(format!("invalid field name [{name}]")));
+            return Err(if name.starts_with('_') { EsError::unsupported(format!("field names that start with _ ([{name}])")) } else if name.split('.').all(|part| !part.is_empty()) { EsError::unsupported(format!("dots in the name of a field in the mapping ([{name}]); use [properties]")) } else { EsError::mapping(format!("invalid field name [{name}]")) });
         }
         let full = if path.is_empty() { name.clone() } else { format!("{path}.{name}") };
         let def_obj = def.as_object().ok_or_else(|| EsError::mapping(format!("expected an object for [{full}]")))?;

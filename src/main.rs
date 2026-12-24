@@ -6,7 +6,9 @@ mod dates;
 mod docs;
 mod error;
 mod index;
+mod ingest;
 mod intervals;
+mod keys;
 mod mapping;
 mod nested;
 mod phrase;
@@ -18,6 +20,7 @@ use api::{Body, Engine, Request};
 use axum::http::{HeaderMap, StatusCode, header};
 use base64::Engine as _;
 use error::EsError;
+use keys::Access;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +29,10 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const MAX_BODY: usize = 100 << 20;
 
-struct App { engine: Engine, auth: Option<String> }
+/// Requests that wait for a processor at the same time. More wait their turn without a thread, so searches always have some.
+const PROCESSING: usize = 8;
+
+struct App { engine: Engine, auth: Option<String>, processing: tokio::sync::Semaphore }
 
 fn env(k: &str, default: &str) -> String { std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into()) }
 
@@ -39,8 +45,10 @@ fn main() {
     }
     let password = env("SPEIR_PASSWORD", "");
     let auth = (!password.is_empty()).then(|| base64::engine::general_purpose::STANDARD.encode(format!("{}:{password}", env("SPEIR_USERNAME", "elastic"))));
-    let engine = Engine::open(data.clone().into()).unwrap_or_else(|e| { eprintln!("can't open {data}: {}", e.reason); std::process::exit(1) });
-    let app = Arc::new(App { engine, auth });
+    let seconds = env("SPEIR_PROCESSOR_TIMEOUT", "60").parse().unwrap_or_else(|_| { eprintln!("SPEIR_PROCESSOR_TIMEOUT must be a number of seconds"); std::process::exit(1) });
+    let processors = ingest::Processors::parse(&env("SPEIR_PROCESSORS", ""), Duration::from_secs(seconds)).unwrap_or_else(|e| { eprintln!("SPEIR_PROCESSORS: {e}"); std::process::exit(1) });
+    let engine = Engine::open(data.clone().into(), auth.is_some(), processors).unwrap_or_else(|e| { eprintln!("can't open {data}: {}", e.reason); std::process::exit(1) });
+    let app = Arc::new(App { engine, auth, processing: tokio::sync::Semaphore::new(PROCESSING) });
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(16).thread_keep_alive(Duration::from_secs(5)).enable_all().build().expect("runtime");
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| { eprintln!("can't listen on {listen}: {e}"); std::process::exit(1) });
@@ -67,10 +75,12 @@ async fn shutdown() {
     tokio::spawn(async { tokio::time::sleep(Duration::from_secs(5)).await; std::process::exit(0) });
 }
 
-fn authorised(app: &App, h: &HeaderMap) -> bool {
-    let Some(want) = &app.auth else { return true };
-    let got = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Basic ")).unwrap_or("");
-    got.len() == want.len() && got.bytes().zip(want.bytes()).fold(0, |a, (x, y)| a | (x ^ y)) == 0
+/// Who is asking, or nobody if the password or key is wrong.
+fn authenticate(app: &App, h: &HeaderMap) -> Option<Access> {
+    let Some(want) = &app.auth else { return Some(Access::Full) };
+    let (kind, got) = h.get(header::AUTHORIZATION)?.to_str().ok()?.split_once(' ')?;
+    if kind.eq_ignore_ascii_case("ApiKey") { return app.engine.keys.check(got) }
+    (kind.eq_ignore_ascii_case("Basic") && got.len() == want.len() && got.bytes().zip(want.bytes()).fold(0, |a, (x, y)| a | (x ^ y)) == 0).then_some(Access::Full)
 }
 
 async fn serve(app: Arc<App>, req: axum::extract::Request) -> axum::response::Response {
@@ -84,11 +94,13 @@ async fn serve(app: Arc<App>, req: axum::extract::Request) -> axum::response::Re
         b.body(axum::body::Body::from(bytes)).expect("valid response")
     };
     let fail = |e: EsError| respond(e.status, Body::Json(e.response()));
-    if !authorised(&app, &parts.headers) { return fail(EsError::new(401, "security_exception", "missing or wrong username and password")) }
+    let Some(who) = authenticate(&app, &parts.headers) else { return fail(EsError::new(401, "security_exception", "missing or wrong password or API key")) };
     if parts.headers.get(header::CONTENT_ENCODING).is_some_and(|e| e != "identity") { return fail(EsError::new(415, "unsupported_operation_exception", "Speir doesn't support compressed requests")) }
     let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else { return fail(EsError::new(413, "content_too_long_exception", format!("the request is larger than {} MB, or was cut off", MAX_BODY >> 20))) };
-    let r = Request { method: parts.method.to_string(), path: parts.uri.path().to_string(), query: parts.uri.query().unwrap_or("").to_string(), body: bytes.into() };
-    match tokio::task::spawn_blocking(move || app.engine.handle(&r)).await {
+    let r = Request { method: parts.method.to_string(), path: parts.uri.path().to_string(), query: parts.uri.query().unwrap_or("").to_string(), body: bytes.into(), who };
+    let _turn = if app.engine.may_process(&r.method, &r.path) { app.processing.acquire().await.ok() } else { None };
+    let handler = app.clone();
+    match tokio::task::spawn_blocking(move || handler.engine.handle(&r)).await {
         Ok(r) => respond(r.status, r.body),
         Err(e) => fail(EsError::internal(format!("the request crashed: {e}"))),
     }

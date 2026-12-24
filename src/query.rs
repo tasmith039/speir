@@ -186,6 +186,8 @@ impl<'a> Ctx<'a> {
         let o = object(v, "query")?;
         let mut it = o.iter();
         let (Some((name, body)), None) = (it.next(), it.next()) else { return Err(EsError::parse("[query] malformed, it needs exactly one query name")) };
+        // It asks for the names of the matching queries with every hit.
+        if body.as_object().is_some_and(|b| b.contains_key("_name") || b.values().any(|v| v.get("_name").is_some())) { return Err(EsError::unsupported("[_name] on a query")) }
         match name.as_str() {
             "match_all" => { let o = object(body, name)?; check(o, name, &[])?; Ok(constant(all(), boost(o)?)) }
             "match_none" => Ok(none()),
@@ -433,6 +435,8 @@ impl<'a> Ctx<'a> {
         let o = object(v, "query")?;
         let mut it = o.iter();
         let (Some((name, body)), None) = (it.next(), it.next()) else { return Err(EsError::parse("[query] malformed, it needs exactly one query name")) };
+        // It asks for the names of the matching queries with every hit.
+        if body.as_object().is_some_and(|b| b.contains_key("_name") || b.values().any(|v| v.get("_name").is_some())) { return Err(EsError::unsupported("[_name] on a query")) }
         let never = || Ok((none(), Test::Never));
         let place = |f: &FieldDef| -> Res<Place> { Ok(Place { values: f.slot()?.into(), objects: self.mapping.objects_slot(f).unwrap_or_default().into() }) };
         let unsupported = |f: &FieldDef| Err(EsError::unsupported(format!("[{name}] on [{}] of type [{}] inside [nested]", f.path, f.type_name())));
