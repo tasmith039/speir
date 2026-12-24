@@ -1,0 +1,5 @@
+{
+  "extends": "../../node/tsconfig.json",
+  "compilerOptions": { "types": ["node"], "skipLibCheck": true },
+  "include": ["*.ts"]
+}

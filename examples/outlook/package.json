@@ -1,0 +1,28 @@
+{
+  "name": "speir-outlook",
+  "private": true,
+  "type": "module",
+  "description": "Search Outlook .msg files with Speir, and read them in the browser",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "processor": "node processor.ts",
+    "app": "node app.ts",
+    "test": "tsc && node --test"
+  },
+  "dependencies": {
+    "@kenjiuno/decompressrtf": "^0.1.4",
+    "@kenjiuno/msgreader": "^1.29.0",
+    "htmlparser2": "^12.0.0",
+    "iconv-lite": "^0.7.3",
+    "rtf-stream-parser": "^4.0.0",
+    "sanitize-html": "^2.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/sanitize-html": "^2.16.2",
+    "cfb": "^1.2.2",
+    "typescript": "^7.1.2"
+  }
+}

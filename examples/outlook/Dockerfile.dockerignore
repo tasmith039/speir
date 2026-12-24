@@ -1,0 +1,4 @@
+*
+!node/src
+!examples/outlook
+examples/outlook/node_modules

@@ -1,0 +1,35 @@
+# docker compose up --build, then open http://localhost:3000
+services:
+  speir:
+    build: ../..
+    environment:
+      SPEIR_PROCESSORS: outlook=http://outlook:8080/
+    volumes: [messages:/data]
+    networks: [inside]
+    mem_limit: 512m
+
+  # Reads files that strangers sent, so it gets nothing it doesn't need: no internet, no disk, no other program's data.
+  outlook:
+    build: { context: ../.., dockerfile: examples/outlook/Dockerfile }
+    command: node processor.ts
+    environment: { HOST: 0.0.0.0 }
+    networks: [inside]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  app:
+    build: { context: ../.., dockerfile: examples/outlook/Dockerfile }
+    command: node app.ts
+    environment: { HOST: 0.0.0.0, SPEIR_URL: "http://speir:9200" }
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [inside, outside]
+    depends_on: [speir, outlook]
+
+networks:
+  inside: { internal: true }
+  outside: {}
+volumes:
+  messages:
