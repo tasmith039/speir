@@ -249,7 +249,7 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("depth_limit", "flattened") => count(Some(20)),
         ("normalizer", "keyword") if v.is_string() => Ok(Some(v.clone())),
         ("analyzer" | "search_analyzer", "text") if v.is_string() => Ok(Some(v.clone())),
-        ("search_quote_analyzer", "text") if v == "standard" => Ok(None),
+        ("search_quote_analyzer", "text") if v.is_string() => Ok(Some(v.clone())),
         ("position_increment_gap", "text") => count(Some(100)),
         ("term_vector", "text") => one_of(&["no", "yes", "with_positions", "with_offsets", "with_positions_offsets", "with_positions_payloads", "with_positions_offsets_payloads"], "no"),
         ("fielddata", "text") => only(false),
@@ -280,6 +280,9 @@ fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value
             } }
             out.insert(k.clone(), v);
         }
+    }
+    if let Some(quote) = out.remove("search_quote_analyzer") && out.get("search_analyzer").or(out.get("analyzer")) != Some(&quote) {
+        return Err(EsError::mapping(format!("Speir doesn't support a [search_quote_analyzer] that differs from the search analyzer, on [{path}]")));
     }
     if ty == "completion" {
         // Elasticsearch shows these even when nobody asked for them.
@@ -506,7 +509,7 @@ impl Mapping {
         let ignore_above = def["ignore_above"].as_u64().map_or(usize::MAX, |n| n as usize);
         let ty = match name {
             "text" => {
-                let analyzer = def["analyzer"].as_str().unwrap_or("standard").to_string();
+                let analyzer = def["analyzer"].as_str().unwrap_or(self.analyzers.usual()).to_string();
                 let search_analyzer = def["search_analyzer"].as_str().unwrap_or(&analyzer).to_string();
                 self.analyzers.get(&analyzer)?;
                 self.analyzers.get(&search_analyzer)?;

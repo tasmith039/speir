@@ -65,7 +65,7 @@ impl Objects {
     pub fn any(&self, doc: DocId) -> bool { self.all(doc).any(|object| self.check.passes(doc, object)) }
     /// A record's objects that pass, and what each scores.
     pub fn of(&self, doc: DocId) -> impl Iterator<Item = (i64, f32)> + '_ { self.all(doc).filter_map(move |object| Some((object, self.score(doc, object)?))) }
-    pub fn score(&self, doc: DocId, object: i64) -> Option<f32> { self.check.score(doc, object).map(|s| s as f32) }
+    pub fn score(&self, doc: DocId, object: i64) -> Option<f32> { self.check.score(doc, object, 1.0).map(|s| s as f32) }
 }
 
 struct NestedScorer { candidates: Box<dyn Scorer>, objects: Objects, join: Join, boost: f32 }
@@ -87,7 +87,9 @@ impl DocSet for NestedScorer {
 }
 impl Scorer for NestedScorer {
     fn score(&mut self) -> Score {
-        let each = |f: fn(f64, f64) -> f64| self.objects.of(self.doc()).map(|(_, s)| (s * self.boost) as f64).reduce(f).unwrap_or(0.0);
+        let doc = self.doc();
+        // Each part of the query gets the boost, as that's where Lucene rounds.
+        let each = |f: fn(f64, f64) -> f64| self.objects.all(doc).filter_map(|o| Some(self.objects.check.score(doc, o, self.boost)? as f32 as f64)).reduce(f).unwrap_or(0.0);
         (match self.join { Join::None => return 1.0, Join::Sum => each(|a, b| a + b), Join::Avg => each(|a, b| a + b) / self.objects.of(self.doc()).count().max(1) as f64, Join::Max => each(f64::max), Join::Min => each(f64::min) }) as f32
     }
 }
@@ -152,11 +154,11 @@ impl Check {
         }
     }
     /// What an object scores, or `None` if it doesn't pass.
-    fn score(&self, doc: DocId, object: i64) -> Option<f64> {
+    fn score(&self, doc: DocId, object: i64, boost: f32) -> Option<f64> {
         match self {
-            Check::Every(c) => c.iter().map(|c| c.score(doc, object)).sum(),
-            Check::AtLeast(n, c) => { let found: Vec<f64> = c.iter().filter_map(|c| c.score(doc, object)).collect(); (found.len() >= *n).then(|| found.iter().sum()) }
-            Check::Worth(c, score) => c.passes(doc, object).then_some(*score as f64),
+            Check::Every(c) => c.iter().map(|c| c.score(doc, object, boost)).sum(),
+            Check::AtLeast(n, c) => { let found: Vec<f64> = c.iter().filter_map(|c| c.score(doc, object, boost)).collect(); (found.len() >= *n).then(|| found.iter().sum()) }
+            Check::Worth(c, score) => c.passes(doc, object).then_some((*score * boost) as f64),
             other => other.passes(doc, object).then_some(0.0),
         }
     }

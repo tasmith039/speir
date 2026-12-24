@@ -598,6 +598,7 @@ impl Engine {
         }
         let of_field = field.map(|f| match &f.ty { crate::mapping::Type::Text { analyzer, .. } => analyzer.clone(), _ => "keyword".into() });
         let name = b["analyzer"].as_str().map(str::to_string).or(of_field).unwrap_or_else(|| "standard".into());
+        let name = if b["analyzer"].is_null() && b["field"].is_null() && let Some(m) = &mapping { m.analyzers.usual().into() } else { name };
         let analyzer = match &mapping { Some(m) => m.analyzers.get(&name), None => crate::analysis::Analyzers::from_settings(None)?.get(&name) }.map_err(|e| EsError::bad(e.reason))?;
         let tokens: Vec<Value> = texts.iter().flat_map(|text| {
             // Offsets count UTF-16 units, as Java and JavaScript strings do.

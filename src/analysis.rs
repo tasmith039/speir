@@ -135,6 +135,8 @@ impl TokenStream for ListStream<'_> {
 #[derive(Clone, Default)]
 pub struct Analyzers { words: BTreeMap<String, TextAnalyzer>, normalizers: BTreeMap<String, TextAnalyzer>, whole: BTreeMap<String, TextAnalyzer> }
 
+const BUILT_IN: [&str; 6] = ["standard", "simple", "stop", "whitespace", "keyword", "english"];
+
 impl Analyzers {
     pub fn from_settings(analysis: Option<&Value>) -> Res<Self> {
         let mut out: BTreeMap<String, TextAnalyzer> = BTreeMap::new();
@@ -173,6 +175,16 @@ impl Analyzers {
                 return Err(EsError::unsupported(format!("custom [analysis.{section}]; only [analysis.analyzer] and [analysis.normalizer]")));
             }
             for (name, def) in body.as_object().into_iter().flatten() {
+                if name == "default_search" { return Err(EsError::unsupported("an analyzer named [default_search]")) }
+                // One of the built-in ones under another name.
+                if let Some(ty) = def["type"].as_str().filter(|t| *t != "custom") {
+                    if !BUILT_IN.contains(&ty) { return Err(EsError::unsupported(format!("analyzer type [{ty}] in [{name}]; only [custom] and {BUILT_IN:?}"))) }
+                    if let Some(k) = def.as_object().into_iter().flatten().map(|(k, _)| k).find(|k| *k != "type") { return Err(EsError::unsupported(format!("[{k}] in analyzer [{name}] of type [{ty}]"))) }
+                    let plain = Analyzers::from_settings(None)?;
+                    out.insert(name.clone(), plain.get(ty)?);
+                    match plain.whole.get(ty) { Some(w) => wholes.insert(name.clone(), w.clone()), None => wholes.remove(name) };
+                    continue;
+                }
                 out.insert(name.clone(), custom(name, def)?);
                 let list = match def.get("filter") { None => vec![], Some(Value::Array(a)) => a.clone(), Some(one) => vec![one.clone()] };
                 let kept: Vec<Value> = list.into_iter().filter(|f| f == "lowercase" || f == "asciifolding").collect();
@@ -192,6 +204,8 @@ impl Analyzers {
     }
     /// The analyzer for storing a field, which may hold a list.
     pub fn for_lists(&self, name: &str, gap: usize) -> Res<TextAnalyzer> { Ok(TextAnalyzer::from(Lists { inner: self.get(name)?, gap })) }
+    /// The analyzer of a text field that doesn't name one: an index can define its own [default].
+    pub fn usual(&self) -> &'static str { if self.words.contains_key("default") { "default" } else { "standard" } }
     pub fn get(&self, name: &str) -> Res<TextAnalyzer> {
         self.words.get(name).cloned().ok_or_else(|| {
             EsError::mapping(format!("analyzer [{name}] has not been configured; Speir has {:?}", self.words.keys().collect::<Vec<_>>()))
@@ -204,9 +218,6 @@ fn custom(name: &str, def: &Value) -> Res<TextAnalyzer> {
         if !["type", "tokenizer", "filter"].contains(&key.as_str()) {
             return Err(EsError::unsupported(format!("[{key}] in analyzer [{name}]")));
         }
-    }
-    if def.get("type").is_some_and(|t| t != "custom") {
-        return Err(EsError::unsupported(format!("analyzer type {} in [{name}]; only [custom]", def["type"])));
     }
     let mut b = match def["tokenizer"].as_str() {
         Some("standard") => TextAnalyzer::builder(standard()).dynamic(),

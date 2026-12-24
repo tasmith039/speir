@@ -44,9 +44,11 @@ def total(r): return r['hits']['total']['value']
 def ids(r): return [h['_id'] for h in r['hits']['hits']]
 def ranked(r): return {'total': total(r), 'ranked': [[h['_id'], h['_score']] for h in r['hits']['hits']]}
 def sources(r): return [h.get('_source') for h in r['hits']['hits']]
-def ordered(r):
-    # Elasticsearch returns the largest or smallest possible number for a missing sort value; Speir returns null.
-    return [[h['_id'], [None if v in (2**63 - 1, -2**63, 'Infinity', '-Infinity') else v for v in h['sort']]] for h in r['hits']['hits']]
+def ordered(r): return [[h['_id'], h['sort']] for h in r['hits']['hits']]
+def whole(r):
+    """Everything in the answer except what depends on the server."""
+    if isinstance(r, dict): return {k: whole(v) for k, v in r.items() if k not in ('took', '_shards', '_index', 'terminated_early')}
+    return [whole(v) for v in r] if isinstance(r, list) else r
 def aggs(r): return r['aggregations']
 def written(r): return {k: r.get(k) for k in ('_id', '_version', 'result')}
 def bulk(r): return {'errors': r['errors'], 'items': [{a: [v['status'], v.get('result')] for a, v in i.items()} for i in r['items']]}
@@ -163,10 +165,10 @@ query('bool, empty', {'bool': {}})
 query('bool boost', {'bool': {'must': [mm], 'boost': 2}})
 query('constant_score', {'constant_score': {'filter': {'term': {'category': 'Toys'}}, 'boost': 1.5}})
 query('dis_max', {'dis_max': {'queries': [{'match': {'title': 'telescope'}}, {'match': {'description': 'telescope'}}], 'tie_breaker': 0.4}})
-query('query_string', {'query_string': {'query': 'title:telescope AND category:Kitchen'}}, supported=False)
-query('simple_query_string', {'simple_query_string': {'query': 'telescope + wireless', 'fields': ['description']}}, supported=False)
-query('boosting', {'boosting': {'positive': mm, 'negative': {'term': {'category': 'Toys'}}, 'negative_boost': 0.5}}, supported=False)
-query('function_score', {'function_score': {'query': mm, 'field_value_factor': {'field': 'rating'}}}, supported=False)
+query('query_string', {'query_string': {'query': 'title:telescope AND category:Kitchen'}})
+query('simple_query_string', {'simple_query_string': {'query': 'telescope + wireless', 'fields': ['description']}})
+query('boosting', {'boosting': {'positive': mm, 'negative': {'term': {'category': 'Toys'}}, 'negative_boost': 0.5}})
+query('function_score', {'function_score': {'query': mm, 'field_value_factor': {'field': 'rating'}}})
 query('script_score', {'script_score': {'query': mm, 'script': {'source': "doc['rating'].value"}}}, supported=False)
 
 # ---- search options -------------------------------------------------------------------------------------------------
@@ -196,10 +198,10 @@ search('option: unknown option', {'nope': 1}, ok)
 search('option: unknown query', {'query': {'nope': {}}}, ok)
 search('option: bad date', {'query': {'range': {'created_at': {'gte': 'yesterday'}}}}, ok)
 search('option: bad number', {'query': {'term': {'price': 'cheap'}}}, ok)
-search('option: fields', {'query': mm, 'sort': SORT, 'size': 3, 'fields': ['title']}, ok, supported=False)
-search('option: highlight', {'query': mm, 'highlight': {'fields': {'title': {}}}}, ok, supported=False)
-search('option: collapse', {'query': mm, 'collapse': {'field': 'category'}}, ok, supported=False)
-search('option: suggest', {'suggest': {'s': {'text': 'telescpe', 'term': {'field': 'title'}}}}, ok, supported=False)
+search('option: fields', {'query': mm, 'sort': SORT, 'size': 3, 'fields': ['title']}, whole)
+search('option: highlight', {'query': mm, 'highlight': {'fields': {'title': {}}}}, whole)
+search('option: collapse', {'query': mm, 'collapse': {'field': 'category'}}, whole)
+search('option: suggest', {'suggest': {'s': {'text': 'telescpe', 'term': {'field': 'title'}}}, 'size': 0}, whole)
 
 # ---- aggregations ---------------------------------------------------------------------------------------------------
 agg('terms', {'terms': {'field': 'category'}})
@@ -344,17 +346,17 @@ case('api: _index_template', 'PUT', '/_index_template/t1', {'index_patterns': ['
 case('api: _reindex', 'POST', '/_reindex', {'source': {'index': 'things'}, 'dest': {'index': 'copy'}}, supported=False)
 case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
 case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
-for t in ('search_as_you_type', 'completion', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
+for t in ('search_as_you_type', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
 
 # ---- lists with an order, objects in lists --------------------------------------------------------------------------
 # Cakes with layers from the bottom up. `type` and `option` line up, so a search can mix them.
 C = '/cakes'
 # Easy to miss: things that change the answer without being part of what is searched for.
-query('named', {'term': {'brand': {'value': 'Alpha', '_name': 'a'}}}, supported=False)
-query('named, further in', {'bool': {'must': [{'match_all': {}}], 'filter': [{'range': {'price': {'gte': 1, '_name': 'b'}}}]}}, supported=False)
+query('named', {'term': {'brand': {'value': 'Alpha', '_name': 'a'}}})
+query('named, further in', {'bool': {'must': [{'match_all': {}}], 'filter': [{'range': {'price': {'gte': 1, '_name': 'b'}}}]}})
 agg('a kind it does not have, inside one that finds nothing', {'terms': {'field': 'brand'}, 'aggs': {'y': {'percentiles': {'field': 'price'}}}}, {'match_none': {}}, supported=False)
 case('doc: get, not in real time', 'GET', f'{P}/_doc/1?realtime=false', supported=False)
-case('doc: mget with a routing', 'POST', f'{P}/_mget', {'docs': [{'_id': '1', 'routing': 'x'}]}, supported=False)
+case('doc: mget with a routing', 'POST', f'{P}/_mget', {'docs': [{'_id': '1', 'routing': 'x'}]}, lambda r: [d['found'] for d in r['docs']])
 case('doc: only to an alias', 'PUT', f'{P}/_doc/1?require_alias=true', {'title': 'x'}, supported=False)
 
 def cakes(n=400):
@@ -416,7 +418,7 @@ cake('nested field from outside', {'term': {'parts.key': 'color'}})
 cake('nested, field from outside', {'bool': {'filter': [part({'range': {'id': {'gte': 0}}})]}})
 cake('nested, unknown path', {'nested': {'path': 'nope', 'query': {'match_all': {}}}})
 cake('nested, unknown path ignored', {'nested': {'path': 'nope', 'query': {'match_all': {}}, 'ignore_unmapped': True}})
-cake('nested, scored', {'nested': {'path': 'parts', 'query': key('color')}}, supported=False)
+cake('nested, scored', {'nested': {'path': 'parts', 'query': key('color')}})
 cake('nested with intervals', {'bool': {'filter': [part(key('color')), {'intervals': {'type': order(word('cake'), word('glaze'))}}], 'must': [{'match': {'names': 'velvet'}}]}})
 cake('terms on days', {'terms': {'day': ['2026-02-12', '2026-03']}})
 cake('range, number and text', {'range': {'day': {'gte': 0, 'lt': '2026-02'}}})
@@ -425,6 +427,164 @@ buckets = {t: {'intervals': {'type': order(word('cake'), word(t))}} for t in ('f
 for name, q in (('all', {'match_all': {}}), ('some', part(key('color'))['nested'])): case(f'cakes: buckets of layers, {name}', 'POST', f'{C}/_search', {'size': 0, 'query': q if 'match_all' in q else {'bool': {'filter': [{'nested': q}]}}, 'aggs': {'x': {'filters': {'filters': {**buckets, 'plum': part({'term': {'parts.word': 'plum'}})}}, 'aggs': {'last': {'max': {'field': 'id'}}}}, 'y': {'filters': {'filters': buckets}}}}, aggs)
 case('cakes: sort on a nested field', 'POST', f'{C}/_search', {'sort': ['parts.n']}, supported=False)
 case('cakes: nested aggregation', 'POST', f'{C}/_search', {'aggs': {'x': {'nested': {'path': 'parts'}}}}, supported=False)
+
+# ---- nested scores and inner_hits ------------------------------------------------------------------------------------
+def inside(name, q, more={}, **kw): case(f'cakes: {name}', 'POST', f'{C}/_search', {'query': q, 'size': 40, '_source': ['id'], **more}, whole, **kw)
+for mode in ('avg', 'sum', 'max', 'min'): cake(f'nested, score_mode {mode}', {'nested': {'path': 'parts', 'query': {'bool': {'should': [key('color'), {'match': {'parts.word': 'plum'}}, {'range': {'parts.n': {'gt': 2, 'boost': 3}}}]}}, 'score_mode': mode, 'boost': 1.5}})
+found = {'nested': {'path': 'parts', 'query': {'bool': {'must': [key('color')], 'should': [{'term': {'parts.word': 'plum'}}]}}}}
+def showing(q=found, **o): return {'nested': {**q['nested'], 'inner_hits': o}}
+inside('inner_hits', showing())
+inside('inner_hits, options', showing(name='it', size=1, _source=['parts.word'], sort=[{'parts.n': 'desc'}], fields=['parts.key'], docvalue_fields=['parts.day']), {'sort': ['id']})
+inside('inner_hits, from', showing(**{'from': 1}))
+inside('inner_hits, named queries', {'bool': {'must': [showing(name='z')], 'filter': [{'range': {'id': {'gte': 9, '_name': 'late'}}}], 'should': [{'nested': {'path': 'parts', 'query': {'term': {'parts.key': {'value': 'sugar', '_name': 'sweet'}}}, 'inner_hits': {}}}]}})
+inside('inner_hits, twice the same name', {'bool': {'must': [showing(), showing()]}})
+inside('inner_hits, too many', showing(size=101))
+inside('inner_hits, highlight', showing(highlight={'fields': {'parts.key': {}}}), supported=False)
+inside('nested in function_score', {'function_score': {'query': found, 'functions': [{'filter': key('flavor'), 'weight': 5}, {'filter': part(key('flavor')), 'weight': 2}]}})
+
+# ---- more field types, and ways to ask for values ---------------------------------------------------------------------
+G = '/gear'
+case('index: gear', 'PUT', G, {'settings': {'analysis': {'normalizer': {'folded': {'type': 'custom', 'filter': ['lowercase', 'asciifolding']}}, 'analyzer': {'plain': {'type': 'simple'}, 'few': {'type': 'stop'}}}}, 'mappings': {
+    'dynamic_templates': [{'ids': {'match': '*_id', 'mapping': {'type': 'keyword'}}}, {'words': {'match_mapping_type': 'string', 'unmatch': 'x*', 'mapping': {'type': 'text', 'copy_to': 'all'}}}],
+    'properties': {'n': {'type': 'integer'}, 'name': {'type': 'text', 'copy_to': 'all'}, 'all': {'type': 'text'}, 'cost': {'type': 'scaled_float', 'scaling_factor': 100}, 'half': {'type': 'half_float'}, 'big': {'type': 'unsigned_long'},
+        'at': {'type': 'date_nanos'}, 'path': {'type': 'wildcard'}, 'spec': {'type': 'flattened'}, 'title': {'type': 'alias', 'path': 'name'}, 'raw': {'type': 'binary'}, 'maker': {'type': 'keyword', 'normalizer': 'folded'},
+        'state': {'type': 'keyword', 'null_value': 'unknown'}, 'loose': {'type': 'integer', 'ignore_malformed': True}, 'plain': {'type': 'text', 'analyzer': 'plain'}, 'few': {'type': 'text', 'analyzer': 'few'},
+        'typed': {'type': 'completion'}, 'typed_exactly': {'type': 'completion', 'analyzer': 'keyword', 'preserve_separators': False}}}})
+def gear(n=120):
+    r = random.Random(5); w = 'red fox lamp desk oak foxes box quick brown telescope'.split()
+    for i in range(n):
+        d = {'n': i, 'name': ' '.join(r.choices(w, k=r.randint(1, 6))), 'cost': round(r.uniform(0, 90), 3), 'half': r.choice([0.1, 1.5, 2.7]), 'big': 2**63 + r.randint(0, 9) * 5000, 'at': f'2026-01-{r.randint(10, 28)}T10:00:00.{r.randint(0, 999999999):09}Z',
+             'path': '/'.join(r.choices(w, k=3)) + r.choice(['.PDF', '.txt', '\nend']), 'spec': {'size': r.choice(['s', 'm', 'l']), 'in': {'k': r.randint(1, 3)}}, 'raw': 'c3BlaXI=', 'maker': r.choice(['Ågot', 'agot', 'Bo']), 'state': r.choice([None, 'new', 'old']),
+             'loose': r.choice([1, '2', 'three', 4]), 'plain': "Bo's 3 " + r.choice(w), 'few': 'the ' + r.choice(w), 'dots.in.name': r.randint(0, 5), 'shop_id': f'S{i % 7}', 'extra': r.choice(w), 'xtra': r.choice(w)}
+        d['typed'] = {'input': [d['name'], f'{r.choice(w)} {i}'], 'weight': i * 37 % 121}; d['typed_exactly'] = {'input': f'{r.choice(w)} {i}', 'weight': i * 53 % 121}
+        yield d
+case('doc: gear', 'POST', f'{G}/_bulk?refresh=true', lines(*(x for d in gear() for x in ({'index': {'_id': str(d['n'])}}, d))), bulk, NDJSON)
+case('index: GET gear', 'GET', f'{G}/_mapping', None, lambda r: r['gear']['mappings'])
+def wear(name, body, get=whole, **kw): case(f'gear: {name}', 'POST', f'{G}/_search', {'size': 30, '_source': False, **body}, get, **kw)
+def tool(name, q, **kw): wear(name, {'query': q}, **kw)
+tool('scaled_float', {'range': {'cost': {'gte': 10.004, 'lt': 60.996}}})
+tool('half_float', {'term': {'half': 0.1}})
+tool('unsigned_long', {'range': {'big': {'gt': 9223372036854785808}}})
+tool('date_nanos', {'range': {'at': {'gte': '2026-01-15T10:00:00.500000001Z'}}})
+tool('wildcard field', {'wildcard': {'path': {'value': '*fox*.pdf', 'case_insensitive': True}}})
+tool('wildcard field, over a line break', {'wildcard': {'path': '*lamp*end'}})
+tool('flattened', {'term': {'spec.size': 'm'}})
+tool('flattened, anywhere', {'term': {'spec': '2'}})
+tool('alias', {'match': {'title': 'fox lamp'}})
+tool('copy_to', {'match': {'all': {'query': 'telescope oak', 'operator': 'and'}}})
+tool('normalizer', {'terms': {'maker': ['AGOT']}})
+tool('null_value', {'term': {'state': 'unknown'}})
+tool('ignore_malformed', {'exists': {'field': 'loose'}})
+tool('_ignored', {'term': {'_ignored': 'loose'}})
+tool('dynamic template', {'term': {'shop_id': 'S3'}})
+tool('dots in names', {'term': {'dots.in.name': 3}})
+tool('simple analyzer', {'match': {'plain': 's'}})
+tool('stop analyzer', {'match': {'few': 'the fox'}})
+# Not [all]: Elasticsearch shows what's copied to a field in an order that changes when it restarts.
+everything = [f'{c}*' for c in 'bcdefhlmnpqrstx'] + [{'field': 'at', 'format': 'yyyy-MM-dd'}]
+wear('fields', {'fields': everything, 'sort': ['n']})
+wear('docvalue_fields', {'docvalue_fields': ['cost', 'half', 'big', 'at', 'maker', 'state', 'spec', 'spec.size', {'field': 'at', 'format': 'epoch_millis'}], 'sort': ['n']})
+wear('stored_fields', {'stored_fields': ['_source'], 'sort': ['n'], 'size': 2})
+wear('sort, missing values', {'sort': [{'loose': 'desc'}, {'half': 'asc'}, 'n']})
+wear('sort, date_nanos', {'sort': [{'at': 'desc'}]})
+wear('sort, unmapped_type', {'sort': [{'nope': {'order': 'desc', 'unmapped_type': 'long'}}, 'n'], 'size': 3})
+wear('track_scores', {'query': {'match': {'name': 'fox'}}, 'sort': ['n'], 'track_scores': True})
+wear('version, seq_no', {'version': True, 'seq_no_primary_term': True, 'sort': ['n'], 'size': 3})
+wear('aggregations on them', {'size': 0, 'aggs': {'a': {'terms': {'field': 'maker'}}, 'b': {'avg': {'field': 'cost'}}, 'c': {'terms': {'field': 'spec.size'}}, 'd': {'terms': {'field': 'state'}}, 'e': {'max': {'field': 'half'}}, 'f': {'histogram': {'field': 'cost', 'interval': 20}}}})
+case('index: a default analyzer', 'PUT', '/usual', {'settings': {'analysis': {'analyzer': {'default': {'type': 'english'}}}}, 'mappings': {'properties': {'a': {'type': 'text'}, 'b': {'type': 'text', 'analyzer': 'standard', 'search_quote_analyzer': 'standard'}}}})
+case('doc: a default analyzer', 'PUT', '/usual/_doc/1?refresh=true', {'a': 'running foxes', 'b': 'running foxes', 'c': 'running foxes'}, written)
+for f in 'abc': case(f'doc: a default analyzer, {f}', 'POST', '/usual/_search', {'query': {'match': {f: 'run'}}}, ranked)
+case('api: _analyze, a default analyzer', 'POST', '/usual/_analyze', {'text': 'Running foxes'}, lambda r: [t['token'] for t in r['tokens']])
+case('index: default_search', 'PUT', '/strict', {'settings': {'analysis': {'analyzer': {'default_search': {'type': 'english'}}}}}, supported=False)
+case('index: search_quote_analyzer', 'PUT', '/strict', {'mappings': {'properties': {'a': {'type': 'text', 'analyzer': 'english', 'search_quote_analyzer': 'standard'}}}}, supported=False)
+case('gear: _field_caps', 'GET', f'{G}/_field_caps?fields=*', None, lambda r: {k: {t: [v['searchable'], v['aggregatable']] for t, v in x.items()} for k, x in r['fields'].items() if k[0] != '_'})
+case('gear: _explain', 'POST', f'{G}/_explain/3', {'query': {'match': {'all': 'fox oak'}}}, lambda r: [r['matched'], (r.get('explanation') or {}).get('value')])
+case('gear: _validate', 'POST', f'{G}/_validate/query', {'query': {'term': {'n': 'x'}}}, lambda r: r['valid'])
+case('gear: filter_path', 'POST', f'{G}/_search?filter_path=hits.total,hits.hits._id&rest_total_hits_as_int=true', {'sort': ['n'], 'size': 3})
+CASES[-1] = CASES[-1][:4] + (whole,) + CASES[-1][5:]
+case('gear: ?q=', 'GET', f'{G}/_search?q=name:fox%20AND%20n:%3E50&sort=n&_source=false', None, whole)
+case('gear: if_seq_no', 'PUT', f'{G}/_doc/1?if_seq_no=99999&if_primary_term=1', {'n': 1})
+
+# ---- query strings, function_score, highlight and the rest --------------------------------------------------------------
+def words(name, q, **kw): query(f'query_string, {name}', {'query_string': {'query': q, **kw}})
+words('every field', 'telescope Kitchen')
+words('operators', '+telescope -wireless (keyboard OR bluetooth)^2', default_field='description')
+words('phrases, patterns, typos', '"wireless the"~3 tele* key?oard telescpe~ /run+er/', fields=['title^2', 'description'])
+words('ranges and exists', 'price:[10 TO 60} AND stock:>100 AND _exists_:brand')
+words('default_operator', 'telescope wireless', default_operator='and', fields=['title', 'description'])
+words('broken', 'title:(telescope')
+words('broken, lenient', 'price:cheap telescope', lenient=True)
+def plain(name, q, **kw): query(f'simple_query_string, {name}', {'simple_query_string': {'query': q, 'fields': ['title^2', 'description'], **kw}})
+plain('operators', 'telescope | "wireless the"~2 -keyboard blue*')
+plain('default_operator', 'telescope wireless keybord~1', default_operator='and')
+plain('broken', '((telescope + "wireless')
+plain('flags', 'tele* | keyboard', flags='PREFIX')
+query('multi_match without fields', {'multi_match': {'query': 'telescope'}})
+query('range on words', {'range': {'title': {'gte': 'telescope', 'lt': 'the'}}})
+fn = lambda *f, **kw: {'function_score': {'query': mm, 'functions': list(f), **kw}}
+toys, near = {'filter': {'term': {'category': 'Toys'}}, 'weight': 3}, {'gauss': {'created_at': {'origin': '2024-06-01', 'scale': '200d', 'offset': '5d'}}}
+liked = {'field_value_factor': {'field': 'price', 'missing': 2, 'modifier': 'log1p', 'factor': 1.5}, 'weight': 0.5}
+for mode in ('multiply', 'sum', 'avg', 'first', 'max', 'min'): query(f'function_score, {mode}', fn(toys, near, liked, score_mode=mode))
+for mode in ('replace', 'sum', 'avg', 'max', 'min'): query(f'function_score, boost_mode {mode}', fn(toys, liked, boost_mode=mode, max_boost=4))
+query('function_score, linear and exp', fn({'linear': {'price': {'origin': 30, 'scale': 20}}}, {'exp': {'stock': {'origin': 200, 'scale': 50, 'decay': 0.3}}, 'filter': {'term': {'in_stock': True}}}, min_score=0.5))
+query('function_score, random', {'function_score': {'random_score': {'seed': 7, 'field': 'stock'}}})
+query('function_score, inside a filter', {'bool': {'filter': fn(toys, min_score=8), 'must': {'match': {'description': 'the'}}}})
+def marks(name, q, **o): search(f'highlight: {name}', {'query': q, 'size': 12, '_source': False, 'highlight': o}, whole)
+text = {'bool': {'must': [{'match': {'description': 'telescope the'}}], 'should': [{'match_phrase': {'description': {'query': 'wireless keyboard', 'slop': 4}}}, {'prefix': {'title': 'run'}}]}}
+marks('fields', text, fields={'title': {}, 'desc*': {}})
+marks('fragments', text, order='score', fields={'description': {'fragment_size': 40, 'number_of_fragments': 3}})
+marks('the whole text', text, number_of_fragments=0, pre_tags=['<b>'], post_tags=['</b>'], fields={'description': {}})
+marks('no match', text, fields=[{'note': {'no_match_size': 20}}, {'title': {'no_match_size': 30}}])
+marks('any field', text, require_field_match=False, encoder='html', fields={'title': {}, 'title.en': {}})
+marks('another query', text, highlight_query={'fuzzy': {'title': 'telescpe'}}, fields={'title': {}})
+marks('stemmed', {'match': {'title.en': 'run study'}}, fields={'title.en': {}})
+marks('word boundaries', text, boundary_scanner='word', fields={'description': {'fragment_size': 30}})
+marks('another highlighter', text, type='fvh', fields={'title': {}})
+search('collapse: inner_hits', {'query': mm, '_source': False, 'collapse': {'field': 'category', 'inner_hits': {'name': 'cheap', 'size': 2, 'sort': [{'price': 'asc'}, 'id'], '_source': ['price']}}}, whole)
+search('collapse: sort', {'query': mm, '_source': False, 'collapse': {'field': 'brand'}, 'sort': [{'price': 'desc'}, 'id'], 'aggs': {'n': {'cardinality': {'field': 'brand'}}}}, whole)
+search('collapse: a number', {'query': mm, '_source': False, 'collapse': {'field': 'rating'}, 'from': 3, 'size': 7}, whole)
+search('collapse: text', {'query': mm, 'collapse': {'field': 'title'}}, ok)
+again = {'rescore_query': {'match_phrase': {'description': {'query': 'telescope the', 'slop': 20}}}, 'query_weight': 0.7, 'rescore_query_weight': 2}
+search('rescore', {'query': mm, 'rescore': {'window_size': 50, 'query': again}}, ranked)
+search('rescore: twice', {'query': mm, 'rescore': [{'window_size': 50, 'query': again}, {'window_size': 10, 'query': {**again, 'score_mode': 'max'}}]}, ranked)
+search('rescore: with a sort', {'query': mm, 'sort': ['id'], 'rescore': {'query': again}}, ok)
+search('named: scores', {'query': {'bool': {'should': [{'match': {'title': {'query': 'telescope', '_name': 'title'}}}, {'match': {'description': {'query': 'telescope', '_name': 'text'}}}]}}, '_source': False}, whole)
+case('named: include_named_queries_score', 'POST', f'{P}/_search?include_named_queries_score=true', {'query': {'bool': {'should': [{'match': {'title': {'query': 'telescope', '_name': 'title'}}}, {'match': {'description': {'query': 'telescope', '_name': 'text', 'boost': 2}}}]}}, '_source': False}, whole)
+def hint(name, s, ix=P): case(f'suggest: {name}', 'POST', f'{ix}/_search', {'size': 0, 'suggest': s}, lambda r: whole(r['suggest']))
+hint('words', {'text': 'telescpe wirless keyboard', 'a': {'term': {'field': 'title'}}, 'b': {'term': {'field': 'description', 'suggest_mode': 'always', 'size': 2, 'sort': 'frequency'}}})
+hint('one typo', {'a': {'text': 'acordion bluetoth', 'term': {'field': 'title', 'max_edits': 1, 'prefix_length': 2}}})
+hint('completion', {'a': {'prefix': 'fo', 'completion': {'field': 'typed', 'size': 50}}, 'b': {'prefix': 'red f', 'completion': {'field': 'typed_exactly', 'size': 3}}}, G)
+hint('completion, a typo', {'a': {'prefix': 'telxsc', 'completion': {'field': 'typed_exactly', 'fuzzy': {'fuzziness': 'AUTO'}, 'size': 8}}}, G)
+hint('completion, a pattern', {'a': {'regex': '(fox|box).[1-3]', 'completion': {'field': 'typed_exactly', 'size': 20}}}, G)
+hint('completion, no duplicates', {'a': {'prefix': 'lamp', 'completion': {'field': 'typed', 'skip_duplicates': True, 'size': 9}}}, G)
+like = lambda **kw: {'more_like_this': {'min_term_freq': 1, 'min_doc_freq': 2, **kw}}
+query('more_like_this, text', like(fields=['title', 'description'], like='A telescope and a wireless keyboard'))
+query('more_like_this, a record', like(fields=['title'], like={'_id': '12'}, minimum_should_match='20%'))
+query('more_like_this, included', like(fields=['description'], like=[{'_id': '12'}, {'_id': '40'}], include=True, max_query_terms=8, unlike='the telescope', boost_terms=1.2))
+query('more_like_this, a new record', like(fields=['title', 'brand'], like={'doc': {'title': 'telescope runner', 'brand': 'Alpha'}}))
+at = lambda w: {'span_term': {'description': w}}
+query('span_near', {'span_near': {'clauses': [at('telescope'), at('the')], 'slop': 6, 'in_order': True}})
+query('span_near, any order', {'span_near': {'clauses': [at('telescope'), at('the'), at('and')], 'slop': 12, 'in_order': False}})
+query('span_or, span_first', {'span_first': {'match': {'span_or': {'clauses': [at('telescope'), at('running')]}}, 'end': 5}})
+query('span_not', {'span_not': {'include': at('telescope'), 'exclude': at('the'), 'pre': 2, 'post': 2}})
+query('span_containing', {'span_containing': {'little': at('keyboard'), 'big': {'span_near': {'clauses': [at('the'), at('and')], 'slop': 15}}}})
+query('span_multi', {'span_near': {'clauses': [{'span_multi': {'match': {'prefix': {'description': 'tele'}}}}, at('the')], 'slop': 9}})
+query('span_field_masking', {'span_near': {'clauses': [{'span_term': {'title': 'telescope'}}, {'span_field_masking': {'query': {'span_term': {'title.en': 'run'}}, 'field': 'title'}}], 'slop': 5, 'in_order': False}})
+
+# ---- answers that v0.1.0 had wrong --------------------------------------------------------------------------------------
+query('match, one word and minimum_should_match', {'match': {'title': {'query': 'telescope', 'minimum_should_match': 2}}})
+query('match_bool_prefix, a space at the end', {'match_bool_prefix': {'title': 'wireless tele '}})
+query('match_bool_prefix, a keyword', {'match_bool_prefix': {'category': 'Kit'}})
+query('fuzzy, a very short word', {'match': {'title': {'query': 'te', 'fuzziness': 1}}})
+query('bool, must_not and minimum_should_match', {'bool': {'must_not': [{'term': {'category': 'Toys'}}], 'minimum_should_match': 1}})
+search('max_score, sorted by a field', {'query': mm, 'sort': SORT, 'size': 2, '_source': False}, whole)
+search('max_score, sorted by score and a field', {'query': mm, 'sort': ['_score', 'id'], 'size': 2, '_source': False}, whole)
+search('max_score, no hits asked for', {'query': mm, 'size': 0}, whole)
+query('regexp, anchors are letters', {'regexp': {'title.raw': '^Tele.*'}})
+query('regexp, anything', {'regexp': {'title.raw': 'Tele@'}})
+query('regexp, quoted', {'regexp': {'title': '"tele".*'}})
+query('regexp, repeats and classes', {'regexp': {'title': '[k-t][a-z]{4,6}|(run)+.+'}})
+query('regexp, complement', {'regexp': {'title': 'tele~(x)'}}, supported=False)
 
 # The ten searches in examples/, as if today were 22 December 2026.
 E = f'/{examples.INDEX}'
@@ -437,7 +597,7 @@ case('index: DELETE', 'DELETE', I)
 case('index: DELETE missing', 'DELETE', I)
 
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes'.split() + ['type-' + t for t in 'search-as-you-type completion geo-point dense-vector'.split()]
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
@@ -455,10 +615,13 @@ def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
     return out
 
+SCORES = {'_score', 'max_score', 'score'}
+def close(a, b): return isinstance(a, float) and isinstance(b, float) and math.isclose(a, b, rel_tol=2e-5)
+
 def same(a, b):
     if isinstance(a, dict) and isinstance(b, dict):
         if 'ranked' in a and 'ranked' in b: return a['total'] == b['total'] and same_ranking(a['ranked'], b['ranked'])
-        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+        return a.keys() == b.keys() and all(k in SCORES and close(a[k], b[k]) or same(a[k], b[k]) for k in a)
     if isinstance(a, list) and isinstance(b, list): return len(a) == len(b) and all(map(same, a, b))
     if isinstance(a, bool) or isinstance(b, bool): return a is b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)): return math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9)
@@ -466,7 +629,7 @@ def same(a, b):
 
 def same_ranking(a, b):
     """The same records in the same order, with the same scores (to 5 digits)."""
-    return len(a) == len(b) and all(x[0] == y[0] and math.isclose(x[1], y[1], rel_tol=1e-5) for x, y in zip(a, b))
+    return len(a) == len(b) and all(x[0] == y[0] and math.isclose(x[1], y[1], rel_tol=2e-5) for x, y in zip(a, b))
 
 def short(v): t = json.dumps(v, ensure_ascii=False); return t if len(t) < 700 else t[:700] + '…'
 

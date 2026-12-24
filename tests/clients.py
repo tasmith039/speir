@@ -20,7 +20,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as server:
     except elasticsearch.ConflictError: pass
     try: es.get(index='books', id='nope'); raise SystemExit('get should have failed')
     except elasticsearch.NotFoundError: pass
-    try: es.search(index='books', query={'more_like_this': {'like': 'Dune'}}); raise SystemExit('should be unsupported')
+    try: es.search(index='books', query={'percolate': {'field': 'title', 'document': {}}}); raise SystemExit('should be unsupported')
     except elasticsearch.BadRequestError as e: assert 'Speir' in str(e), e
     done, failed = helpers.bulk(es, ({'_index': 'books', '_id': str(i), 'title': f'Book {i}', 'year': 1900 + i % 100, 'genre': 'novel'} for i in range(2, 5002)), refresh=True)
     assert (done, failed) == (5000, []), (done, failed)

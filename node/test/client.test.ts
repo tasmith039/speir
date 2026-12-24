@@ -268,7 +268,7 @@ test('mistakes are errors, not other answers', async () => {
   await assert.rejects(Array.fromAsync(books.all({ page: 2 } as any)), /no option "page"/);
   await assert.rejects(books.putMany(BOOKS, {} as any), /needs to know the ids/);
   await assert.rejects(books.put('1', { ...BOOKS[0]!, year: 'x' as any }), (e: any) => e instanceof SpeirError && e.status === 400 && /PUT/.test(e.message));
-  await assert.rejects(books.query({ query: { function_score: {} } }), SpeirError);
+  await assert.rejects(books.query({ query: { percolate: {} } }), SpeirError);
   await assert.rejects(books.query({ profile: true }), UnsupportedError);
   await assert.rejects(books.query({ query: { multi_match: { query: 'wizrd ear', fields: ['title'], type: 'bool_prefix', fuzziness: 'AUTO' } } }), UnsupportedError);
   assert.throws(() => speir.index('x', { a: {} } as any), /needs a type/);
