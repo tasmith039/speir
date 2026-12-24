@@ -6,8 +6,38 @@ use chrono::{DateTime, Datelike, Days, Months, NaiveDate, NaiveDateTime, TimeZon
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Unit { Year, Quarter, Month, Week, Day, Hour, Minute, Second, Milli }
 
+const DAY: i64 = 86_400_000;
+
 impl Unit {
+    /// The start of the period. Runs for every record of a report, so the usual ones are done with plain arithmetic.
     pub fn floor(self, ms: i64) -> i64 {
+        match self {
+            Unit::Milli => ms,
+            Unit::Second => ms.div_euclid(1000) * 1000,
+            Unit::Minute => ms.div_euclid(60_000) * 60_000,
+            Unit::Hour => ms.div_euclid(3_600_000) * 3_600_000,
+            Unit::Day => ms.div_euclid(DAY) * DAY,
+            _ if ms.abs_diff(0) > 3_000_000 * DAY as u64 => self.floor_far(ms),
+            // 1 January 1970 was a Thursday.
+            Unit::Week => ((ms.div_euclid(DAY) + 3).div_euclid(7) * 7 - 3) * DAY,
+            Unit::Month | Unit::Quarter | Unit::Year => {
+                // Years that run from March to February have the leap day last: howardhinnant.github.io/date_algorithms.html
+                let day = ms.div_euclid(DAY) + 719_468;
+                let (era, d) = (day.div_euclid(146_097), day.rem_euclid(146_097));
+                let y = (d - d / 1460 + d / 36_524 - d / 146_096) / 365;
+                let (year, month) = (era * 400 + y, (5 * (d - (365 * y + y / 4 - y / 100)) + 2) / 153);
+                let first = |year: i64, month: i64| (365 * year + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + (153 * month + 2) / 5 - 719_468) * DAY;
+                match self {
+                    Unit::Month => first(year, month),
+                    // Counted from March, quarters start in months 1, 4, 7 and, for January, 10.
+                    Unit::Quarter if (1..10).contains(&month) => first(year, (month - 1) / 3 * 3 + 1),
+                    _ => first(if month < 10 { year - 1 } else { year }, 10),
+                }
+            }
+        }
+    }
+    /// The same, for any date and slower.
+    fn floor_far(self, ms: i64) -> i64 {
         let Some(d) = Utc.timestamp_millis_opt(ms).single() else { return ms };
         let day = |date: NaiveDate| date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp_millis();
         let ymd = |y, m| NaiveDate::from_ymd_opt(y, m, 1).unwrap();
@@ -16,11 +46,7 @@ impl Unit {
             Unit::Quarter => day(ymd(d.year(), (d.month0() / 3) * 3 + 1)),
             Unit::Month => day(ymd(d.year(), d.month())),
             Unit::Week => day(d.date_naive() - Days::new(d.weekday().num_days_from_monday() as u64)),
-            Unit::Day => ms.div_euclid(86_400_000) * 86_400_000,
-            Unit::Hour => ms.div_euclid(3_600_000) * 3_600_000,
-            Unit::Minute => ms.div_euclid(60_000) * 60_000,
-            Unit::Second => ms.div_euclid(1000) * 1000,
-            Unit::Milli => ms,
+            _ => ms,
         }
     }
     pub fn add(self, ms: i64, n: i64) -> Option<i64> {
@@ -169,6 +195,16 @@ mod tests {
         assert_eq!(m("now/d", true), "2026-03-15T23:59:59.999Z");
         assert_eq!(m("2024-01-31||+1M", false), "2024-02-29T00:00:00.000Z");
         assert!(parse_math("now-", &[], 0, false).is_err() && parse_math("tuesday", &[Format::Iso], 0, false).is_err());
+    }
+    #[test]
+    fn quick_rounding_is_right() {
+        let units = [Unit::Year, Unit::Quarter, Unit::Month, Unit::Week];
+        let far = |u: Unit, ms: i64| if u == Unit::Day { ms.div_euclid(DAY) * DAY } else { u.floor_far(ms) };
+        // Every day of the years 1 to 4000, at a time of day that differs, and both edges of the day.
+        for day in -719_162..741_000_i64 {
+            for ms in [day * DAY, day * DAY + (day * 7919).rem_euclid(DAY), day * DAY + DAY - 1] { for u in units { assert_eq!(u.floor(ms), far(u, ms), "{u:?} {ms}") } }
+        }
+        for ms in [i64::MIN, i64::MIN + 1, -3_000_001 * DAY, -3_000_000 * DAY, -2_999_999 * DAY - 1, 3_000_000 * DAY, 3_000_000 * DAY + 1, i64::MAX] { for u in units { assert_eq!(u.floor(ms), far(u, ms), "{u:?} {ms}") } }
     }
     #[test]
     fn rejects_what_is_not_a_date() {

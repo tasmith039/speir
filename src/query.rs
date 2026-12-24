@@ -25,6 +25,8 @@ pub struct Ctx<'a> {
     pub now: i64,
     /// Inside something that ignores scores, such as [filter].
     pub unscored: Cell<bool>,
+    /// How many aggregation buckets the answer has so far.
+    pub buckets: Cell<usize>,
     /// The nested field whose objects are being searched.
     nested: Option<String>,
 }
@@ -173,7 +175,7 @@ fn regex_literal(s: &str, any_case: bool, out: &mut String) {
 fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(mapping: &'a Mapping, searcher: &'a Searcher) -> Self { Ctx { mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), nested: None } }
+    pub fn new(mapping: &'a Mapping, searcher: &'a Searcher) -> Self { Ctx { mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), buckets: Cell::new(0), nested: None } }
     /// Build something whose score isn't used.
     fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
         let before = self.unscored.replace(true);
@@ -422,7 +424,7 @@ impl<'a> Ctx<'a> {
         }
         let unscored = o.get("score_mode").is_some_and(|m| m == "none");
         if !unscored && !self.unscored.get() { return Err(EsError::unsupported("scores from [nested]; put it in a [filter], or use [score_mode: none]")) }
-        let inside = Ctx { mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(true), nested: Some(path.clone()) };
+        let inside = Ctx { mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(true), buckets: Cell::new(0), nested: Some(path.clone()) };
         let (candidates, test) = inside.object_test(query)?;
         let Some(count) = self.mapping.count_slot(&path) else { return Ok(none()) };
         let q: Q = Box::new(Nested { candidates: candidates.into(), test, count: count.into() });

@@ -225,6 +225,9 @@ agg('range with keys', {'range': {'field': 'stock', 'ranges': [{'key': 'low', 't
 agg('histogram', {'histogram': {'field': 'price', 'interval': 10}})
 agg('histogram, gaps', {'histogram': {'field': 'price', 'interval': 0.5}}, {'range': {'price': {'gte': 100}}})
 agg('histogram, min_doc_count', {'histogram': {'field': 'price', 'interval': 10, 'min_doc_count': 1}}, {'match_all': {}})
+# Elasticsearch has the same limit on buckets, for the whole answer. Without one, a request like these uses up the memory.
+agg('histogram, too many buckets', {'histogram': {'field': 'price', 'interval': 0.0005}}, supported=False)
+agg('histogram, too many buckets together', {'range': {'field': 'price', 'ranges': [{'from': 0}, {'to': 1000}]}, 'aggs': {'y': {'histogram': {'field': 'price', 'interval': 0.001}}}}, supported=False)
 agg('histogram on an integer', {'histogram': {'field': 'stock', 'interval': 100}})
 for i in ('year', 'quarter', 'month', 'week', 'day'): agg(f'date_histogram {i}', {'date_histogram': {'field': 'created_at', 'calendar_interval': i}}, mm)
 agg('date_histogram 90d', {'date_histogram': {'field': 'created_at', 'fixed_interval': '90d'}, 'aggs': {'s': {'sum': {'field': 'price'}}}})

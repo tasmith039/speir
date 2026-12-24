@@ -15,6 +15,7 @@ use tantivy::Searcher;
 use tantivy::columnar::{Column, StrColumn};
 use tantivy::query::{EnableScoring, Query};
 
+/// In a whole answer, with those inside others. Without a limit one request could use up all the memory.
 const MAX_BUCKETS: usize = 65_536;
 const METRICS: [&str; 7] = ["avg", "min", "max", "sum", "stats", "value_count", "cardinality"];
 
@@ -32,6 +33,12 @@ pub fn run(ctx: &Ctx, spec: &Value, docs: &Matches) -> Res<Value> {
         if let Some(s) = subs && !a.used.get() { run(ctx, s, &nothing_like(docs))?; }
     }
     Ok(Value::Object(out))
+}
+
+fn count_buckets(ctx: &Ctx, more: usize) -> Res<()> {
+    ctx.buckets.set(ctx.buckets.get() + more);
+    if ctx.buckets.get() > MAX_BUCKETS { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}]."))) }
+    Ok(())
 }
 
 fn result(a: &Agg) -> Res<Value> {
@@ -116,6 +123,27 @@ fn each_value<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + '
     });
 }
 
+/// Numbers values from 0, in the order they first come up. Quick when the same few keep coming back, as months do.
+struct Numbered { values: Vec<u64>, all: HashMap<u64, u32>, recent: [(u64, u32); 256] }
+impl Numbered {
+    fn new() -> Self { Numbered { values: vec![], all: HashMap::new(), recent: [(0, u32::MAX); 256] } }
+    fn of(&mut self, value: u64) -> usize {
+        let recent = &mut self.recent[(value.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as usize];
+        if recent.0 != value || recent.1 == u32::MAX {
+            let n = *self.all.entry(value).or_insert_with(|| { self.values.push(value); self.values.len() as u32 - 1 });
+            *recent = (value, n);
+        }
+        recent.1 as usize
+    }
+}
+/// Add these records to the counts of their values, once for each different value a record has.
+fn tally<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'static>(c: &Column<T>, docs: &Docs, numbered: &mut Numbered, counts: &mut Vec<u64>, raw: impl Fn(T) -> u64) {
+    let mut add = |v| { let n = numbered.of(v); if n == counts.len() { counts.push(0) } counts[n] += 1 };
+    if !c.get_cardinality().is_multivalue() { return each_value(c, docs, |_, v| add(raw(v))) }
+    let mut seen = vec![];
+    for d in docs { seen.clear(); for v in c.values_for_doc(d).map(&raw) { if !seen.contains(&v) { seen.push(v); add(v) } } }
+}
+
 struct Agg<'a> { ctx: &'a Ctx<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches, used: Cell<bool> }
 
 impl<'a> Agg<'a> {
@@ -142,6 +170,7 @@ impl<'a> Agg<'a> {
     }
     fn number(&self, k: &str) -> Res<Option<f64>> { self.body.get(k).map(|v| v.as_f64().ok_or_else(|| EsError::parse(format!("[{k}] must be a number")))).transpose() }
     fn bucket(&self, mut head: Value, docs: &Matches) -> Res<Value> {
+        count_buckets(self.ctx, 1)?;
         head["doc_count"] = json!(len(docs));
         self.used.set(true);
         if let Some(s) = self.subs && let Value::Object(o) = run(self.ctx, s, docs)? { head.as_object_mut().unwrap().extend(o) }
@@ -174,6 +203,7 @@ impl<'a> Agg<'a> {
         enum K { Text(String), Int(i64), Float(u64) }
         let float = |v: f64| if v.is_sign_negative() { !v.to_bits() } else { v.to_bits() ^ (1 << 63) };
         let mut counts: HashMap<K, u64> = HashMap::new();
+        let (mut numbered, mut by_number) = (Numbered::new(), vec![]);
         for (col, docs) in cols.iter().zip(self.docs) {
             match col {
                 Col::Text(c) => {
@@ -190,11 +220,12 @@ impl<'a> Agg<'a> {
                         if let Some(sum) = counts.get_mut(&K::Text(t.into())) { *sum += n } else { counts.insert(K::Text(t.into()), n); }
                     })?;
                 }
-                Col::Int(c) => for d in docs { let mut seen = vec![]; for v in c.values_for_doc(d) { if !seen.contains(&v) { seen.push(v); *counts.entry(K::Int(v)).or_default() += 1 } } },
-                Col::Float(c) => for d in docs { let mut seen = vec![]; for v in c.values_for_doc(d).map(float) { if !seen.contains(&v) { seen.push(v); *counts.entry(K::Float(v)).or_default() += 1 } } },
+                Col::Int(c) => tally(c, docs, &mut numbered, &mut by_number, |v| v as u64),
+                Col::Float(c) => tally(c, docs, &mut numbered, &mut by_number, float),
                 Col::Empty => {}
             }
         }
+        for (v, n) in numbered.values.iter().zip(by_number) { counts.insert(if f.kind() == Kind::Float { K::Float(*v) } else { K::Int(*v as i64) }, n); }
         let all: u64 = counts.values().sum();
         let mut top: Vec<(K, u64)> = counts.into_iter().filter(|(_, n)| *n >= min).collect();
         top.sort_by(|a, b| {
@@ -202,28 +233,30 @@ impl<'a> Agg<'a> {
             a.0.cmp(&b.0)
         });
         top.truncate(size);
+        // With something inside, bucket() counts each one, but this many wouldn't get that far.
+        if self.subs.is_none() || top.len() > MAX_BUCKETS { count_buckets(self.ctx, top.len())? }
         result["sum_other_doc_count"] = json!(all - top.iter().map(|t| t.1).sum::<u64>());
 
         // Records per chosen bucket, only when something nested needs them.
         let mut groups: Vec<Matches> = vec![];
         if self.subs.is_some() {
             groups = vec![nothing_like(self.docs); top.len()];
+            // Values and words are numbered from 0, so finding a bucket is looking in a list.
+            let mut bucket_of = vec![u32::MAX; numbered.values.len()];
+            for (b, (k, _)) in top.iter().enumerate() {
+                let raw = match k { K::Int(v) => *v as u64, K::Float(v) => *v, K::Text(_) => continue };
+                bucket_of[numbered.of(raw)] = b as u32;
+            }
             for (s, (col, docs)) in cols.iter().zip(self.docs).enumerate() {
-                let mut which: HashMap<u64, usize> = HashMap::new();
-                for (b, (k, _)) in top.iter().enumerate() {
-                    let raw = match (k, col) { (K::Text(t), Col::Text(c)) => c.dictionary().term_ord(t.as_bytes())?, (K::Int(v), _) => Some(*v as u64), (K::Float(v), _) => Some(*v), _ => None };
-                    if let Some(r) = raw { which.insert(r, b); }
-                }
-                let mut put = |raw: u64, d: u32| if let Some(b) = which.get(&raw) { groups[*b][s].push(d) };
+                let mut put = |bucket: u32, d: u32| if let Some(g) = groups.get_mut(bucket as usize) { g[s].push(d) };
                 match col {
                     Col::Text(c) => {
-                        // Words are numbered from 0, so a list is quicker than a map.
                         let mut bucket_of = vec![u32::MAX; c.num_terms()];
-                        for (o, b) in &which { bucket_of[*o as usize] = *b as u32 }
-                        each_value(c.ords(), docs, |d, o| if let Some(g) = groups.get_mut(bucket_of[o as usize] as usize) { g[s].push(d) });
+                        for (b, (k, _)) in top.iter().enumerate() { if let K::Text(t) = k && let Some(o) = c.dictionary().term_ord(t.as_bytes())? { bucket_of[o as usize] = b as u32 } }
+                        each_value(c.ords(), docs, |d, o| put(bucket_of[o as usize], d));
                     }
-                    Col::Int(c) => each_value(c, docs, |d, v| put(v as u64, d)),
-                    Col::Float(c) => each_value(c, docs, |d, v| put(float(v), d)),
+                    Col::Int(c) => each_value(c, docs, |d, v| put(bucket_of[numbered.of(v as u64)], d)),
+                    Col::Float(c) => each_value(c, docs, |d, v| put(bucket_of[numbered.of(float(v))], d)),
                     Col::Empty => {}
                 }
             }
@@ -302,21 +335,21 @@ impl<'a> Agg<'a> {
     /// Group by `key(value)`, then fill gaps with `next` when empty buckets are wanted.
     fn group(&self, f: Option<&FieldDef>, key: impl Fn(f64) -> i64, next: impl Fn(i64) -> Option<i64>, head: impl Fn(i64) -> Value) -> Res<Value> {
         let min = self.body.get("min_doc_count").map_or(Ok(0), |m| m.as_u64().ok_or_else(|| EsError::parse("[min_doc_count] must be a whole number")))?;
-        let mut groups: BTreeMap<i64, Matches> = BTreeMap::new();
-        let too_many = || EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}]."));
+        let (mut numbered, mut groups): (_, Vec<Matches>) = (Numbered::new(), vec![]);
         if let Some(f) = f {
             for (s, (col, docs)) in self.columns(f)?.iter().zip(self.docs).enumerate() {
-                for d in docs { col.each_f64(d, |v| groups.entry(key(v)).or_insert_with(|| nothing_like(self.docs))[s].push(d)) }
-                if groups.len() > MAX_BUCKETS { return Err(too_many()) }
+                let mut put = |d: u32, v: f64| { if groups.len() > MAX_BUCKETS { return } let n = numbered.of(key(v) as u64); if n == groups.len() { groups.push(nothing_like(self.docs)) } groups[n][s].push(d) };
+                match col { Col::Int(c) => each_value(c, docs, |d, v| put(d, v as f64)), Col::Float(c) => each_value(c, docs, put), _ => {} }
+                if groups.len() > MAX_BUCKETS { count_buckets(self.ctx, groups.len())? }
             }
         }
+        let groups: BTreeMap<i64, Matches> = numbered.values.iter().map(|k| *k as i64).zip(groups).collect();
         let empty = nothing_like(self.docs);
         let mut buckets = vec![];
         let mut expected: Option<i64> = None;
         for (k, m) in &groups {
             while min == 0 && let Some(e) = expected.filter(|e| e < k) {
                 buckets.push(self.bucket(head(e), &empty)?);
-                if buckets.len() > MAX_BUCKETS { return Err(too_many()) }
                 expected = next(e);
             }
             if len(m) >= min { buckets.push(self.bucket(head(*k), m)?) }

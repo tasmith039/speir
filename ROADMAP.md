@@ -16,7 +16,7 @@ Elasticsearch has a public set of REST tests: requests, each with the answer to 
 | Vectors | 485 | 0 | 485 | 0 |
 | **All** | **2,531** | **77 (3%)** | **2,442** | **12** |
 
-**3% is less than most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 572 of them send the parameter `rest_total_hits_as_int`, which only old apps use. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 319 of 355 and refuses the other 36.
+**3% is less than most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 572 of them send the parameter `rest_total_hits_as_int`, which only old apps use. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 319 of 357 and refuses the other 38, two of which Elasticsearch refuses too.
 
 The number that matters most is the one that isn't in the table: no test got a wrong answer that looked right. The 12 in the last column are errors with another wording, or an error where Elasticsearch has an answer. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
 
@@ -62,6 +62,7 @@ These aren't about Elasticsearch, but a stranger would miss them sooner than ste
 | --- | --- |
 | Images for x86-64 and arm64 to pull, and the library on npm, both built by GitHub Actions | 1 hour |
 | A backup you can make while it runs | 1 hour |
+| Counting a field with millions of different values without running out of memory | 1 hour |
 | A promise that a new version opens the old one's data, with a test for it | 1 hour |
 | Two real apps running on it for a month. Nothing else finds what the tests don't | a month |
 

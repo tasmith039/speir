@@ -49,7 +49,7 @@ await books.search({ text: 'drakness', where: { year: { gte: 1960 } }, sort: '-y
 | [9](examples/09-sidebar-with-counts.json) | picks a category while the sidebar still counts the others | `post_filter`, nested `aggs` | 10 ms | 21 ms |
 | [10](examples/10-monthly-report.json) | reads a monthly report on what matches | `date_histogram`, `stats`, `cardinality`, `terms` | 16 ms | 33 ms |
 
-Keep reports like number 10 tied to a search: over all 5 million records it took 565 ms, and more memory doesn't help.
+Keep reports like number 10 tied to a search. Over every record they take longer the more there are; see [the benchmarks](BENCHMARKS.md).
 
 | Setting | Default | |
 | --- | --- | --- |
@@ -130,6 +130,8 @@ With `--memory 128m` it still searches and takes steady updates on 1 million rec
 
 Searches during a big import are slower: 1 in 20 took over 100 ms in some steps from 450,000 records on, and in nearly every step from 5.7 million. Adding 150,000 records took 3 to 5 seconds at every size, plus up to a minute of merging files afterwards. The test ended at 20.1 million records because the disk was full. Allow about 0.5 GB of disk per million records, and a few GB spare for merging.
 
+Counting the values of a field (`terms`, `cardinality`) keeps all the different ones in memory while it runs: about 80 MB for each million. With a small memory limit, don't do that on a field like an id.
+
 ## Something harder: layers in order
 
 An app that finds cakes by their layers ("a gluten-free sponge, then somewhere above it a lemon filling") and counts what could go in every gap. It needs `intervals` across three lists that line up, `nested` product attributes, and `filters` with a bucket per choice, dozens of searches per request. Its own 16 acceptance tests pass on both engines without changing the app, and 500 random requests over 1 million cakes gave the same 500 responses.
@@ -178,7 +180,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 355 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 357 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 uv run --no-project --with pyyaml tests/parity.py    # Elasticsearch's own REST tests: how far off a drop-in replacement is
 tests/access.py        # everything a limited API key can ask, compared with a server that never had the hidden records
@@ -189,7 +191,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 (cd examples/outlook && npm install && npm test)    # reading Outlook files, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 36 are the unsupported ones, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 38 are unsupported or ask for too much, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` has the benchmark, `bench/stress.py` the stress test and `bench/chart.py` its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 
