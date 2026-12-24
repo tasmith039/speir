@@ -27,6 +27,12 @@ use std::time::Duration;
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+/// `mi_option_purge_delay` in mimalloc.h, which the crate has no name for.
+const PURGE_DELAY: i32 = 15;
+/// Give freed memory back at once. Otherwise each thread keeps some until it's busy again, and with a small memory
+/// limit that leaves so little to cache files with that a report can take a hundred times as long.
+fn give_memory_back() { unsafe { libmimalloc_sys::mi_option_set(PURGE_DELAY, 0) } }
+
 const MAX_BODY: usize = 100 << 20;
 
 /// Requests that wait for a processor at the same time. More wait their turn without a thread, so searches always have some.
@@ -37,6 +43,7 @@ struct App { engine: Engine, auth: Option<String>, processing: tokio::sync::Sema
 fn env(k: &str, default: &str) -> String { std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into()) }
 
 fn main() {
+    give_memory_back();
     let (listen, data) = (env("SPEIR_LISTEN", "127.0.0.1:9200"), env("SPEIR_DATA", "data"));
     // `speir health` is the container's health check: the image has no curl.
     if std::env::args().nth(1).as_deref() == Some("health") {
@@ -103,5 +110,17 @@ async fn serve(app: Arc<App>, req: axum::extract::Request) -> axum::response::Re
     match tokio::task::spawn_blocking(move || handler.engine.handle(&r)).await {
         Ok(r) => respond(r.status, r.body),
         Err(e) => fail(EsError::internal(format!("the request crashed: {e}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// If another version of mimalloc numbers its options differently, this finds another default.
+    #[test]
+    fn the_right_allocator_option() {
+        let get = || unsafe { libmimalloc_sys::mi_option_get(super::PURGE_DELAY) };
+        assert!([10, 1000].contains(&get()), "{}", get());
+        super::give_memory_back();
+        assert_eq!(get(), 0);
     }
 }

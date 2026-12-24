@@ -193,7 +193,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 
 `compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 38 are unsupported or ask for too much, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
-`bench/bench.py` has the benchmark, `bench/stress.py` the stress test and `bench/chart.py` its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
+`bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 
 ## License
 
