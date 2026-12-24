@@ -39,6 +39,16 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as server:
     try: reader.count(index='books'); raise SystemExit('the key should be gone')
     except elasticsearch.AuthenticationException: pass
     assert es.delete_by_query(index='books', query={'range': {'year': {'lt': 1950}}}, refresh=True)['deleted'] == 2500
+    # Many records at once: pages, points in time, copies, and tasks that go on by themselves.
+    assert len({h['_id'] for h in helpers.scan(es, index='books', size=300)}) == 2501 and len(list(helpers.scan(es, index='books', query={'query': {'match': {'title': 'dune'}}, 'sort': ['year']}, preserve_order=True))) == 1
+    assert helpers.reindex(es, 'books', 'copy') == (2501, 0) and es.options(request_timeout=60).reindex(source={'index': 'books'}, dest={'index': 'copy', 'op_type': 'create'}, conflicts='proceed')['version_conflicts'] == 2501
+    pit = es.open_point_in_time(index='books', keep_alive='1m')['id']; seen, after = [], None
+    es.delete_by_query(index='books', query={'match_all': {}}, refresh=True)
+    while hits := es.search(pit={'id': pit, 'keep_alive': '1m'}, size=1000, sort=[{'year': 'asc'}], search_after=after)['hits']['hits']: seen += [h['_id'] for h in hits]; after = hits[-1]['sort']
+    assert len(set(seen)) == len(seen) == 2501 and es.close_point_in_time(id=pit)['succeeded'] and es.count(index='books')['count'] == 0
+    task = es.update_by_query(index='copy', query={'match_all': {}}, wait_for_completion=False)['task']; assert es.tasks.get(task_id=task, wait_for_completion=True)['response']['updated'] == 2501
+    es.indices.delete(index='copy')
+    es.index(index='books', id='1', document={})
     es.delete(index='books', id='1')
     es.indices.delete(index='books')
     assert es.cluster.health()['status'] == 'green' and es.cat.indices(format='json') == []

@@ -89,6 +89,34 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
         for more in ({}, {'fields': ['title'], 'min_doc_freq': 1}, {'include': True}, {'unlike': [{'_id': hidden[0]}]}):
             alike = lambda i: call(all_records, ann, 'POST', '/mail/_search', {'query': {'more_like_this': {'like': [{'_id': i}, 'budget salary'], 'fields': ['title', 'team', 'readers'], 'min_term_freq': 1, 'minimum_should_match': 1, **more}}, 'size': 400})
             got, want = alike(i), alike('nope'); assert got[0] == 200 and {**got[1], 'took': 0} == {**want[1], 'took': 0}, (i, more, got, want); compared += 1
+    # Page by page: the same records, and nobody else can go on with somebody's pages.
+    boss = lambda method, path, body=None: call(all_records, ADMIN, method, path, body)
+    other, _ = key(all_records, 'other', [{'names': 'mail', 'privileges': ['read']}])
+    def pages(server, auth, body, kind):
+        out = []
+        if kind == 'scroll':
+            r = call(server, auth, 'POST', '/mail/_search?scroll=1m', body)[1]
+            while r['hits']['hits']: out.append(plain({**r, '_scroll_id': 0})); r = call(server, auth, 'POST', '/_search/scroll', {'scroll_id': r['_scroll_id'], 'scroll': '1m'})[1]
+        else:
+            pit = call(server, auth, 'POST', '/mail/_pit?keep_alive=1m')[1]['id']; r = call(server, auth, 'POST', '/_search', {**body, 'pit': {'id': pit}})[1]
+            while r['hits']['hits']: out.append(plain({**r, 'pit_id': 0, 'hits': {**r['hits'], 'hits': [{**h, 'sort': h['sort'][:-1]} for h in r['hits']['hits']]}})); r = call(server, auth, 'POST', '/_search', {**body, 'pit': {'id': pit}, 'search_after': r['hits']['hits'][-1]['sort']})[1]
+        return out
+    for kind in ('scroll', 'pit'):
+        for q in ({'match_all': {}}, {'match': {'title': 'budget lunch'}}, {'bool': {'must_not': [{'term': {'team': 'x'}}]}}):
+            body = {'query': q, 'size': 7, 'sort': [{'number': 'asc'}], 'aggs': {'who': {'terms': {'field': 'readers'}}}}
+            got, want = pages(all_records, ann, body, kind), pages(only_visible, ADMIN, body, kind); assert got == want, (kind, q, got, want); compared += len(want)
+    mine, theirs = (call(all_records, a, 'POST', '/mail/_search?scroll=1m', {'size': 1})[1]['_scroll_id'] for a in (ann, other)); my_pit, their_pit = (call(all_records, a, 'POST', '/mail/_pit?keep_alive=1m')[1]['id'] for a in (ann, other))
+    assert call(all_records, ann, 'POST', '/_search/scroll', {'scroll_id': theirs})[0] == call(all_records, other, 'POST', '/_search/scroll', {'scroll_id': mine})[0] == 404 and call(all_records, ann, 'DELETE', '/_search/scroll', {'scroll_id': theirs})[0] == 404
+    assert call(all_records, ann, 'POST', '/_search', {'pit': {'id': their_pit}})[0] == call(all_records, ann, 'DELETE', '/_pit', {'id': their_pit})[0] == 404 and call(all_records, other, 'POST', '/_search', {'pit': {'id': their_pit}})[1]['hits']['total']['value'] == 300
+    assert call(all_records, ann, 'POST', '/_search', {'pit': {'id': my_pit}})[1]['hits']['total']['value'] == len(visible) and call(all_records, ann, 'DELETE', '/_search/scroll', {'scroll_id': mine})[1]['num_freed'] == 1
+    # Copying only copies what can be seen, and only to where the key may write. Tasks are only for who began them.
+    copier, _ = key(all_records, 'copier', [{'names': 'mail', 'privileges': ['read'], 'query': limit}, {'names': 'copy-*', 'privileges': ['read', 'write', 'create_index']}])
+    copy = lambda auth, to, more='', **body: call(all_records, auth, 'POST', f'/_reindex?refresh=true{more}', {'source': {'index': 'mail'}, 'dest': {'index': to}, **body})
+    assert copy(copier, 'copy-1')[1]['created'] == len(visible) and {h['_id'] for h in boss('POST', '/copy-1/_search', {'size': 400})[1]['hits']['hits']} == set(visible)
+    assert [copy(copier, 'mine')[0], copy(ann, 'copy-1')[0], copy(ann, 'mail')[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'copy-1'}, 'dest': {'index': 'mail'}})[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'other'}, 'dest': {'index': 'copy-1'}})[0]] == [403, 403, 400, 403, 403]
+    task = copy(copier, 'copy-2', '&wait_for_completion=false')[1]['task']; asked = f'/_tasks/{task}?wait_for_completion=true'
+    assert call(all_records, copier, 'GET', asked)[1]['response']['created'] == len(visible) and call(all_records, ADMIN, 'GET', asked)[0] == 200 and call(all_records, ann, 'GET', asked)[0] == call(all_records, ann, 'POST', f'/_tasks/{task}/_cancel')[0] == 404
+    for i in ('copy-1', 'copy-2'): boss('DELETE', '/' + i)
     # A record that stops being visible is gone at once, before the next refresh, and never comes back as it was.
     for i in visible[:10]:
         assert call(all_records, ann, 'GET', f'/mail/_doc/{i}')[0] == 200
@@ -97,10 +125,10 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     # Everything else is refused, also for indexes that don't exist, without saying so.
     call(all_records, ADMIN, 'PUT', '/other/_doc/1?refresh=true', {'a': 1})
     bulk = '{"index":{"_index":"mail","_id":"%s"}}\n{"a":1}\n' % hidden[0]
-    refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}),
+    refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}), ('POST', '/mail/_update_by_query', None), ('DELETE', '/_search/scroll/_all', None),
                ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None), ('POST', '/_refresh', None),
                ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
-    refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
+    refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_search?scroll=1m', {}), ('POST', '_pit?keep_alive=1m', None), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
     for s in ({'term': {'field': 'title'}, 'text': 'budgat'}, {'completion': {'field': 'typed'}, 'prefix': 'b'}):
         status, r = call(all_records, ann, 'POST', '/mail/_search', {'suggest': {'s': s}}); assert status in (400, 403) and 'suggest' in str(r).lower(), (s, status, r)
     for method, path, body in refused:

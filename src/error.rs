@@ -42,8 +42,10 @@ impl EsError {
     pub fn body(&self) -> Value {
         let mut e = json!({"type": self.kind, "reason": self.reason});
         if let Some(i) = &self.index {
-            e["resource.type"] = json!("index_or_alias");
-            e["resource.id"] = json!(i);
+            if self.kind == "index_not_found_exception" {
+                e["resource.type"] = json!("index_or_alias");
+                e["resource.id"] = json!(i);
+            }
             e["index"] = json!(i);
         }
         e

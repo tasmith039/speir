@@ -10905,6 +10905,247 @@ null
 "ranked": []
 }
 },
+"option: scroll, the first page": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 1028,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "1674",
+"_score": null,
+"_source": {
+"id": "1674",
+"title": "Batrelofo brefotaje cliquitrefo griquista waterproof dipe batrelofo",
+"description": "Mechanical nasu xostaployu yuna drofogri rosufla xoje tahaxona breflayu ergonomic gritremu clijequi stainless keyboard bluetooth basuxo bredi hatana batrepefo divece grista drocedigri bretre fororo waterproof telescope grifla diyumu bremu foplodilo brena digribre and ploquiplocli bapeceta keyboard stainless suclilo trerofo ceba the brenace xoquitafo running headphones wireless clilodi clitadi zarpemu batreje clizarzar.",
+"category": "Books",
+"tags": [
+"pro",
+"sale"
+],
+"stock": 311,
+"rating": 4.2,
+"in_stock": true,
+"created_at": "2020-05-24T19:47:00Z",
+"maker": {
+"name": "Woody Wood",
+"country": "NO"
+},
+"price": 1.53,
+"brand": "alpha"
+},
+"sort": [
+1.53,
+"1674"
+]
+},
+{
+"_id": "1139",
+"_score": null,
+"_source": {
+"id": "1139",
+"title": "Digu bluetooth babrexo drobre brequi",
+"description": "Plovetre clifomu gricli cligribaqui brefodicli brediyu clijezar clikistatre babrexo tafo stainless runner havexo forota stayutrebre stainless brepequiwi drotrebayu brecliyufo baceve wihabagu bluetooth cequinawi telescope namuhabre losu bana droplobresu flalo bacli headphones telescope clijezar keyboard brequive vetre xogudrogri the headphones cetrezardro baceve kiguroce bayupedi brewiba keyboard fladi flafocesta jehana cliro waterproof foflata bacli banabre sutreje brewidi suzar studies cemu jeplosta cerona.",
+"category": "Kitchen",
+"tags": [],
+"stock": 333,
+"rating": 1.4,
+"in_stock": true,
+"created_at": "2020-08-27T09:42:00Z",
+"maker": {
+"name": "Acme",
+"country": "US"
+},
+"price": 2.12,
+"brand": "Gamma"
+},
+"sort": [
+2.12,
+"1139"
+]
+},
+{
+"_id": "2157",
+"_score": null,
+"_source": {
+"id": "2157",
+"title": "Bayupedi zardi vetadi hawisusta flata bace",
+"description": "Mechanical flataplo foyuzar ergonomic xodrovecli grizarplo focetrexo cecli drotasuqui accordion badrozar bredroxo cebreta cligriro breclije telescope bapebretre bayuta cligriro cedro bredroquiha tapekive zarmu mulo fovejedi bape difodrodi clibana bamuyu brepemuwi basuxo fofla bretretredro xojetre brezartave wireless griba tremu bagu mechanical cegu accordion fotaqui and brebayu fomugribre breflayu breyunaha bazar telescope drokiclifo.",
+"category": "Garden",
+"tags": [],
+"stock": 0,
+"rating": 1.9,
+"in_stock": false,
+"created_at": "2025-12-19T20:24:00Z",
+"maker": {
+"name": "Lumo",
+"country": "NO"
+},
+"price": 2.13
+},
+"sort": [
+2.13,
+"2157"
+]
+},
+{
+"_id": "1188",
+"_score": null,
+"_source": {
+"id": "1188",
+"title": "Wireless wireless bretretredro telescope",
+"description": "Wireless ergonomic bluetooth cetrezardro bavena baceve dista flalo naha bana cegumu running dikive bagu quibrejece hadro habata bana nabaxona flagri rodi celobafo tamu cebrezar brewidi studies treta babre jeba brewi brenace stainless brena babrexo ergonomic brebayu royu droflamuro jecedroplo dipena quikibrefo rodiha flafocli gridiquizar bretreta stainless cetrezardro bawiha bawiha bredroxo bakitamu.",
+"category": "Garden",
+"tags": [
+"sale",
+"eco",
+"mini"
+],
+"stock": 53,
+"rating": 4.6,
+"in_stock": true,
+"created_at": "2025-03-23T06:28:00Z",
+"maker": {
+"name": "Lumo",
+"country": "US"
+},
+"price": 2.28
+},
+"sort": [
+2.28,
+"1188"
+]
+},
+{
+"_id": "1566",
+"_score": null,
+"_source": {
+"id": "1566",
+"title": "Badidro drotagu nasuje hayuxoki bafoha",
+"description": "Clidiro badrozar ergonomic babrexo cecezar keyboard bace flagufo studies studies fladijeki baceve hatana bluetooth diclixoki veditata keyboard cequiki dibacefla waterproof drostadro gusta ceguzar flalo tredipemu zarzarki drowisuje cexolo locekipe griquista kidrobace bredrodro rodigri stace running ceba breclije banabre and bape headphones grista keyboard studies locekipe accordion fladicli drosta haxosugri wifotrecli drodrocliyu telescope cetasu batrelofo digribre studies brestaplove.",
+"category": "Garden",
+"tags": [
+"new",
+"gift",
+"eco"
+],
+"stock": 263,
+"rating": 1.2,
+"in_stock": true,
+"created_at": "2025-09-20T03:30:00Z",
+"maker": {
+"name": "Lumo",
+"country": "US"
+},
+"price": 2.6,
+"brand": "Alpha"
+},
+"sort": [
+2.6,
+"1566"
+]
+}
+]
+},
+"aggregations": {
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 264
+},
+{
+"key": "Toys",
+"doc_count": 224
+},
+{
+"key": "Books",
+"doc_count": 185
+},
+{
+"key": "Garden",
+"doc_count": 140
+},
+{
+"key": "Office",
+"doc_count": 100
+},
+{
+"key": "Pets",
+"doc_count": 77
+},
+{
+"key": "Music",
+"doc_count": 38
+}
+]
+}
+}
+}
+},
+"option: scroll with size 0": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: scroll with from": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: scroll with search_after": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: scroll with collapse": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: scroll with track_total_hits": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: scroll with too large": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"option: scroll for too long": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"option: the next page of no scroll": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: a scroll that never was": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"option: slice without a scroll": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: slice by a field": {
+"status": 200,
+"answer": true
+},
+"option: point in time without keep_alive": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"option: _shard_doc": {
+"status": 200,
+"answer": [
+"2623",
+"1674",
+"1139"
+]
+},
 "option: window over 10,000": {
 "status": 400,
 "error": "search_phase_execution_exception"
@@ -38074,8 +38315,49 @@ null
 ]
 },
 "doc: _update_by_query": {
-"status": 409,
-"error": "POST"
+"status": 200,
+"answer": {
+"timed_out": false,
+"total": 1,
+"updated": 1,
+"deleted": 0,
+"batches": 1,
+"version_conflicts": 0,
+"noops": 0,
+"retries": {
+"bulk": 0,
+"search": 0
+},
+"throttled_millis": 0,
+"requests_per_second": -1.0,
+"throttled_until_millis": 0,
+"failures": []
+}
+},
+"doc: _update_by_query, version": {
+"status": 200,
+"answer": [
+2,
+{
+"n": null,
+"name": [
+null,
+"chair"
+]
+}
+]
+},
+"doc: _update_by_query with a script": {
+"status": 200,
+"answer": true
+},
+"doc: _update_by_query, throttled": {
+"status": 200,
+"answer": true
+},
+"doc: _delete_by_query without a query": {
+"status": 400,
+"error": "action_request_validation_exception"
 },
 "doc: arrays of objects": {
 "status": 201,
@@ -38090,6 +38372,139 @@ null
 "answer": [
 "30"
 ]
+},
+"doc: _reindex": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"total": 7,
+"updated": 0,
+"created": 7,
+"deleted": 0,
+"batches": 1,
+"version_conflicts": 0,
+"noops": 0,
+"retries": {
+"bulk": 0,
+"search": 0
+},
+"throttled_millis": 0,
+"requests_per_second": -1.0,
+"throttled_until_millis": 0,
+"failures": []
+}
+},
+"doc: _reindex again": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"total": 10,
+"updated": 0,
+"created": 3,
+"deleted": 0,
+"batches": 1,
+"version_conflicts": 7,
+"noops": 0,
+"retries": {
+"bulk": 0,
+"search": 0
+},
+"throttled_millis": 0,
+"requests_per_second": -1.0,
+"throttled_until_millis": 0,
+"failures": []
+}
+},
+"doc: _reindex, by version": {
+"status": 200,
+"answer": [
+10,
+0
+]
+},
+"doc: _reindex, what it copied": {
+"status": 200,
+"answer": [
+[
+"1",
+"was deleted once",
+{}
+],
+[
+"16",
+1,
+{
+"name": 7
+}
+],
+[
+"17",
+2,
+{
+"name": [
+null,
+"chair"
+]
+}
+],
+[
+"2",
+1,
+{
+"name": "Blue Lamp"
+}
+],
+[
+"20",
+1,
+{
+"name": "New"
+}
+],
+[
+"3",
+"was deleted once",
+{
+"name": "New"
+}
+],
+[
+"30",
+1,
+{}
+],
+[
+"4",
+1,
+{}
+],
+[
+"5",
+1,
+{}
+],
+[
+"a/b cé",
+1,
+{}
+]
+]
+},
+"doc: _reindex into itself": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"doc: _reindex from a pattern": {
+"status": 200,
+"answer": true
+},
+"doc: _reindex, remote": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"doc: the copy goes": {
+"status": 200,
+"answer": true
 },
 "api: _count": {
 "status": 200,
@@ -39146,23 +39561,11 @@ null
 "status": 200,
 "answer": []
 },
-"api: scroll": {
-"status": 200,
-"answer": true
-},
-"api: point in time": {
-"status": 200,
-"answer": true
-},
 "api: _aliases": {
 "status": 200,
 "answer": true
 },
 "api: _index_template": {
-"status": 200,
-"answer": true
-},
-"api: _reindex": {
 "status": 200,
 "answer": true
 },

@@ -92,7 +92,7 @@ struct State {
 }
 
 /// One write, as it's in the log.
-struct Op<'a> { id: &'a str, version: u64, seq: u64, routing: Option<&'a str> }
+struct Op<'a> { id: &'a str, version: u64, seq: u64, routing: Option<&'a str>, replaces: bool }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum OpType { Index, Create }
@@ -103,6 +103,8 @@ pub struct How<'a> {
     pub routing: Option<&'a str>,
     /// Only write if the record is still at this number, in this primary term. The term is always 1 here.
     pub if_seq: Option<(u64, u64)>,
+    /// Save it as this version, if that's higher than the one there is, or also if it's the same.
+    pub version: Option<(u64, bool)>,
 }
 
 pub struct Written {
@@ -299,7 +301,7 @@ impl Index {
                 // A record without its newline was cut off by the crash, so it was never acknowledged.
                 if !line.ends_with('\n') { break }
                 let op: Value = serde_json::from_str(&line).map_err(|e| EsError::internal(format!("{}: damaged log record: {e}", path.display())))?;
-                let write = Op { id: op["id"].as_str().unwrap_or_default(), version: op["v"].as_u64().unwrap_or(1), seq: op["n"].as_u64().unwrap_or(0), routing: op["r"].as_str() };
+                let write = Op { id: op["id"].as_str().unwrap_or_default(), version: op["v"].as_u64().unwrap_or(1), seq: op["n"].as_u64().unwrap_or(0), routing: op["r"].as_str(), replaces: true };
                 self.apply(&mut state, &write, op["s"].as_str().map(Into::into))?;
                 state.next_seq = state.next_seq.max(write.seq + 1);
                 replayed += 1;
@@ -339,9 +341,9 @@ impl Index {
     }
 
     fn apply_built(&self, state: &mut State, op: &Op, source: Option<Arc<str>>, doc: Option<TantivyDocument>) -> Res<()> {
-        let &Op { id, version, seq, routing } = op;
-        // While replaying, the index may already have this very write.
-        let replaces = state.replaying || state.pending.contains_key(id) || version > 1 || doc.is_none();
+        let &Op { id, version, seq, routing, .. } = op;
+        // One that's pending can be deleted by now, but still be in the segment that's being written.
+        let replaces = op.replaces || state.pending.contains_key(id);
         if state.writer.is_none() { state.writer = Some(self.core().writer()?) }
         let writer = state.writer.as_ref().unwrap();
         if replaces { writer.delete_term(Term::from_field_text(self.field(mapping::ID), id)); }
@@ -537,11 +539,11 @@ impl Write_<'_> {
         EsError::internal(format!("couldn't write the log: {e}"))
     }
 
-    fn write(&mut self, id: &str, version: u64, routing: Option<&str>, source: Option<&Value>) -> Res<u64> {
+    fn write(&mut self, id: &str, version: u64, routing: Option<&str>, source: Option<&Value>, replaces: bool) -> Res<u64> {
         let doc = source.map(|s| self.index.build(&mut self.state, id, routing, s)).transpose()?;
         self.searcher = self.index.searcher(); // Adding a field can commit, which moves this batch's writes to the index.
         let text: Option<Arc<str>> = source.map(|s| s.to_string().into());
-        let op = Op { id, version, seq: self.state.next_seq, routing };
+        let op = Op { id, version, seq: self.state.next_seq, routing, replaces };
         self.log(&op, text.as_deref())?;
         self.state.next_seq += 1;
         if let Err(e) = self.index.apply_built(&mut self.state, &op, text, doc) {
@@ -562,8 +564,8 @@ impl Write_<'_> {
         match (how.if_seq, old) {
             (None, _) => Ok(()),
             (Some(want), Some((_, seq))) if want == (seq, 1) => Ok(()),
-            (Some((want, term)), Some((_, seq))) => Err(conflict(format!("[{id}]: version conflict, required seqNo [{want}], primary term [{term}]. current document has seqNo [{seq}] and primary term [1]"))),
-            (Some((want, term)), None) => Err(conflict(format!("[{id}]: version conflict, required seqNo [{want}], primary term [{term}]. but no document was found"))),
+            (Some((want, term)), Some((_, seq))) => Err(conflict(&self.index.name, format!("[{id}]: version conflict, required seqNo [{want}], primary term [{term}]. current document has seqNo [{seq}] and primary term [1]"))),
+            (Some((want, term)), None) => Err(conflict(&self.index.name, format!("[{id}]: version conflict, required seqNo [{want}], primary term [{term}]. but no document was found"))),
         }
     }
 
@@ -575,10 +577,13 @@ impl Write_<'_> {
         let old = self.existing(id)?;
         self.check(id, &how, old)?;
         if let (Some((v, _)), OpType::Create) = (old, op) {
-            return Err(conflict(format!("[{id}]: version conflict, document already exists (current version [{v}])")));
+            return Err(conflict(&self.index.name, format!("[{id}]: version conflict, document already exists (current version [{v}])")));
         }
-        let version = old.map_or(1, |(v, _)| v + 1);
-        let seq = self.write(id, version, how.routing, Some(source))?;
+        if let (Some((new, same)), Some((v, _))) = (how.version, old) && !(new > v || same && new == v) {
+            return Err(conflict(&self.index.name, format!("[{id}]: version conflict, current version [{v}] is higher {} the one provided [{new}]", if same { "than" } else { "or equal to" })));
+        }
+        let version = how.version.map_or_else(|| old.map_or(1, |(v, _)| v + 1), |(v, _)| v);
+        let seq = self.write(id, version, how.routing, Some(source), old.is_some())?;
         Ok(Written { id: id.into(), version, seq, result: if old.is_some() { "updated" } else { "created" } })
     }
 
@@ -587,7 +592,7 @@ impl Write_<'_> {
         let old = self.existing(id)?;
         self.check(id, &how, old)?;
         let Some((v, _)) = old else { return Ok(Written { id: id.into(), version: 1, seq: self.state.next_seq.saturating_sub(1), result: "not_found" }) };
-        let seq = self.write(id, v + 1, None, None)?;
+        let seq = self.write(id, v + 1, None, None, true)?;
         Ok(Written { id: id.into(), version: v + 1, seq, result: "deleted" })
     }
 
@@ -616,7 +621,7 @@ impl Write_<'_> {
         if merged == cur.source && body["detect_noop"] != false {
             return Ok(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" });
         }
-        let seq = self.write(id, cur.version + 1, how.routing.or(cur.routing.as_deref()), Some(&merged))?;
+        let seq = self.write(id, cur.version + 1, how.routing.or(cur.routing.as_deref()), Some(&merged), true)?;
         Ok(Written { id: id.into(), version: cur.version + 1, seq, result: "updated" })
     }
 
@@ -633,7 +638,7 @@ impl Write_<'_> {
     }
 }
 
-pub fn conflict(why: String) -> EsError { EsError::new(409, "version_conflict_engine_exception", why) }
+pub fn conflict(index: &str, why: String) -> EsError { EsError { index: Some(index.into()), ..EsError::new(409, "version_conflict_engine_exception", why) } }
 pub fn needs_routing(index: &str, id: &str) -> EsError { EsError::new(400, "routing_missing_exception", format!("routing is required for [{index}]/[{id}]")) }
 fn check_id(id: &str) -> Res<()> {
     if id.is_empty() || id.len() > 512 { return Err(EsError::bad(if id.is_empty() { "if _id is specified it must not be empty".to_string() } else { format!("id is too long, must be no longer than 512 bytes but was: {}", id.len()) })) }

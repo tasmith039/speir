@@ -45,6 +45,10 @@ pub struct Key {
 pub enum Access { Full, Key(Arc<Key>) }
 
 impl Access {
+    /// The key they use, if it isn't the password.
+    pub fn key(&self) -> Option<&str> { match self { Access::Full => None, Access::Key(k) => Some(&k.id) } }
+    /// Whether something that was started with this key, or with the password, is theirs. The password may do everything.
+    pub fn owns(&self, key: &Option<String>) -> bool { match self { Access::Full => true, Access::Key(k) => Some(&k.id) == key.as_ref() } }
     /// Whether they may do this to an index, and the query that says which records they see, if not all of them.
     pub fn to(&self, index: &str, need: Need) -> Res<Option<Value>> {
         let Access::Key(k) = self else { return Ok(None) };
@@ -86,7 +90,7 @@ impl Key {
 
 fn now() -> i64 { chrono::Utc::now().timestamp_millis() }
 fn hash(secret: &str) -> String { Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() }
-fn random(bytes: usize) -> Res<String> {
+pub fn random(bytes: usize) -> Res<String> {
     use base64::Engine as _;
     let mut b = vec![0; bytes];
     getrandom::fill(&mut b).map_err(EsError::internal)?;

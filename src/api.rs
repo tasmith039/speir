@@ -1,4 +1,5 @@
 //! The HTTP API: routes, parameters and response shapes.
+use crate::contexts::{self, Contexts, Scroll, invalid};
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch};
 use crate::filter::FilterPath;
@@ -7,13 +8,15 @@ use crate::info;
 use crate::ingest::{Incoming, Processors};
 use crate::keys::{self, Access, Keys, Need};
 use crate::mapping::Mapping;
-use crate::search;
+use crate::search::{self, Frozen, Page, Paging};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+
+mod jobs;
 
 /// Reported to clients that check it. The API follows Elasticsearch 9.
 const ES_VERSION: &str = "9.6.0";
@@ -35,6 +38,8 @@ pub struct Engine {
     /// Without a password everybody may do everything, so keys would promise something they can't keep.
     pub locked: bool,
     pub processors: Processors,
+    contexts: Contexts,
+    tasks: jobs::Tasks,
 }
 
 pub struct Request { pub method: String, pub path: String, pub query: String, pub body: Vec<u8>, pub who: Access }
@@ -75,7 +80,9 @@ impl Params {
     fn flag(&self, k: &str) -> Res<bool> { match self.get(k) { None | Some("false") => Ok(false), Some("" | "true") => Ok(true), Some(v) => Err(EsError::bad(format!("Failed to parse value [{v}] as only [true] or [false] are allowed."))) } }
     fn list(&self, k: &str) -> Vec<&str> { self.get(k).into_iter().flat_map(|v| v.split(',')).filter(|v| !v.is_empty()).collect() }
     fn number(&self, k: &str) -> Res<Option<u64>> { if let Some(v) = self.get(k).filter(|v| v.parse::<i64>().is_ok_and(|n| n < 0)) { return Err(EsError::bad(format!("[{k}] parameter cannot be negative, found [{v}]"))) } self.get(k).map(|v| v.parse().map_err(|_| EsError::bad(format!("Failed to parse int parameter [{k}] with value [{v}]")))).transpose() }
-    fn how(&self) -> Res<How<'_>> { Ok(How { routing: self.get("routing"), if_seq: if_seq(self.number("if_seq_no")?, self.number("if_primary_term")?)? }) }
+    fn how(&self) -> Res<How<'_>> { Ok(How { routing: self.get("routing"), if_seq: if_seq(self.number("if_seq_no")?, self.number("if_primary_term")?)?, version: None }) }
+    /// Whether an index that isn't there or is closed counts as one without records.
+    fn ignores(&self, e: &EsError) -> Res<bool> { Ok(self.flag("ignore_unavailable")? && self.get("allow_no_indices") != Some("false") && missing(e)) }
     /// `?q=…` as a query.
     fn query(&self) -> Res<Option<Value>> {
         let Some(q) = self.get("q") else {
@@ -163,15 +170,6 @@ impl Shown {
 /// An index, as far as whoever asks may see it. Everything that reads records goes through this.
 struct View { ix: Arc<Index>, only: Option<Value> }
 impl View {
-    fn search(&self, body: &Value) -> Res<Value> { search::search(&self.ix, body, self.only.as_ref()) }
-    /// With `rest_total_hits_as_int`, the total is only a number.
-    fn search_with(&self, mut body: Value, p: &Params) -> Res<Value> {
-        if !p.flag("rest_total_hits_as_int")? { return self.search(&body) }
-        match &body["track_total_hits"] { Value::Null => body["track_total_hits"] = json!(true), Value::Bool(_) => {}, n => return Err(EsError::bad(format!("[rest_total_hits_as_int] cannot be used if the tracking of total hits is not accurate, got {n}"))) }
-        let mut r = self.search(&body)?;
-        r["hits"]["total"] = r["hits"]["total"].get("value").cloned().unwrap_or(json!(-1));
-        Ok(r)
-    }
     fn count(&self, query: Option<&Value>) -> Res<u64> { search::count(&self.ix, query, self.only.as_ref()) }
     fn get(&self, id: &str, routing: Option<&str>) -> Res<Option<Found>> { search::record(&self.ix, id, routing, self.only.as_ref()) }
 }
@@ -189,7 +187,12 @@ impl Engine {
         }
         let keys = Keys::open(root.join("_keys.json"))?;
         if !locked && !keys.is_empty() { return Err(EsError::internal("there are API keys, but SPEIR_PASSWORD isn't set. Without it anyone could read everything the keys protect. Set it, or delete _keys.json")) }
-        Ok(Engine { root, indexes: RwLock::new(indexes), creating: Mutex::new(()), ids: AtomicU64::new(0), seed: Default::default(), keys, locked, processors })
+        Ok(Engine { root, indexes: RwLock::new(indexes), creating: Mutex::new(()), ids: AtomicU64::new(0), seed: Default::default(), keys, locked, processors, contexts: Contexts::default(), tasks: jobs::Tasks::default() })
+    }
+    /// Runs every second.
+    pub fn tick(&self) {
+        for i in self.each() { if let Err(e) = i.tick() { eprintln!("[{}] {}", i.name, e.reason) } }
+        self.contexts.tick();
     }
     pub fn each(&self) -> Vec<Arc<Index>> { self.indexes.read().unwrap().values().cloned().collect() }
 
@@ -235,10 +238,10 @@ impl Engine {
 
     /// Whether a request may have to wait for a processor.
     pub fn may_process(&self, method: &str, path: &str) -> bool {
-        !self.processors.is_empty() && matches!(method, "PUT" | "POST") && ["/_doc", "/_create", "/_bulk", "/_simulate"].iter().any(|p| path.contains(p))
+        !self.processors.is_empty() && matches!(method, "PUT" | "POST") && ["/_doc", "/_create", "/_bulk", "/_simulate", "/_update_by_query", "/_reindex"].iter().any(|p| path.contains(p))
     }
 
-    pub fn handle(&self, r: &Request) -> Response {
+    pub fn handle(self: &Arc<Self>, r: &Request) -> Response {
         match self.route(r) {
             Ok(mut resp) => {
                 if r.method == "HEAD" { resp.body = Body::Empty }
@@ -249,7 +252,7 @@ impl Engine {
         }
     }
 
-    fn route(&self, r: &Request) -> Res<Response> {
+    fn route(self: &Arc<Self>, r: &Request) -> Res<Response> {
         let parts = r.path.split('/').filter(|p| !p.is_empty()).map(|p| decode(p, false)).collect::<Res<Vec<_>>>()?;
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         let p = Params::parse(&r.query)?;
@@ -270,14 +273,47 @@ impl Engine {
             ("GET" | "POST", [i, "_msearch"]) => self.msearch(who, Some(i), &r.body, &p, path),
             ("GET" | "POST", ["_refresh" | "_flush"]) => { p.check(path, &[])?; who.everything("refresh every index at once")?; for i in self.each().iter().filter(|i| !i.is_closed()) { i.refresh()? } Response::ok(json!({"_shards": {"total": 1, "successful": 1, "failed": 0}})) }
             ("GET" | "POST", [i, "_refresh" | "_flush"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Write).or_else(|_| self.index(who, i, Need::Manage))?; ix.check_open()?; ix.refresh()?; Response::ok(json!({"_shards": {"total": 1, "successful": 1, "failed": 0}})) }
-            ("GET" | "POST", ["_search"]) => Err(EsError::unsupported("searching every index at once; use /index/_search")),
-            ("GET" | "POST", [i, "_search"]) => {
-                p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int"]].concat())?;
+            ("GET" | "POST", ["_search"] | [_, "_search"]) => {
+                p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int", "scroll"]].concat())?;
                 let mut b = json_body(&r.body)?;
                 if !b.is_object() { return Err(EsError::parse("the search body must be a JSON object")) }
                 p.search(&mut b)?;
-                Response::ok(or_nothing(false, &p, self.view(who, i, Need::Read).and_then(|v| v.search_with(b, &p)))?)
+                Response::ok(self.search(who, parts.first().copied().filter(|_| parts.len() == 2), b, &p, false)?)
             }
+            ("GET" | "POST" | "DELETE", ["_search", "scroll", rest @ ..]) if rest.len() < 2 => {
+                p.check(path, &["scroll", "scroll_id", "rest_total_hits_as_int"])?;
+                let body = json_body(&r.body)?;
+                if let Some(k) = body.as_object().ok_or_else(|| EsError::parse("Malformed content, must start with an object"))?.keys().find(|k| *k != "scroll_id" && (*k != "scroll" || m == "DELETE")) { return Err(EsError::bad(format!("Unknown parameter [{k}] in request body or parameter is of the wrong type"))) }
+                let listed: Vec<&str> = match &body["scroll_id"] { Value::Null => rest.first().copied().or(p.get("scroll_id")).into_iter().flat_map(|s| s.split(',')).collect(), Value::String(s) => vec![s.as_str()], Value::Array(a) if m == "DELETE" => a.iter().filter_map(Value::as_str).collect(), _ => return Err(EsError::bad("scroll_id must be text")) };
+                if m == "DELETE" {
+                    if listed.is_empty() { invalid(&["no scroll ids specified".into()])? }
+                    let all = listed == ["_all"];
+                    if all { who.everything("close every scroll")? }
+                    let n = if all { self.contexts.close_scrolls() } else { self.contexts.close(who, &listed, true)? };
+                    return Response::with(if n == 0 && !all { 404 } else { 200 }, json!({"succeeded": true, "num_freed": n}))
+                }
+                let Some(id) = listed.first() else { return Err(invalid(&["scrollId is missing".into()]).unwrap_err()) };
+                Response::ok(self.next_page(who, id, body["scroll"].as_str().or(p.get("scroll")), &p)?)
+            }
+            ("POST", [i, "_pit"]) => {
+                p.check(path, &["keep_alive", "routing"])?;
+                if let Some(k) = json_body(&r.body)?.as_object().into_iter().flat_map(|o| o.keys()).next() { return Err(EsError::unsupported(format!("[{k}] in [_pit]"))) }
+                let Some(keep) = p.get("keep_alive") else { return Err(invalid(&["[keep_alive] is not specified".into()]).unwrap_err()) };
+                let keep = contexts::keep("keep_alive", keep)?;
+                let of = match self.view(who, i, Need::Read).and_then(|v| Frozen::new(v.ix, v.only)) { Err(e) if p.ignores(&e)? => None, f => Some(f?) };
+                let n = of.is_some() as u8;
+                Response::ok(json!({"id": self.contexts.open(who, of, keep, None)?, "_shards": {"total": n, "successful": n, "skipped": 0, "failed": 0}}))
+            }
+            ("DELETE", ["_pit"]) => {
+                p.check(path, &[])?;
+                let body = need_body(&r.body)?;
+                if let Some(k) = body.as_object().ok_or_else(|| EsError::parse("Malformed content, must start with an object"))?.keys().find(|k| *k != "id") { return Err(EsError::parse(format!("[close_point_in_time_request] unknown field [{k}]"))) }
+                let id = body["id"].as_str().ok_or_else(|| EsError::bad("Required [id]"))?;
+                let n = self.contexts.close(who, &[id], false)?;
+                Response::with(if n == 0 { 404 } else { 200 }, json!({"succeeded": n > 0, "num_freed": n}))
+            }
+            ("POST", ["_reindex"]) => self.reindex(who, &need_body(&r.body)?, &p, path),
+            (_, ["_tasks", rest @ ..]) => self.task(m, rest, r, &p, path),
             ("GET" | "POST", [i, "_count"]) => {
                 p.check(path, &[&QUERY[..], &["routing"]].concat())?;
                 let query = self.query_of(&r.body, &p, path)?;
@@ -323,11 +359,11 @@ impl Engine {
                 p.check(path, &[])?;
                 let ix = self.index(who, i, Need::Manage)?;
                 let was_open = !ix.is_closed();
-                if was_open { ix.set_closed(true)? }
+                if was_open { ix.set_closed(true)?; self.contexts.forget(&ix) }
                 Response::ok(json!({"acknowledged": true, "shards_acknowledged": was_open, "indices": if was_open { json!({*i: {"closed": true}}) } else { json!({}) }}))
             }
             ("POST", [i, "_open"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Manage)?; if ix.is_closed() { ix.set_closed(false)? } Response::ok(json!({"acknowledged": true, "shards_acknowledged": true})) }
-            ("POST", [i, "_delete_by_query"]) => self.delete_by_query(&*{ self.index(who, i, Need::Write)?; self.index(who, i, Need::Read)? }, &need_body(&r.body)?, &p, path),
+            ("POST", [i, "_delete_by_query" | "_update_by_query"]) => self.by_query(who, i, parts[1] == "_update_by_query", &r.body, &p, path),
             ("GET" | "HEAD", [i, "_mapping"]) => { p.check(path, &[])?; let ix = match self.index(who, i, Need::Metadata) { Err(e) if e.status == 404 && p.flag("ignore_unavailable")? && p.get("allow_no_indices") != Some("false") => return Response::ok(json!({})), ix => ix? }; Response::ok(json!({ix.name.clone(): {"mappings": ix.mapping().json}})) }
             ("PUT" | "POST", [i, "_mapping"]) => { p.check(path, &[])?; self.index(who, i, Need::Manage)?.put_mapping(&need_body(&r.body)?)?; Response::ok(json!({"acknowledged": true})) }
             ("GET", [i, "_settings"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Metadata)?; Response::ok(json!({ix.name.clone(): {"settings": settings(&ix)}})) }
@@ -358,6 +394,9 @@ impl Engine {
                 w.finish(p.refresh()?)?;
                 Response::with(write_status(&done), out)
             }
+            // There are none, but clients look before they copy.
+            ("GET", ["_data_stream", name]) if !name.contains('*') => { p.check(path, &[])?; Err(EsError::no_index(name)) }
+            ("GET", ["_data_stream", ..]) => { p.check(path, &[])?; Response::ok(json!({"data_streams": []})) }
             (_, ["_security", rest @ ..]) => self.security(m, rest, r, &p, path),
             (_, ["_ingest", "pipeline", rest @ ..]) => self.pipelines(m, rest, r, &p, path),
             ("HEAD", [i]) if !i.starts_with('_') => match self.index(who, i, Need::Metadata) { Err(e) if e.status != 404 => Err(e), found => Response::head(found.is_ok()) },
@@ -366,8 +405,10 @@ impl Engine {
             ("DELETE", [i]) if !i.starts_with('_') => {
                 p.check(path, &[])?;
                 let _one_at_a_time = self.creating.lock().unwrap();
-                self.index(who, i, Need::Manage)?.delete()?;
+                let ix = self.index(who, i, Need::Manage)?;
+                ix.delete()?;
                 self.indexes.write().unwrap().remove(*i);
+                self.contexts.forget(&ix);
                 Response::ok(json!({"acknowledged": true}))
             }
             _ => Err(EsError::unsupported(format!("{m} {path}"))),
@@ -403,7 +444,7 @@ impl Engine {
                 let (shown, id) = (p.shown()?, id.unwrap());
                 let view = self.view(&r.who, i, Need::Read)?;
                 let doc = view.get(id, p.get("routing"))?;
-                if let (Some(d), Some(v)) = (&doc, p.number("version")?) && d.version != v { return Err(conflict(format!("[{id}]: version conflict, current version [{}] is different than the one provided [{v}]", d.version))) }
+                if let (Some(d), Some(v)) = (&doc, p.number("version")?) && d.version != v { return Err(conflict(i, format!("[{id}]: version conflict, current version [{}] is different than the one provided [{v}]", d.version))) }
                 Response::with(if doc.is_some() { 200 } else { 404 }, shown.show(i, id, doc, &view.ix.mapping())?)
             }
             "DELETE" if !create => {
@@ -471,7 +512,7 @@ impl Engine {
                 let op = &ops[*n];
                 if let Some(e) = refused.get(n) { item(*n, Err(e.clone())); continue }
                 let id = op.id.as_deref().expect("every operation has an id by now");
-                let how = How { routing: op.routing.as_deref(), if_seq: op.if_seq };
+                let how = How { routing: op.routing.as_deref(), if_seq: op.if_seq, version: None };
                 let done = match op.action { "delete" => w.delete(id, how), "update" => w.update(id, &op.body, how), "create" => w.put(id, &op.body, OpType::Create, how), _ => w.put(id, &op.body, OpType::Index, how) };
                 item(*n, done.and_then(|d| Ok((d, op.shown.as_ref().map(|s| s.embed(id, w.get(id)?, &ix.mapping())).transpose()?))));
             }
@@ -531,6 +572,83 @@ impl Engine {
         }
     }
 
+    /// A search in an index, in a point in time, or the first page of a scroll. `name` is what the address or the header says.
+    fn search(&self, who: &Access, name: Option<&str>, mut b: Value, p: &Params, ignore: bool) -> Res<Value> {
+        let Some(o) = b.as_object_mut() else { return Err(EsError::parse("the search body must be a JSON object")) };
+        let mut take = |k: &str| o.shift_remove(k).filter(|v| !v.is_null());
+        let (pit, slice) = (take("pit"), take("slice").map(|s| contexts::slice(&s)).transpose()?);
+        let given = |k: &str| b.get(k).is_some_and(|v| !v.is_null());
+        let mut wrong: Vec<String> = vec![];
+        if let Some(keep) = p.get("scroll") {
+            let keep = contexts::keep("scroll", keep)?;
+            if b.get("track_total_hits").is_some_and(|t| t != true && !t.is_null()) { wrong.push("disabling [track_total_hits] is not allowed in a scroll context".into()) }
+            if b["from"].as_u64().is_some_and(|n| n > 0) { wrong.push("using [from] is not allowed in a scroll context".into()) }
+            if b.get("size").is_some_and(|n| n.as_u64() == Some(0)) { wrong.push("[size] cannot be [0] in a scroll context".into()) }
+            if given("rescore") { wrong.push("using [rescore] is not allowed in a scroll context".into()) }
+            if p.get("request_cache").is_some_and(|c| c != "false") { wrong.push("[request_cache] cannot be used in a scroll context".into()) }
+            if given("search_after") { wrong.push("[search_after] cannot be used in a scroll context".into()) }
+            if given("collapse") { wrong.push("cannot use `collapse` in a scroll context".into()) }
+            if pit.is_some() { wrong.push("using [point in time] is not allowed in a scroll context".into()) }
+            invalid(&wrong)?;
+            if let Some(n) = b["size"].as_u64().filter(|n| *n > search::MAX_WINDOW as u64) { return Err(too_large(n as usize)) }
+            let started = std::time::Instant::now();
+            let mut page = Page::new(Paging::Scroll, slice, None);
+            let of = match self.view(who, need_name(name)?, Need::Read).and_then(|v| Frozen::new(v.ix, v.only)) { Err(e) if ignore || p.ignores(&e)? => None, f => Some(f?) };
+            let found = match &of { Some(f) => Some(f.page(&b, &mut page)?), None => None };
+            // These are only on the first page.
+            for k in ["aggs", "aggregations", "suggest"] { b.as_object_mut().unwrap().shift_remove(k); }
+            let id = self.contexts.open(who, of, keep, Some(Scroll { body: b, page }))?;
+            return answer(Some(("_scroll_id", &id)), started, found, p);
+        }
+        let Some(pit) = pit else {
+            if slice.is_some() { invalid(&["[slice] can only be used with [scroll] or [point-in-time] requests".into()])? }
+            if p.flag("rest_total_hits_as_int")? { match &b["track_total_hits"] { Value::Null => b["track_total_hits"] = json!(true), Value::Bool(_) => {}, n => return Err(EsError::bad(format!("[rest_total_hits_as_int] cannot be used if the tracking of total hits is not accurate, got {n}"))) } }
+            return match self.view(who, need_name(name)?, Need::Read).and_then(|v| search::search(&v.ix, &b, v.only.as_ref())) {
+                Ok(r) => as_number(r, p),
+                Err(e) if (ignore && missing(&e)) || p.ignores(&e)? => as_number(contexts::nothing(json!(0.0)), p),
+                Err(e) => Err(e),
+            }
+        };
+        let pit = pit.as_object().ok_or_else(|| EsError::parse("[pit] must be an object"))?;
+        if let Some(k) = pit.keys().find(|k| *k != "id" && *k != "keep_alive") { return Err(EsError::parse(format!("[pit] unknown field [{k}]"))) }
+        let id = pit.get("id").and_then(Value::as_str).ok_or_else(|| EsError::bad("point in time id is not provided"))?;
+        if name.is_some() { wrong.push("[indices] cannot be used with point in time. Do not specify any index with point in time.".into()) }
+        for (k, what) in [("ignore_unavailable", "indicesOptions"), ("allow_no_indices", "indicesOptions"), ("expand_wildcards", "indicesOptions"), ("routing", "routing"), ("preference", "preference")] { if p.get(k).is_some() && !wrong.iter().any(|w| w.starts_with(&format!("[{what}]"))) { wrong.push(format!("[{what}] cannot be used with point in time")) } }
+        invalid(&wrong)?;
+        let keep = pit.get("keep_alive").and_then(Value::as_str).map(|k| contexts::keep("keep_alive", k)).transpose()?;
+        let context = self.contexts.get(who, id, false)?;
+        context.used(keep);
+        let started = std::time::Instant::now();
+        let mut found = None;
+        if let Some(f) = &context.of {
+            let mut same = b.clone();
+            for k in ["search_after", "size", "track_total_hits"] { same.as_object_mut().unwrap().shift_remove(k); }
+            let same = json!([same, slice]).to_string();
+            let total = context.counted.lock().unwrap().as_ref().filter(|(k, _)| *k == same).map(|(_, n)| *n);
+            let mut page = Page::new(Paging::Moment, slice, total);
+            found = Some(f.page(&b, &mut page)?);
+            if let Some(n) = page.total { *context.counted.lock().unwrap() = Some((same, n)) }
+        }
+        context.used(None);
+        answer(Some(("pit_id", id)), started, found, p)
+    }
+
+    /// The next page of a scroll. Without `keep` it's the last one that's asked for.
+    fn next_page(&self, who: &Access, id: &str, keep: Option<&str>, p: &Params) -> Res<Value> {
+        let keep = keep.map(|k| contexts::keep("scroll", k)).transpose()?;
+        let context = self.contexts.get(who, id, true)?;
+        context.used(keep);
+        let started = std::time::Instant::now();
+        let found = match (&context.of, &context.scroll) {
+            // One at a time: two requests at once get two different pages.
+            (Some(f), Some(scroll)) => { let mut s = scroll.lock().map_err(|_| EsError::internal("an earlier page of this scroll crashed"))?; let Scroll { body, page } = &mut *s; Some(f.page(body, page)?) }
+            _ => None,
+        };
+        context.used(None);
+        if keep.is_none() { self.contexts.close(who, &[id], true)?; }
+        answer(keep.map(|_| ("_scroll_id", id)), started, found, p)
+    }
+
     fn mget(&self, who: &Access, default: Option<&str>, body: &Value, p: &Params, path: &str) -> Res<Response> {
         p.check(path, &[&SOURCE[..], &["realtime", "refresh", "routing"]].concat())?;
         let common = p.shown()?;
@@ -559,7 +677,7 @@ impl Engine {
                 let head = json_body(c[0])?;
                 for k in head.as_object().into_iter().flat_map(|o| o.keys()) { if k != "index" && k != "routing" && !HARMLESS.contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in an [_msearch] header"))) } }
                 let name = match &head["index"] { Value::String(s) => Some(s.as_str()), Value::Array(a) if a.len() == 1 => a[0].as_str(), Value::Null => default, _ => return Err(EsError::unsupported("several indexes in one search")) };
-                let mut r = or_nothing(head["ignore_unavailable"] == true, p, self.view(who, name.ok_or_else(|| EsError::unsupported("searching every index at once"))?, Need::Read).and_then(|v| v.search_with(json_body(c[1])?, p)))?;
+                let mut r = self.search(who, name, json_body(c[1])?, p, head["ignore_unavailable"] == true)?;
                 r["status"] = json!(200);
                 Ok(r)
             };
@@ -567,21 +685,6 @@ impl Engine {
             run().or_else(|e| if e.kind == "parsing_exception" || e.reason.starts_with("[rest_total_hits_as_int]") { Err(e) } else { Ok(e.response()) })
         }).collect::<Res<_>>()?;
         Response::ok(json!({"took": started.elapsed().as_millis() as u64, "responses": responses}))
-    }
-
-    fn delete_by_query(&self, ix: &Index, body: &Value, p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["refresh", "conflicts", "wait_for_completion", "routing"])?;
-        ix.check_open()?;
-        if p.get("wait_for_completion") == Some("false") { return Err(EsError::unsupported("[wait_for_completion=false]")) }
-        if let Some(k) = body.as_object().into_iter().flat_map(|o| o.keys()).find(|k| *k != "query") { return Err(EsError::unsupported(format!("[{k}] in [_delete_by_query]"))) }
-        let query = body.get("query").ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: query is missing;"))?;
-        let started = std::time::Instant::now();
-        let ids = search::ids(ix, query)?;
-        let mut w = ix.begin()?;
-        let mut deleted = 0;
-        for id in &ids { deleted += (w.delete(id, How { routing: Some(""), ..How::default() })?.result == "deleted") as u64 }
-        w.finish(p.refresh()?)?;
-        Response::ok(json!({"took": started.elapsed().as_millis() as u64, "timed_out": false, "total": ids.len(), "deleted": deleted, "batches": 1, "version_conflicts": 0, "noops": 0, "retries": {"bulk": 0, "search": 0}, "throttled_millis": 0, "requests_per_second": -1.0, "throttled_until_millis": 0, "failures": []}))
     }
 
     fn analyze(&self, ix: Option<&Index>, b: &Value) -> Res<Response> {
@@ -638,9 +741,23 @@ fn settings(ix: &Index) -> Value {
 fn pipeline(asked: Option<&str>, ix: &Index) -> Option<String> {
     match asked { Some("_none") => None, Some(p) => Some(p.into()), None => ix.mapping().default_pipeline().map(str::to_string) }
 }
-/// With `ignore_unavailable`, searching an index that isn't there or is closed finds nothing.
-fn or_nothing(ignore: bool, p: &Params, r: Res<Value>) -> Res<Value> {
-    let ignore = (ignore || p.flag("ignore_unavailable")?) && p.get("allow_no_indices") != Some("false");
-    let total = if p.flag("rest_total_hits_as_int")? { json!(0) } else { json!({"value": 0, "relation": "eq"}) };
-    match r { Err(e) if ignore && ["index_not_found_exception", "index_closed_exception"].contains(&e.kind) => Ok(json!({"took": 0, "timed_out": false, "_shards": {"total": 0, "successful": 0, "skipped": 0, "failed": 0}, "hits": {"total": total, "max_score": 0.0, "hits": []}})), r => r }
+/// The index isn't there or is closed, which is what `ignore_unavailable` is about.
+fn missing(e: &EsError) -> bool { ["index_not_found_exception", "index_closed_exception"].contains(&e.kind) }
+fn need_name(name: Option<&str>) -> Res<&str> { name.ok_or_else(|| EsError::unsupported("searching every index at once; use /index/_search")) }
+fn too_large(n: usize) -> EsError {
+    let most = search::MAX_WINDOW;
+    EsError::bad(format!("Batch size is too large, size must be less than or equal to: [{most}] but was [{n}]. Scroll batch sizes cost as much memory as result windows so they are controlled by the [index.max_result_window] index level setting."))
+}
+/// With `rest_total_hits_as_int`, the total is only a number.
+fn as_number(mut r: Value, p: &Params) -> Res<Value> {
+    if p.flag("rest_total_hits_as_int")? { r["hits"]["total"] = r["hits"]["total"].get("value").cloned().unwrap_or(json!(-1)) }
+    Ok(r)
+}
+/// What a page of a scroll or of a point in time says, which begins with how to go on.
+fn answer(id: Option<(&str, &str)>, started: std::time::Instant, found: Option<Value>, p: &Params) -> Res<Value> {
+    let mut r = json!({});
+    if let Some((k, id)) = id { r[k] = json!(id) }
+    let rest = match found { None => contexts::nothing(json!(0.0)), Some(f) => { let mut v = json!({"took": started.elapsed().as_millis() as u64, "timed_out": false, "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0}}); if let (Some(v), Value::Object(f)) = (v.as_object_mut(), f) { v.extend(f) } v } };
+    if let (Some(r), Value::Object(rest)) = (r.as_object_mut(), rest) { r.extend(rest) }
+    as_number(r, p)
 }

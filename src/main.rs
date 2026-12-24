@@ -5,6 +5,7 @@ mod analysis;
 mod breaks;
 mod api;
 mod columns;
+mod contexts;
 mod complete;
 mod dates;
 mod docs;
@@ -55,7 +56,7 @@ const MAX_BODY: usize = 100 << 20;
 /// Requests that wait for a processor at the same time. More wait their turn without a thread, so searches always have some.
 const PROCESSING: usize = 8;
 
-struct App { engine: Engine, auth: Option<String>, processing: tokio::sync::Semaphore }
+struct App { engine: Arc<Engine>, auth: Option<String>, processing: tokio::sync::Semaphore }
 
 fn env(k: &str, default: &str) -> String { std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into()) }
 
@@ -72,7 +73,7 @@ fn main() {
     let seconds = env("SPEIR_PROCESSOR_TIMEOUT", "60").parse().unwrap_or_else(|_| { eprintln!("SPEIR_PROCESSOR_TIMEOUT must be a number of seconds"); std::process::exit(1) });
     let processors = ingest::Processors::parse(&env("SPEIR_PROCESSORS", ""), Duration::from_secs(seconds)).unwrap_or_else(|e| { eprintln!("SPEIR_PROCESSORS: {e}"); std::process::exit(1) });
     let engine = Engine::open(data.clone().into(), auth.is_some(), processors).unwrap_or_else(|e| { eprintln!("can't open {data}: {}", e.reason); std::process::exit(1) });
-    let app = Arc::new(App { engine, auth, processing: tokio::sync::Semaphore::new(PROCESSING) });
+    let app = Arc::new(App { engine: Arc::new(engine), auth, processing: tokio::sync::Semaphore::new(PROCESSING) });
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(16).thread_keep_alive(Duration::from_secs(5)).enable_all().build().expect("runtime");
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| { eprintln!("can't listen on {listen}: {e}"); std::process::exit(1) });
@@ -82,7 +83,7 @@ fn main() {
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let app = ticking.clone();
-                let _ = tokio::task::spawn_blocking(move || for i in app.engine.each() { if let Err(e) = i.tick() { eprintln!("[{}] {}", i.name, e.reason) } }).await;
+                let _ = tokio::task::spawn_blocking(move || app.engine.tick()).await;
             }
         });
         let (serving, router) = (app.clone(), axum::Router::new().fallback(move |req: axum::extract::Request| serve(app.clone(), req)));

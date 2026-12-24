@@ -17,22 +17,25 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 use tantivy::collector::{Collector, SegmentCollector};
 use tantivy::columnar::Column;
-use tantivy::query::{BooleanQuery, ConstScoreQuery, EnableScoring, Occur, Query};
-use tantivy::{DocAddress, DocId, DocSet, Score, Searcher, SegmentOrdinal, SegmentReader};
+use tantivy::query::{BooleanQuery, ConstScoreQuery, EnableScoring, Explanation, Occur, Query, Scorer, Weight};
+use tantivy::{DocAddress, DocId, DocSet, Score, Searcher, SegmentOrdinal, SegmentReader, TERMINATED};
 
 mod inner;
 pub use inner::Inner;
 
-const MAX_WINDOW: usize = 10_000;
+pub const MAX_WINDOW: usize = 10_000;
 
 /// Matching records per segment, in order.
 pub type Matches = Vec<Docs>;
 
 #[derive(Clone, Debug)]
 struct SortField { by: By, desc: bool, missing: Miss, pick: Pick, out: Out }
+impl SortField { fn order(by: By) -> Self { SortField { by, desc: false, missing: Miss::Last, pick: Pick::Min, out: Out::Raw } } }
 #[derive(Clone, Debug)]
 enum By {
     Score, Doc, Number(String), Text(Arc<FieldDef>, String), Nothing,
+    /// Where a record is stored. Only means something while nothing changes, as in a scroll.
+    Place,
     /// A field of the objects being sorted, and the slot that says which object each value is of.
     Within(Box<By>, String),
 }
@@ -76,6 +79,12 @@ fn numbers(ty: &Type) -> (Out, u64, u64) {
 
 /// `within`: the nested field whose objects are being sorted, if it isn't records.
 fn parse_sort(v: Option<&Value>, m: &Mapping, within: Option<&str>) -> Res<Vec<SortField>> {
+    let mut out = sort_fields(v, m, within)?;
+    // Sorting by score alone is the default order.
+    if let [SortField { by: By::Score, desc: true, .. }] = out.as_slice() { out.clear() }
+    Ok(out)
+}
+fn sort_fields(v: Option<&Value>, m: &Mapping, within: Option<&str>) -> Res<Vec<SortField>> {
     let list: Vec<&Value> = match v { None | Some(Value::Null) => return Ok(vec![]), Some(Value::Array(a)) => a.iter().collect(), Some(one) => vec![one] };
     let mut out = vec![];
     for item in list {
@@ -87,9 +96,9 @@ fn parse_sort(v: Option<&Value>, m: &Mapping, within: Option<&str>) -> Res<Vec<S
         for k in opts.as_object().unwrap().keys() { if !["order", "missing", "unmapped_type", "mode", "format"].contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [sort]"))) } }
         let desc = match opts["order"].as_str().map(str::to_lowercase).as_deref() { None => name == "_score", Some("asc") => false, Some("desc") => true, Some(o) => return Err(EsError::parse(format!("unknown sort order [{o}]"))) };
         let pick = match opts.get("mode").map(|m| m.as_str().unwrap_or_default().to_lowercase()).as_deref() { None => if desc { Pick::Max } else { Pick::Min }, Some("min") => Pick::Min, Some("max") => Pick::Max, Some("sum") => Pick::Sum, Some("avg") => Pick::Avg, Some("median") => Pick::Median, Some(o) => return Err(EsError::bad(format!("Unknown SortMode [{o}]"))) };
-        if let "_score" | "_doc" = name {
+        if let "_score" | "_doc" | "_shard_doc" = name {
             if let Some(k) = opts.as_object().unwrap().keys().find(|k| *k != "order") { return Err(EsError::parse(format!("[{k}] in [sort] on [{name}]"))) }
-            out.push(SortField { by: if name == "_doc" { By::Doc } else { By::Score }, desc, missing: Miss::Last, pick, out: if name == "_doc" { Out::Raw } else { Out::Score } });
+            out.push(if name == "_score" { SortField { by: By::Score, desc, missing: Miss::Last, pick, out: Out::Score } } else { SortField { desc, ..SortField::order(By::Doc) } });
             continue;
         }
         if name == mapping::ID { return Err(EsError::bad("Fielddata access on the _id field is disallowed")) }
@@ -127,9 +136,13 @@ fn parse_sort(v: Option<&Value>, m: &Mapping, within: Option<&str>) -> Res<Vec<S
         }
         out.push(field);
     }
-    // Sorting by score alone is the default order.
-    if let [SortField { by: By::Score, desc: true, .. }] = out.as_slice() { out.clear() }
     Ok(out)
+}
+
+/// Whether a sort has [_shard_doc] in it, which stands for where a record is stored.
+fn names_shard_doc(v: Option<&Value>) -> bool {
+    let is = |v: &Value| v == "_shard_doc" || v.get("_shard_doc").is_some();
+    v.is_some_and(|v| v.as_array().map_or_else(|| is(v), |a| a.iter().any(is)))
 }
 
 /// A number from a request as a sort key. Those that are too large become the largest: JavaScript can't write that one.
@@ -158,7 +171,7 @@ fn parse_after(v: &Value, sort: &[SortField]) -> Res<Vec<Key>> {
 
 struct Collect { sort: Vec<SortField>, limit: usize, after: Option<Vec<Key>>, keep_all: bool, need_score: bool, min_score: Option<f32>, group: Option<By> }
 
-enum Source { Score, Number(Column<u64>), Text(Words, u64), Nothing }
+enum Source { Score, Number(Column<u64>), Text(Words, u64), Place, Nothing }
 struct SegCollect {
     sources: Vec<(Source, SortField)>,
     after: Option<Vec<u128>>,
@@ -178,6 +191,8 @@ struct Groups { source: Source, best: BTreeMap<Vec<u128>, (DocId, u32, Option<u6
 struct Hit { keys: Vec<Key>, addr: DocAddress, score: f32, seq: u64, group: Option<KeyValue> }
 struct SegFruit { hits: Vec<Hit>, total: u64, matches: Option<Docs>, max_score: f32, segment: SegmentOrdinal, many: Option<DocId> }
 
+fn place_of(at: DocAddress) -> u64 { u64::from(at.segment_ord) << 32 | u64::from(at.doc_id) }
+
 /// Order-preserving code inside one segment: the missing rank, then the value, inverted for descending.
 fn code(rank: u8, value: u64, desc: bool) -> u128 { (rank as u128) << 64 | (if desc { !value } else { value }) as u128 }
 
@@ -194,6 +209,7 @@ impl SegCollect {
         for (src, s) in &self.sources {
             let v = match src {
                 Source::Score => Some(score.to_bits() as u64),
+                Source::Place => Some(place_of(DocAddress::new(self.segment, doc))),
                 Source::Number(c) => pick(c, doc, s),
                 Source::Text(c, _) => if s.pick == Pick::Max { c.of(doc).max() } else { c.of(doc).min() }.map(|o| o * 2 + 1),
                 Source::Nothing => None,
@@ -291,6 +307,7 @@ impl Collector for Collect {
             Ok(match by {
                 By::Score => Source::Score,
                 By::Doc => Source::Number(seq.clone()),
+                By::Place => Source::Place,
                 By::Nothing | By::Within(..) => Source::Nothing,
                 By::Number(slot) => ff.u64_lenient(slot)?.map_or(Source::Nothing, |(c, _)| Source::Number(c)),
                 By::Text(f, slot) => match Words::open(reader, f, slot)? { None => Source::Nothing, Some(w) => { let missing = if let Miss::Word(m) = missing { place(&w, f, m)? } else { 0 }; Source::Text(w, missing) } },
@@ -456,6 +473,84 @@ fn by_segment(searcher: &Searcher, fruits: &mut [SegFruit]) -> Res<Matches> {
 
 const KEYS: [&str; 21] = ["suggest", "collapse", "rescore", "query", "from", "size", "sort", "aggs", "aggregations", "track_total_hits", "search_after", "post_filter", "min_score", "track_scores", "timeout", "explain", "profile", "include_named_queries_score", "stats", "terminate_after", "indices_boost"];
 
+/// An index as it was at one moment, and what whoever asks may see of it.
+#[derive(Clone)]
+pub struct Frozen { pub index: Arc<Index>, mapping: Arc<Mapping>, searcher: Searcher, only: Option<Value> }
+impl Frozen {
+    pub fn new(index: Arc<Index>, only: Option<Value>) -> Res<Self> {
+        index.check_open()?;
+        // In this order: see `Index::core`.
+        let mapping = index.mapping();
+        Ok(Frozen { mapping, searcher: index.searcher(), index, only })
+    }
+    /// The next page. What only the first one has, such as aggregations, is for whoever asks to leave out.
+    pub fn page(&self, body: &Value, page: &mut Page) -> Res<Value> { run(&self.index, &self.mapping, &self.searcher, body, self.only.as_ref(), page) }
+}
+
+/// How far a search got that goes on in another request.
+#[derive(Clone, Debug, Default)]
+pub struct Page {
+    kind: Paging,
+    /// Only the records whose number divided by the second leaves the first.
+    slice: Option<(u64, u64)>,
+    after: Option<Vec<Key>>,
+    /// How many records there are, once that's known.
+    pub total: Option<u64>,
+}
+impl Page { pub fn new(kind: Paging, slice: Option<(u64, u64)>, total: Option<u64>) -> Self { Page { kind, slice, after: None, total } } }
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Paging {
+    /// Nothing is remembered.
+    #[default] No,
+    /// `Page` remembers where the page ended.
+    Scroll,
+    /// The request says where the page before ended.
+    Moment,
+}
+
+/// Every so many records, for `slice`. A record is in one of the slices, and stays in it while the index is the same.
+#[derive(Clone, Debug)]
+struct Slice { id: u64, max: u64 }
+impl Query for Slice { fn weight(&self, _: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> { Ok(Box::new(self.clone())) } }
+impl Weight for Slice {
+    fn scorer(&self, reader: &SegmentReader, _: Score) -> tantivy::Result<Box<dyn Scorer>> {
+        let mut s = SliceScorer { of: self.clone(), seq: reader.fast_fields().u64(mapping::SEQ)?, doc: 0, max: reader.max_doc() };
+        s.go(0);
+        Ok(Box::new(s))
+    }
+    fn explain(&self, _: &SegmentReader, _: DocId) -> tantivy::Result<Explanation> { Ok(Explanation::new("slice", 1.0)) }
+}
+struct SliceScorer { of: Slice, seq: Column<u64>, doc: DocId, max: DocId }
+impl SliceScorer { fn go(&mut self, from: DocId) -> DocId { self.doc = (from..self.max).find(|d| self.seq.first(*d).unwrap_or(0) % self.of.max == self.of.id).unwrap_or(TERMINATED); self.doc } }
+impl DocSet for SliceScorer {
+    fn advance(&mut self) -> DocId { if self.doc < TERMINATED { self.go(self.doc + 1) } else { TERMINATED } }
+    fn seek(&mut self, target: DocId) -> DocId { if target > self.doc { self.go(target) } else { self.doc } }
+    fn doc(&self) -> DocId { self.doc }
+    fn size_hint(&self) -> u32 { self.max / self.of.max as u32 }
+}
+impl Scorer for SliceScorer { fn score(&mut self) -> Score { 1.0 } }
+
+/// The next records in the order they're stored. Only looks at those, however many came before.
+fn next_in_order(searcher: &Searcher, q: &dyn Query, after: Option<u64>, size: usize, keys: usize) -> Res<Vec<Hit>> {
+    let weight = q.weight(EnableScoring::disabled_from_searcher(searcher))?;
+    let (first, mut from) = after.map_or((0, 0), |p| ((p >> 32) as usize, (p as u32).saturating_add(1)));
+    let mut out = vec![];
+    for (ord, reader) in searcher.segment_readers().iter().enumerate().skip(first) {
+        let mut scorer = weight.scorer(reader, 1.0)?;
+        let mut doc = if scorer.doc() < from { if from >= reader.max_doc() { TERMINATED } else { scorer.seek(from) } } else { scorer.doc() };
+        from = 0;
+        while doc != TERMINATED {
+            if out.len() == size { return Ok(out) }
+            if !reader.is_deleted(doc) {
+                let addr = DocAddress::new(ord as u32, doc);
+                out.push(Hit { keys: vec![Key { rank: 1, value: KeyValue::Number(place_of(addr)) }; keys], addr, score: 0.0, seq: 0, group: None });
+            }
+            doc = scorer.advance();
+        }
+    }
+    Ok(out)
+}
+
 /// Both must match, and only the first one counts for the score.
 fn within(q: Box<dyn Query>, filter: Box<dyn Query>) -> Box<dyn Query> {
     Box::new(BooleanQuery::with_minimum_required_clauses(vec![(Occur::Must, q), (Occur::Must, Box::new(ConstScoreQuery::new(filter, 0.0)))], 0))
@@ -465,14 +560,14 @@ fn within(q: Box<dyn Query>, filter: Box<dyn Query>) -> Box<dyn Query> {
 pub fn search(index: &Index, body: &Value, only: Option<&Value>) -> Res<Value> {
     let started = std::time::Instant::now();
     index.check_open()?;
-    let found = run(index, &index.mapping(), &index.searcher(), body, only)?;
+    let found = run(index, &index.mapping(), &index.searcher(), body, only, &mut Page::default())?;
     let mut result = json!({"took": started.elapsed().as_millis() as u64, "timed_out": false, "_shards": {"total": 1, "successful": 1, "skipped": 0, "failed": 0}});
     if let (Some(out), Value::Object(found)) = (result.as_object_mut(), found) { out.extend(found) }
     Ok(result)
 }
 
 /// The hits and the rest of what a search answers, all from the same moment.
-fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only: Option<&Value>) -> Res<Value> {
+fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only: Option<&Value>, page: &mut Page) -> Res<Value> {
     let o = body.as_object().ok_or_else(|| EsError::parse("the search body must be a JSON object"))?;
     if let Some(k) = o.keys().find(|k| ![&KEYS[..], &Show::KEYS, &Fetch::KEYS].iter().any(|l| l.contains(&k.as_str()))) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in a search"))) }
     if o.get("profile").is_some_and(|v| v != false) { return Err(EsError::unsupported("[profile]")) }
@@ -486,7 +581,7 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let ctx = Ctx::new(index, mapping, searcher, only);
     let given = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
     if given("suggest") && only.is_some() { return Err(EsError::bad("[suggest] would show words from records that this API key can't see")) }
-    let sort = parse_sort(o.get("sort"), mapping, None)?;
+    let mut sort = if page.kind == Paging::Moment { sort_fields(o.get("sort"), mapping, None)? } else { parse_sort(o.get("sort"), mapping, None)? };
     let by_score = sort.is_empty();
     let show_score = by_score || yes("track_scores") || sort.iter().any(|s| matches!(s.by, By::Score));
     let name_scores = yes("include_named_queries_score");
@@ -501,13 +596,32 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let found = ctx.marks.take().unwrap_or_default();
     let named = (ctx.names.borrow().len(), ctx.tests.borrow().len());
     ctx.unscored.set(!name_scores);
-    let after = o.get("search_after").map(|a| parse_after(a, &sort)).transpose()?;
+    let after = o.get("search_after").filter(|a| page.kind == Paging::No || !a.is_null());
+    let mut after = if page.kind == Paging::Moment { None } else { after.map(|a| parse_after(a, &sort)).transpose()? };
     let collapse = o.get("collapse").filter(|c| !c.is_null()).map(|c| Collapse::parse(c, mapping)).transpose()?;
-    if after.is_some() && let Some(c) = &collapse && !matches!(sort.as_slice(), [s] if matches!((&s.by, &c.by), (By::Number(a), By::Number(b)) | (By::Text(_, a), By::Text(_, b)) if a == b)) { return Err(EsError::bad("Cannot use [collapse] in conjunction with [search_after] unless the search is sorted on the same field. Multiple sort fields are not allowed.")) }
+    if given("search_after") && let Some(c) = &collapse && !matches!(sort.as_slice(), [s] if matches!((&s.by, &c.by), (By::Number(a), By::Number(b)) | (By::Text(_, a), By::Text(_, b)) if a == b)) { return Err(EsError::bad("Cannot use [collapse] in conjunction with [search_after] unless the search is sorted on the same field. Multiple sort fields are not allowed.")) }
     let again = rescores(o.get("rescore"), &ctx)?;
     if !again.is_empty() && !by_score { return Err(EsError::bad("Cannot use [sort] option in conjunction with [rescore].")) }
     if !again.is_empty() && yes("explain") { return Err(EsError::unsupported("[explain] together with [rescore]")) }
-    if after.is_some() && from > 0 { return Err(EsError::bad("`from` parameter must be set to 0 when `search_after` is used.")) }
+    if given("search_after") && from > 0 { return Err(EsError::bad("`from` parameter must be set to 0 when `search_after` is used.")) }
+    // What makes every record's place in the order its own. After the checks above: they are about what was asked.
+    if page.kind != Paging::No { for s in &mut sort { if let By::Doc = s.by { s.by = By::Place } } }
+    let mut shown_keys = sort.len();
+    match page.kind {
+        Paging::No => {}
+        Paging::Scroll => {
+            if by_score { sort.push(SortField { by: By::Score, desc: true, missing: Miss::Last, pick: Pick::Max, out: Out::Score }) }
+            if !sort.iter().any(|s| matches!(s.by, By::Place)) { sort.push(SortField::order(By::Doc)) }
+            after = page.after.take();
+        }
+        Paging::Moment => {
+            let given = o.get("search_after").filter(|a| !a.is_null());
+            // Without the number that's added here, it goes on after every record with the values that are given.
+            if !by_score && !names_shard_doc(o.get("sort")) && given.and_then(Value::as_array).is_none_or(|a| a.len() == sort.len() + 1) { sort.push(SortField::order(By::Place)) }
+            shown_keys = sort.len();
+            after = given.map(|a| parse_after(a, &sort)).transpose()?;
+        }
+    }
     let agg_spec = o.get("aggs").or(o.get("aggregations"));
     let post = o.get("post_filter").filter(|f| !f.is_null()).map(|f| ctx.query(f)).transpose()?;
     let mut inner = ctx.inner.take().unwrap_or_default();
@@ -518,6 +632,7 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let mut before = vec![];
     let inner: Vec<(Inner, Names)> = inner.into_iter().map(|i| { before.extend(i.names.iter().cloned()); (i, Names::new(vec![], before.clone(), name_scores)) }).collect();
     if let Some(only) = only { query = within(query, visible(index, mapping, searcher, only)?) }
+    if let Some((id, max)) = page.slice { query = within(query, Box::new(Slice { id, max })) }
     let show = Show::parse(o, &ctx, found)?;
     if !inner.is_empty() && show.fetch.nothing() { return Err(EsError::unsupported("[stored_fields: _none_] together with [inner_hits]")) }
     let suggestions = o.get("suggest").filter(|s| !s.is_null()).map(|s| crate::suggest::run(&ctx, s, &|at| {
@@ -529,31 +644,45 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
         Ok(hits)
     })).transpose()?;
     let min_score = o.get("min_score").map(|m| m.as_f64().map(|m| m as f32).ok_or_else(|| EsError::parse("[min_score] must be a number"))).transpose()?;
+    let untracked = page.kind == Paging::Moment && o.get("track_total_hits") == Some(&json!(false));
+    let place = |k: &Key| match k.value { KeyValue::Number(n) => n, _ => 0 };
+    let in_order = page.kind != Paging::No && !by_score && sort.iter().all(|s| matches!(s.by, By::Place) && !s.desc) && after.as_ref().is_none_or(|a| a.iter().all(|k| place(k) == place(&a[0])))
+        && !show_score && !name_scores && min_score.is_none() && agg_spec.is_none() && post.is_none() && collapse.is_none() && !given("suggest") && from == 0 && size > 0 && (page.total.is_some() || untracked);
     let window = again.iter().map(|r| r.window).max().unwrap_or(0);
     let mut collect = Collect { limit: if size == 0 { 0 } else { window.max(from + size) }, group: collapse.as_ref().map(|c| c.by.clone()), after, keep_all: agg_spec.is_some(), need_score: (show_score && size > 0) || min_score.is_some(), min_score, sort };
 
-    let mut fruits = searcher.search(&*query, &collect)?;
-    ctx.check_failed()?;
-    let mut aggregations = None;
-    if let Some(spec) = agg_spec {
-        aggregations = Some(aggs::run(&ctx, spec, &by_segment(searcher, &mut fruits)?)?);
-    }
-    if let Some(post) = post {
-        collect.keep_all = false;
-        fruits = searcher.search(&*within(query, post), &collect)?;
-    }
-    ctx.check_failed()?;
-    let total: u64 = fruits.iter().map(|f| f.total).sum();
-    let mut max_score = fruits.iter().map(|f| f.max_score).fold(0.0, f32::max);
-    if let Some(doc) = fruits.iter().find_map(|f| f.many) { return Err(EsError::bad(format!("failed to extract doc:{doc}, the grouping field must be single valued"))) }
-    let mut hits: Vec<Hit> = fruits.into_iter().flat_map(|f| f.hits).collect();
-    hits.sort_by(|a, b| compare(a, b, &collect.sort));
-    if collapse.is_some() { let mut seen = HashSet::new(); hits.retain(|h| seen.insert(h.group.clone())); hits.truncate(collect.limit) }
-    if !again.is_empty() && !hits.is_empty() {
-        hits.truncate(collect.limit);
-        for r in &again { r.apply(searcher, &mut hits)? }
-        max_score = hits[0].score;
-    }
+    let (mut aggregations, mut max_score, mut hits);
+    (aggregations, max_score) = (None, 0.0);
+    let total = if in_order {
+        hits = next_in_order(searcher, &*query, collect.after.as_ref().map(|a| place(&a[0])), size, collect.sort.len())?;
+        ctx.check_failed()?;
+        page.total.unwrap_or(0)
+    } else {
+        let mut fruits = searcher.search(&*query, &collect)?;
+        ctx.check_failed()?;
+        if let Some(spec) = agg_spec {
+            aggregations = Some(aggs::run(&ctx, spec, &by_segment(searcher, &mut fruits)?)?);
+        }
+        if let Some(post) = post {
+            collect.keep_all = false;
+            fruits = searcher.search(&*within(query, post), &collect)?;
+        }
+        ctx.check_failed()?;
+        let total: u64 = fruits.iter().map(|f| f.total).sum();
+        max_score = fruits.iter().map(|f| f.max_score).fold(0.0, f32::max);
+        if let Some(doc) = fruits.iter().find_map(|f| f.many) { return Err(EsError::bad(format!("failed to extract doc:{doc}, the grouping field must be single valued"))) }
+        hits = fruits.into_iter().flat_map(|f| f.hits).collect();
+        hits.sort_by(|a, b| compare(a, b, &collect.sort));
+        if collapse.is_some() { let mut seen = HashSet::new(); hits.retain(|h| seen.insert(h.group.clone())); hits.truncate(collect.limit) }
+        if !again.is_empty() && !hits.is_empty() {
+            hits.truncate(collect.limit);
+            for r in &again { r.apply(searcher, &mut hits)? }
+            max_score = hits[0].score;
+        }
+        total
+    };
+    page.after = hits.get((from + size).min(hits.len()).wrapping_sub(1)).map(|h| h.keys.clone()).or(collect.after.take());
+    if !untracked { page.total = Some(total) }
     let hits: Vec<Hit> = hits.into_iter().skip(from).take(size).collect();
 
     let at: Vec<DocAddress> = hits.iter().map(|h| h.addr).collect();
@@ -561,12 +690,12 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let mut out = vec![];
     for ((h, matched), mut hit) in hits.iter().zip(matched).zip(show.hits(index, mapping, searcher, &at)?) {
         hit["_score"] = if show_score { single(h.score) } else { Value::Null };
-        if !by_score { hit["sort"] = h.keys.iter().zip(&collect.sort).map(|(k, s)| sort_json(k, s)).collect() }
+        if !by_score { hit["sort"] = h.keys.iter().zip(&collect.sort).take(shown_keys).map(|(k, s)| sort_json(k, s)).collect() }
         matched.show(&mut hit);
         for (i, names) in &inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names)? }
         if let (Some(c), Some(g)) = (&collapse, &h.group) {
             if *g != KeyValue::None { hit["fields"][&c.name] = json!([c.value(g)]); }
-            for (name, inner) in &c.inner { hit["inner_hits"][name] = json!({"hits": run(index, mapping, searcher, &c.within(inner, g, &asked, o.get("post_filter"), name_scores), only)?["hits"]}); }
+            for (name, inner) in &c.inner { hit["inner_hits"][name] = json!({"hits": run(index, mapping, searcher, &c.within(inner, g, &asked, o.get("post_filter"), name_scores), only, &mut Page::default())?["hits"]}); }
         }
         if yes("explain") { hit["_explanation"] = crate::explain::explain(&ctx, &asked, h.addr)?; }
         out.push(hit);
@@ -757,18 +886,4 @@ mod tests {
     }
     #[test]
     fn globs() { assert!(glob("a*c", "abbc") && glob("*", "") && glob("*.id", "x.y.id") && !glob("a*c", "abcd")); }
-}
-
-/// Ids of every record matching a query.
-pub fn ids(index: &Index, query: &Value) -> Res<Vec<String>> {
-    index.refresh()?;
-    let (mapping, searcher) = (index.mapping(), index.searcher());
-    let ctx = Ctx::new(index, &mapping, &searcher, None);
-    ctx.unscored.set(true);
-    let mut out = vec![];
-    for (seg, docs) in matching(&searcher, &*ctx.query(query)?)?.into_iter().enumerate() {
-        for d in &docs { out.push(index.source(&searcher, DocAddress::new(seg as u32, d))?.0) }
-    }
-    ctx.check_failed()?;
-    Ok(out)
 }

@@ -47,7 +47,7 @@ def sources(r): return [h.get('_source') for h in r['hits']['hits']]
 def ordered(r): return [[h['_id'], h['sort']] for h in r['hits']['hits']]
 def whole(r):
     """Everything in the answer except what depends on the server."""
-    if isinstance(r, dict): return {k: whole(v) for k, v in r.items() if k not in ('took', '_shards', '_index', 'terminated_early')}
+    if isinstance(r, dict): return {k: whole(v) for k, v in r.items() if k not in ('took', '_shards', '_index', 'terminated_early', '_scroll_id', 'pit_id')}
     return [whole(v) for v in r] if isinstance(r, list) else r
 def aggs(r): return r['aggregations']
 def written(r): return {k: r.get(k) for k in ('_id', '_version', 'result')}
@@ -191,6 +191,15 @@ search('option: _source false', {'query': mm, 'sort': SORT, 'size': 3, '_source'
 search('option: post_filter', {'query': mm, 'post_filter': {'term': {'category': 'Toys'}}, 'aggs': {'c': {'terms': {'field': 'category'}}}}, lambda r: [total(r), aggs(r)])
 search('option: min_score', {'query': mm, 'min_score': 3}, ranked)
 search('option: size 0', {'size': 0}, ranked)
+case('option: scroll, the first page', 'POST', f'{P}/_search?scroll=1m', {'query': mm, 'sort': SORT, 'size': 5, 'aggs': {'c': {'terms': {'field': 'category'}}}}, whole)
+for name, more in {'size 0': {'size': 0}, 'from': {'from': 5}, 'search_after': {'sort': ['id'], 'search_after': ['5']}, 'collapse': {'collapse': {'field': 'brand'}}, 'track_total_hits': {'track_total_hits': False}, 'too large': {'size': 10001}}.items(): case(f'option: scroll with {name}', 'POST', f'{P}/_search?scroll=1m', more)
+case('option: scroll for too long', 'POST', f'{P}/_search?scroll=2d', {})
+case('option: the next page of no scroll', 'POST', '/_search/scroll', {})
+case('option: a scroll that never was', 'POST', '/_search/scroll', {'scroll_id': 'nope'})
+case('option: slice without a scroll', 'POST', f'{P}/_search', {'slice': {'id': 0, 'max': 2}})
+case('option: slice by a field', 'POST', f'{P}/_search?scroll=1m', {'slice': {'field': 'stock', 'id': 0, 'max': 2}}, supported=False)
+case('option: point in time without keep_alive', 'POST', f'{P}/_pit')
+case('option: _shard_doc', 'POST', f'{P}/_search', {'sort': ['price', '_shard_doc'], 'size': 3}, ids)
 search('option: window over 10,000', {'from': 9999, 'size': 10}, ok)
 search('option: sort by text', {'sort': ['title']}, ok)
 search('option: sort by an unmapped field', {'sort': ['nope']}, ok)
@@ -303,10 +312,22 @@ case('doc: DELETE again', 'DELETE', f'{I}/_doc/1', None, lambda r: r['result'])
 case('doc: PUT after DELETE', 'PUT', f'{I}/_doc/1', {'n': 1}, lambda r: r['result'])
 case('doc: odd id', 'PUT', f'{I}/_doc/a%2Fb%20c%C3%A9', {'n': 1}, written)
 shown('odd id', 'a%2Fb%20c%C3%A9')
-case('doc: _update_by_query', 'POST', f'{I}/_update_by_query', {'query': {'match_all': {}}}, supported=False)
+case('doc: _update_by_query', 'POST', f'{I}/_update_by_query?refresh=true', {'query': {'match': {'name': 'chair'}}}, whole)
+case('doc: _update_by_query, version', 'GET', f'{I}/_doc/17', None, lambda r: [r['_version'], r['_source']])
+case('doc: _update_by_query with a script', 'POST', f'{I}/_update_by_query', {'script': 'ctx._source.n = 1', 'query': {'term': {'n': -1}}}, supported=False)
+case('doc: _update_by_query, throttled', 'POST', f'{I}/_update_by_query?requests_per_second=5', {'query': {'term': {'n': -1}}}, supported=False)
+case('doc: _delete_by_query without a query', 'POST', f'{I}/_delete_by_query', {})
 case('doc: arrays of objects', 'PUT', f'{I}/_doc/30?refresh=true', {'items': [{'sku': 'a', 'qty': 1}, {'sku': 'b', 'qty': 9}]}, written)
 finds('arrays of objects are flattened', {'bool': {'must': [{'term': {'items.sku.keyword': 'a'}}, {'term': {'items.qty': 9}}]}})
 
+case('doc: _reindex', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things', 'query': {'exists': {'field': 'n'}}}, 'dest': {'index': 'copy'}}, whole)
+case('doc: _reindex again', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things'}, 'dest': {'index': 'copy', 'op_type': 'create'}, 'conflicts': 'proceed'}, whole)
+case('doc: _reindex, by version', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things', '_source': ['name']}, 'dest': {'index': 'copy', 'version_type': 'external_gte'}}, lambda r: [r['updated'], r['version_conflicts']])
+case('doc: _reindex, what it copied', 'POST', '/copy/_search', {'size': 100, 'sort': [{'name.keyword': {'order': 'asc', 'unmapped_type': 'keyword'}}, '_doc'], 'version': True}, lambda r: sorted([h['_id'], h['_version'] if h['_id'] not in ('1', '3') else 'was deleted once', h['_source']] for h in r['hits']['hits']))
+case('doc: _reindex into itself', 'POST', '/_reindex', {'source': {'index': 'things'}, 'dest': {'index': 'things'}})
+case('doc: _reindex from a pattern', 'POST', '/_reindex', {'source': {'index': 'thing*'}, 'dest': {'index': 'copy'}}, supported=False)
+case('doc: _reindex, remote', 'POST', '/_reindex', {'source': {'index': 'things', 'remote': {'host': 'http://localhost:1'}}, 'dest': {'index': 'copy'}}, supported=None)
+case('doc: the copy goes', 'DELETE', '/copy')
 # ---- the rest of the API --------------------------------------------------------------------------------------------
 case('api: _count', 'POST', f'{P}/_count', {'query': {'term': {'category': 'Toys'}}}, lambda r: r['count'])
 case('api: _count everything', 'GET', f'{P}/_count', None, lambda r: r['count'])
@@ -339,11 +360,8 @@ case('doc: strict mapping, unknown field', 'PUT', '/strict/_doc/1', {'b': 1})
 case('index: dynamic false', 'PUT', '/loose', {'mappings': {'dynamic': False, 'properties': {'a': {'type': 'keyword'}}}})
 case('doc: dynamic false, unknown field', 'PUT', '/loose/_doc/1?refresh=true', {'a': 'x', 'b': 1}, written)
 finds('dynamic false, not searchable', {'term': {'b': 1}}, '/loose')
-case('api: scroll', 'POST', f'{P}/_search?scroll=1m', {'size': 2}, supported=False)
-case('api: point in time', 'POST', f'{P}/_pit?keep_alive=1m', supported=False)
 case('api: _aliases', 'POST', '/_aliases', {'actions': [{'add': {'index': 'things', 'alias': 'al'}}]}, supported=False)
 case('api: _index_template', 'PUT', '/_index_template/t1', {'index_patterns': ['tt-*'], 'template': {'mappings': {'properties': {'a': {'type': 'keyword'}}}}}, supported=False)
-case('api: _reindex', 'POST', '/_reindex', {'source': {'index': 'things'}, 'dest': {'index': 'copy'}}, supported=False)
 case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
 case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
 for t in ('search_as_you_type', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
