@@ -1,6 +1,6 @@
 # Speir for Node.js
 
-Save records and search them with [Speir](../README.md). Typed, no dependencies, Node.js 22 or newer.
+Save records and search them with [Speir](https://github.com/tasmith039/speir), a small search server. Typed, no dependencies, Node.js 22 or newer.
 
 ```ts
 import { Speir } from 'speir';
@@ -139,7 +139,7 @@ await mails.put('1', { data: file.toString('base64') });
 (await mails.get('1'))?.html;
 ```
 
-If the function throws, the record isn't saved, and `put` fails with the message of that error. `update` saves what you give it without using the processor. [examples/files](../examples/files) is a complete one for files of every kind, with a page to search and read them.
+If the function throws, the record isn't saved, and `put` fails with the message of that error. `update` saves what you give it without using the processor. [examples/files](https://github.com/tasmith039/speir/tree/main/examples/files) is a complete one for files of every kind, with a page to search and read them.
 
 **Links.** If the file is somewhere else, save a link to it and let the processor open it. `links` opens only what's in the folders you list, also after a redirect, and sends each folder its own headers:
 

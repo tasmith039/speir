@@ -1,8 +1,15 @@
 {
   "name": "speir",
   "version": "0.1.0",
-  "private": true,
   "description": "Search your records from Node.js with Speir",
+  "keywords": ["search", "full-text", "search-engine", "elasticsearch", "client", "typescript"],
+  "homepage": "https://github.com/tasmith039/speir#readme",
+  "bugs": "https://github.com/tasmith039/speir/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tasmith039/speir.git",
+    "directory": "node"
+  },
   "license": "MIT",
   "type": "module",
   "exports": {

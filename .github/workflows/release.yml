@@ -1,0 +1,86 @@
+# Make a release on GitHub with a tag like v0.2.0, and this publishes that version: the server as a Docker image, for
+# Intel and ARM, and the Node.js library on npm. The tag decides the version, so there's nothing to change in the files.
+# A tag like v0.2.0-beta.1 is published as "next" instead of "latest".
+#
+# To try all of it without publishing, run it by hand: Actions > Release > Run workflow.
+#
+# npm knows this file by its name, and takes packages from it without a password: https://docs.npmjs.com/trusted-publishers
+name: Release
+on:
+  release: { types: [published] }
+  workflow_dispatch:
+permissions: { contents: read }
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs: { version: '${{ steps.tag.outputs.version }}', channel: '${{ steps.tag.outputs.channel }}' }
+    steps:
+      - id: tag
+        env: { TAG: "${{ github.event.release.tag_name || 'v0.0.0-test' }}" }
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::The tag has to look like v0.2.0, not $TAG"; exit 1; }
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          [[ "$TAG" == *-* ]] && echo channel=next >> "$GITHUB_OUTPUT" || echo channel=latest >> "$GITHUB_OUTPUT"
+
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  image:
+    needs: [version, tests]
+    strategy: { matrix: { include: [{ arch: amd64, runner: ubuntu-latest }, { arch: arm64, runner: ubuntu-24.04-arm }] } }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions: { contents: read, packages: write }
+    env: { VERSION: '${{ needs.version.outputs.version }}', ARCH: '${{ matrix.arch }}' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          sed -i '/^name = "speir"$/{n;s/.*/version = "'"$VERSION"'"/}' Cargo.toml Cargo.lock
+          docker build -t "$IMAGE:$VERSION-$ARCH" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.version=$VERSION" \
+            --label org.opencontainers.image.licenses=MIT --label "org.opencontainers.image.description=A micro Elasticsearch for small apps" .
+      - name: Save a record in it, and find that again
+        run: |
+          docker run -d --name speir -p 127.0.0.1:9200:9200 --memory 512m "$IMAGE:$VERSION-$ARCH"
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:9200 | jq -e --arg v "$VERSION" '.version.build_hash == $v'
+          curl -fsS -H 'content-type: application/json' 'http://127.0.0.1:9200/books/_doc/1?refresh=true' -d '{"title": "A Wizard of Earthsea"}'
+          curl -fsS 'http://127.0.0.1:9200/books/_search?q=wizard' | jq -e '.hits.total.value == 1'
+      - name: Push
+        if: github.event_name == 'release'
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION-$ARCH"
+
+  # One name for both, so that everyone gets the one for their own computer.
+  image-names:
+    if: github.event_name == 'release'
+    needs: [version, image]
+    runs-on: ubuntu-latest
+    permissions: { packages: write }
+    env: { VERSION: '${{ needs.version.outputs.version }}', CHANNEL: '${{ needs.version.outputs.channel }}', TOKEN: '${{ github.token }}' }
+    steps:
+      - run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:$CHANNEL" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+
+  # Last, because a version on npm is there forever.
+  npm:
+    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.image-names.result == 'success' || github.event_name != 'release') }}
+    needs: [version, tests, image, image-names]
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write } # With the second one, npm sees where it comes from.
+    env: { VERSION: '${{ needs.version.outputs.version }}', CHANNEL: '${{ needs.version.outputs.channel }}' }
+    defaults: { run: { working-directory: node } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, registry-url: 'https://registry.npmjs.org', package-manager-cache: false }
+      - run: npm ci --ignore-scripts
+      - run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      - run: npm publish --tag "$CHANNEL" ${{ github.event_name != 'release' && '--dry-run' || '' }}

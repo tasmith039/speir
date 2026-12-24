@@ -1,0 +1,26 @@
+name: Tests
+on:
+  push: { branches: [main], paths-ignore: ['**.md'] }
+  pull_request:
+  workflow_call: # By release.yml.
+permissions: { contents: read }
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: tests/compat.py
+      - run: tests/access.py
+      - run: tests/process.py
+      - run: tests/crash.py
+      - run: npm ci && npm test
+        working-directory: node
+      - run: npm ci && npm test
+        working-directory: examples/files
