@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Files</title>
+<link rel="icon" href="data:,">
 <style>
   :root { color-scheme: light dark; --line: light-dark(#ddd, #3a3a3a); --quiet: light-dark(#666, #a0a0a0); --chosen: light-dark(#e8effa, #26344a); --back: light-dark(#fff, #1b1b1b); --desk: light-dark(#f3f3f3, #111) }
   * { box-sizing: border-box }
@@ -30,12 +31,19 @@
   #about p:empty { display: none }
   #actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px !important }
   #actions a, #actions button { font: inherit; color: LinkText; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline }
-  #view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--desk); overflow: auto }
+  #view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--desk); overflow: auto }
   #view iframe { width: 100%; height: 100%; border: 0; background: #fff }
   #view img, #view video { max-width: 100%; max-height: 100% }
   #view img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 / 20px 20px }
   #view .card { text-align: center; color: var(--quiet); padding: 24px; max-width: 460px }
   #view .card b { display: block; font-size: 40px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere }
+  .stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab } .stage:active { cursor: grabbing } .stage:focus-visible { outline: 2px solid Highlight; outline-offset: -2px }
+  #view .stage img { position: absolute; max-width: none; max-height: none; background: #fff; user-select: none } .stage canvas { display: block }
+  .tools, .sheets { position: absolute; display: flex; gap: 6px } .tools { top: 12px; right: 12px } .sheets { bottom: 0; left: 0; right: 0; gap: 0; overflow-x: auto; background: var(--back); border-top: 1px solid var(--line) }
+  .tools button, .sheets button { font: inherit; font-size: 13px; color: inherit; background: var(--back); border: 1px solid var(--line); border-radius: 8px; padding: 4px 11px; cursor: pointer; white-space: nowrap } .sheets button { border-width: 0 1px 0 0; border-radius: 0; padding: 8px 16px } .sheets button[aria-pressed=true] { background: var(--chosen); font-weight: 600 }
+  .stage:has(~ .sheets:not([hidden])) { bottom: 36px }
+  .legend { position: absolute; top: 12px; left: 16px; margin: 0; padding: 0; list-style: none; font-size: 13px } .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px } .night { color: #efefef } .night .tools { color: light-dark(#1a1a1a, #efefef) }
+  .layers { position: absolute; left: 16px; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 14px; font-size: 13px; pointer-events: none } .layers input { width: min(460px, 60%); pointer-events: auto }
   body.over { outline: 3px dashed Highlight; outline-offset: -6px }
   [hidden] { display: none !important }
   @media (max-width: 700px) { body { grid-template: auto auto 34% 1fr / 1fr } #list, #kinds { border-right: 0 } #list { border-bottom: 1px solid var(--line) } #kinds { flex-wrap: nowrap; overflow-x: auto } #kinds button { flex: none } main { grid-column: 1; grid-row: 4 } header { flex-wrap: wrap } }
@@ -56,10 +64,11 @@
   <div id="about" hidden><h1></h1><p id="who"></p><p id="with"></p><p id="note"></p><p id="actions"></p></div>
   <div id="view"></div>
 </main>
+<script type="importmap">{ "imports": { "three": "/three.module.js" } }</script>
 <script>
 const $ = (id) => document.getElementById(id);
 const make = (tag, properties = {}, ...inside) => { const e = Object.assign(document.createElement(tag), properties); e.append(...inside); return e; };
-const KINDS = { mail: ['Mail', 'Mail'], document: ['Document', 'Documents'], slides: ['Slides', 'Slides'], sheet: ['Sheet', 'Sheets'], pdf: ['PDF', 'PDFs'], drawing: ['Drawing', 'Drawings'], text: ['Text', 'Text'], picture: ['Picture', 'Pictures'], sound: ['Sound', 'Sound'], video: ['Video', 'Videos'], event: ['Appointment', 'Appointments'], contact: ['Contact', 'Contacts'], other: ['File', 'Other'] };
+const KINDS = { mail: ['Mail', 'Mail'], document: ['Document', 'Documents'], slides: ['Slides', 'Slides'], sheet: ['Sheet', 'Sheets'], pdf: ['PDF', 'PDFs'], drawing: ['Drawing', 'Drawings'], model: ['3D', '3D'], text: ['Text', 'Text'], picture: ['Picture', 'Pictures'], sound: ['Sound', 'Sound'], video: ['Video', 'Videos'], event: ['Appointment', 'Appointments'], contact: ['Contact', 'Contacts'], other: ['File', 'Other'] };
 const when = (d) => d ? new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const size = (n) => n === undefined ? '' : n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`;
 const people = (list) => list.map((p) => p.name).join(', ');
@@ -106,7 +115,7 @@ function open(id, record) {
   document.querySelector(`[data-id="${id}"]`)?.setAttribute('aria-current', 'true');
   $('about').querySelector('h1').textContent = nameOf(record);
   $('who').textContent = [record.from && `From ${record.from.name}`, record.to?.length && `to ${people(record.to)}`, record.title && record.title !== nameOf(record) && record.title, nameOf(record) !== record.file && !record.from && record.file, when(record.date), size(record.size)].filter(Boolean).join(' · ');
-  $('with').textContent = record.attachments?.length ? 'Attached: ' + record.attachments.map((a) => a.name).join(', ') : '';
+  $('with').textContent = record.attachments?.length ? 'Attached: ' + record.attachments.map((a) => a.name).join(', ') : record.facts ?? '';
   $('note').textContent = record.note ? record.note + '.' : '';
   const at = `/files/${id}`;
   // Only web addresses: a link that starts with javascript: would run.
@@ -132,10 +141,30 @@ function open(id, record) {
   });
   $('actions').replaceChildren(...actions);
   $('about').hidden = false;
-  view(show(record, { at, original, paper, link }));
+  if (record.show === 'drawing' || record.show === 'model') viewer(record, at);
+  else view(show(record, { at, original, paper, link }));
 }
 
-const view = (...what) => $('view').replaceChildren(...what);
+let stop = () => {};
+let views = 0;
+function view(...what) { views++; stop(); stop = () => {}; $('view').replaceChildren(...what); }
+
+/** Drawings and 3D files, which take a script of their own. Somebody may have opened something else before it's there. */
+async function viewer(record, at) {
+  view(make('div', { className: 'card' }, 'Opening it…'));
+  const mine = views;
+  const place = make('div');
+  place.style.cssText = 'position: absolute; inset: 0';
+  try {
+    const { drawing, model } = await import('/viewer.js');
+    if (mine !== views) return;
+    $('view').prepend(place);
+    const done = await (record.show === 'drawing' ? drawing(place, `${at}/look`, record.sheets) : model(place, `${at}/look`));
+    if (mine !== views) return done();
+    stop = done;
+    $('view').querySelector('.card')?.remove();
+  } catch (e) { if (mine === views) view(card(record, /webgl/i.test(e.message) ? 'This browser can\'t show 3D.' : e.message)); }
+}
 
 function show(record, { at, original, paper, link }) {
   if (record.show === 'page') return page(at);

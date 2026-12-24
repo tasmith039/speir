@@ -10,6 +10,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join, relative } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { BulkError, Speir, SpeirError } from '../../node/src/index.ts'; // In your own app: from 'speir'
 import { links } from '../../node/src/processor.ts';
 import { TABS } from './grid.ts';
@@ -131,8 +133,8 @@ async function send(request: IncomingMessage, response: ServerResponse, id: stri
 }
 
 /** Asks the processor, which is the only one that talks to LibreOffice. */
-async function ask(record: Upload): Promise<{ ready?: boolean; pdf?: string }> {
-  const answer = await fetch(PROCESSOR, { method: 'POST', body: JSON.stringify({ pipeline: 'pdf', docs: [{ _source: record }] }), signal: AbortSignal.timeout(300_000) });
+async function ask(pipeline: 'pdf' | 'look', record: Upload & { sheet?: number }): Promise<{ ready?: boolean; pdf?: string; look?: string }> {
+  const answer = await fetch(PROCESSOR, { method: 'POST', body: JSON.stringify({ pipeline, docs: [{ _source: record }] }), signal: AbortSignal.timeout(300_000) });
   const { docs, error } = await answer.json() as any;
   if (error || docs[0].error) throw new Problem((error ?? docs[0].error).reason);
   return docs[0]._source;
@@ -146,15 +148,37 @@ async function exact(response: ServerResponse, id: string, record: Saved) {
   let pdf = record.link ? undefined : await readFile(kept).catch(() => undefined);
   if (!pdf) {
     const data = record.link ? (await open(record.link)).data : await readFile(original(id));
-    pdf = Buffer.from((await ask({ file: record.file, data: data.toString('base64') })).pdf!, 'base64');
+    pdf = Buffer.from((await ask('pdf', { file: record.file, data: data.toString('base64') })).pdf!, 'base64');
     if (!record.link) await writeFile(kept, pdf);
   }
   response.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-cache' }).end(pdf);
 }
 
+/** A sheet of a drawing, or the triangles of a 3D file. Those are made once too, and kept small. */
+async function look(response: ServerResponse, id: string, record: Saved, sheet: number) {
+  if (record.show !== 'model' && !(record.show === 'drawing' && record.sheets?.[sheet])) throw new Problem('There is no such view of this file');
+  const kept = `${original(id)}.look${sheet}`;
+  let packed = record.link ? undefined : await readFile(kept).catch(() => undefined);
+  if (!packed) {
+    const data = record.link ? (await open(record.link)).data : await readFile(original(id));
+    packed = await promisify(gzip)(Buffer.from((await ask('look', { file: record.file, data: data.toString('base64'), sheet })).look!, 'base64'), { level: 4 });
+    if (!record.link) await writeFile(kept, packed);
+  }
+  response.writeHead(200, {
+    'content-type': record.show === 'drawing' ? 'image/svg+xml' : 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': packed.length,
+    'content-security-policy': 'sandbox; default-src \'none\'; style-src \'unsafe-inline\'', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-cache',
+  }).end(packed);
+}
+
+/** What the page needs to show drawings and 3D files. It only asks for them when there is one. */
+const SCRIPTS: Record<string, string> = {
+  '/viewer.js': 'viewer.js', '/three.module.js': 'node_modules/three/build/three.module.js', '/three.core.js': 'node_modules/three/build/three.core.js',
+  '/OrbitControls.js': 'node_modules/three/examples/jsm/controls/OrbitControls.js',
+};
+
 let office: { ready: Promise<boolean>; until: number } | undefined;
 const officeReady = () => {
-  if (!office || office.until < Date.now()) office = { ready: ask({}).then((a) => !!a.ready, () => false), until: Date.now() + 10_000 };
+  if (!office || office.until < Date.now()) office = { ready: ask('pdf', {}).then((a) => !!a.ready, () => false), until: Date.now() + 10_000 };
   return office.ready;
 };
 
@@ -166,6 +190,8 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
 
   if (request.method === 'GET' && url.pathname === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, 'page.html')));
+  } else if (request.method === 'GET' && SCRIPTS[url.pathname]) {
+    response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'gzip', 'cache-control': 'max-age=3600' }).end(await promisify(gzip)(await readFile(join(import.meta.dirname, SCRIPTS[url.pathname]!))));
   } else if (request.method === 'GET' && url.pathname === '/search') {
     const text = url.searchParams.get('q')?.trim();
     const kind = url.searchParams.getAll('kind') as Saved['kind'][];
@@ -173,7 +199,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       ...(text ? { text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true } : { sort: '-date' }),
       ...(kind.length && { where: { kind } }),
       counts: { kind: 20 },
-      select: ['file', 'kind', 'title', 'show', 'exact', 'note', 'size', 'date', 'from', 'to', 'attachments', 'link'], // Not the HTML and the text of every result.
+      select: ['file', 'kind', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link'], // Not the HTML and the text of every result.
       size: 100,
     }), officeReady()]);
     json(200, { total: page.total, kinds: page.counts.kind, exact, hits: page.hits });
@@ -183,11 +209,12 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!record) throw new Problem('There is no such file');
     if (request.method === 'DELETE') {
       await files.delete(id, { refresh: true });
-      await Promise.all([original(id), `${original(id)}.pdf`].map((f) => rm(f, { force: true })));
+      await Promise.all(['', '.pdf', ...(record.sheets ?? ['']).map((_, i) => `.look${i}`)].map((end) => original(id) + end).map((f) => rm(f, { force: true })));
       return json(200, { id });
     }
     if (view === 'page') show(response, record, url.searchParams.has('pictures'));
     else if (view === 'exact') await exact(response, id, record);
+    else if (view === 'look') await look(response, id, record, Number(url.searchParams.get('sheet')) || 0);
     else if (view === 'original') await send(request, response, id, record, url.searchParams.has('save'));
     else throw new Problem('There is no such view');
   } else if (request.method === 'POST' && url.pathname === '/files') {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { nameFor, type Preview, read } from './read.ts';
-import { DANGEROUS, HEIC, HOSTILE, makeExcel, makeMessage, makePdf, makeSlides, makeWord, paragraph, PICTURE, wordPicture } from './sample.ts';
+import { look, nameFor, type Preview, read } from './read.ts';
+import { DANGEROUS, dxfLine, dxfText, GCODE, HEIC, HOSTILE, make3mf, makeDxf, makeExcel, makeMessage, makePdf, makeSlides, makeStep, makeStl, makeWord, mesh3mf, paragraph, PICTURE, wordPicture } from './sample.ts';
 
 const open = async (name: string, data: Buffer | string) => read(await nameFor(name, Buffer.from(data)), Buffer.from(data));
 const plain = ({ html: _, ...rest }: Preview) => rest;
@@ -165,8 +165,81 @@ test('text in any encoding, JSON on one line, and Markdown', async () => {
   assert.deepEqual(await open('some.thing', Buffer.from([1, 2, 0, 3])), { kind: 'other', show: 'none', text: '' });
 });
 
+/** What viewer.js gets. */
+const shapes = async (name: string, data: Buffer) => {
+  const packed = await look(name, data);
+  const length = packed.readUInt32LE(0);
+  const { parts, ...rest } = JSON.parse(packed.toString('utf8', 4, 4 + length));
+  const numbers = (p?: [number, number]) => p && Array.from({ length: p[1] }, (_, i) => Number(packed.readFloatLE(4 + length + p[0] + i * 4).toFixed(3)));
+  return { ...rest, parts: parts.map((p: any) => ({ ...p, points: numbers(p.points) })) };
+};
+
+test('drawings: each sheet, what is written on it, and how large it is', async () => {
+  const file = makeDxf({
+    header: '9|$TITLE|1|Roof plan|', blocks: { WINDOW: dxfLine(0, 0, 10, 0) + dxfText('W1') },
+    model: `${dxfLine(0, 0, 100, 50)}0|INSERT|2|WINDOW|8|walls|10|20|20|10|50|90|${dxfText('Ridge %%c12')}0|CIRCLE|8|walls|10|50|20|25|40|5|0|MTEXT|8|notes|10|5|20|9|40|2|1|{\\fArial;Two}\\Plines|`,
+    sheets: { 'A-01': `${dxfLine(0, 0, 5, 5)}${dxfText('Section <A>')}`, Empty: '' },
+  });
+  assert.deepEqual(await open('plan.dxf', file), { kind: 'drawing', show: 'drawing', sheets: ['Model', 'A-01'], title: 'Roof plan', facts: '100 × 50 mm', text: 'Roof plan\nW1\nRidge Ø12\nTwo\nlines\nSection <A>' });
+  const [model, sheet] = await Promise.all([0, 1].map(async (n) => (await look('plan.dxf', file, n)).toString()));
+  assert.match(model!, /^<svg [^>]*viewBox="0 0 104000 54000"/);
+  assert.match(model!, /M2000 52000l100000-50000M22000 42000l0-10000/); // The block is turned.
+  assert.match(sheet!, />Section &lt;A&gt;</);
+  await assert.rejects(look('plan.dxf', file, 2), /no such sheet/);
+});
+
+test('drawings with only 3D shapes say so', async () => {
+  const { show, note } = await open('part.dxf', makeDxf({ model: '0|3DSOLID|8|0|1|x|' }));
+  assert.deepEqual([show, note], ['none', 'It only has 3D shapes, in a form that only a CAD program can show']);
+});
+
+test('3D files: how large they are, and their parts, names and colors', async () => {
+  assert.deepEqual(await open('foot.stl', makeStl([10, 20, 30])), { kind: 'model', show: 'model', text: '', facts: '10 × 20 × 30 (usually mm)' });
+  assert.equal((await open('foot.stl', makeStl([10, 20, 30], 'Lamp foot'))).text, 'Lamp foot');
+  assert.deepEqual(await open('bracket.step', makeStep([10, 20, 30], 'Bracket')), { kind: 'model', show: 'model', text: 'Bracket', facts: '10 × 20 × 30 mm' });
+  const square = 'o Tile\nv 0 0 0\nv 4 0 0\nv 4 4 0\nv 0 4 0\nf 1 2 3 4\n';
+  assert.deepEqual(plain(await open('tile.obj', square)), { kind: 'model', show: 'model', text: 'Tile', facts: '4 × 4 × 0' });
+  assert.deepEqual((await shapes('tile.obj', Buffer.from(square))).parts[0].points, [0, 0, 0, 4, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 4, 0]);
+  assert.equal((await open('tile.off', 'OFF\n4 1 0\n0 0 0\n4 0 0\n4 4 0\n0 4 0\n4 0 1 2 3\n')).facts, '4 × 4 × 0');
+  assert.equal((await open('scan.ply', 'ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n1 2 3\n')).facts, '1 × 2 × 3 · 2 points');
+});
+
+test('3MF: parts that are there twice, in inches, with what the slicer knows', async () => {
+  const shade = `<object id="1" name="Shade">${mesh3mf([1, 2, 3])}</object><object id="2"><components><component objectid="1"/><component objectid="1" transform="1 0 0 0 1 0 0 0 1 4 0 0"/></components></object>`;
+  const settings = '<config><object id="2"><metadata key="name" value="Two shades"/><metadata key="extruder" value="2"/></object></config>';
+  const file = make3mf(shade, '<item objectid="2"/>', { 'Metadata/model_settings.config': settings, 'Metadata/project_settings.config': JSON.stringify({ filament_colour: ['#FFFFFF', '#FF8800'], printer_model: 'P1S' }), 'Metadata/slice_info.config': '<config><plate><metadata key="prediction" value="3900"/><metadata key="weight" value="12.5"/></plate></config>' }, 'inch');
+  const { text, ...rest } = await open('lamp.3mf', file);
+  assert.deepEqual(rest, { kind: 'model', show: 'model', title: 'Lamp', facts: '127 × 50.8 × 76.2 mm · 2 parts · P1S · 1 h 5 min · 12.5 g' });
+  for (const word of ['Lamp', 'Shade', 'Two shades', 'P1S']) assert.ok(text.includes(word), word);
+  const { parts, size } = await shapes('lamp.3mf', file);
+  assert.deepEqual([parts.length, parts[0].color, parts[0].points.length, size.from], [1, '#ff8800', 2 * 12 * 9, [0, 0, 0]]);
+});
+
+test('G-code: what is printed, layer by layer, without the line that cleans the nozzle', async () => {
+  assert.deepEqual(await open('square.gcode', GCODE), { kind: 'model', show: 'model', text: 'PETG\ngenerated by PrusaSlicer 2.9.2', facts: '20 × 20 × 0.4 mm · 2 layers · 1 h 2 min · 12.3 g · PETG' });
+  const { parts: [lines], legend } = await shapes('square.gcode', Buffer.from(GCODE));
+  assert.deepEqual([lines.layers, legend.map((l: any) => l.name)], [[12, 22], ['Outer wall', 'Infill', 'Other']]);
+  // For a milling machine, with half a circle.
+  const cut = await open('cut.nc', 'G20 G90\nG0 X1 Y0 Z1\nG1 Z-1 F10\nG1 X2\nG2 X4 Y0 I1 J0\n');
+  assert.match(cut.facts!, /^76\.2 × 25\.\d+ × 50\.8 mm$/);
+});
+
+test('CAD files that only their own program can read show the picture that came with them', async () => {
+  const dwg = Buffer.concat([Buffer.from('AC1032\0\0\0\0\0\0\0'), Buffer.alloc(200)]);
+  dwg.writeUInt32LE(100, 13);
+  Buffer.from('1f256d07d43628289d57ca3f9d44102b', 'hex').copy(dwg, 100);
+  dwg.writeUInt8(1, 120);
+  dwg.writeUInt8(6, 121);
+  dwg.writeUInt32LE(dwg.length, 122);
+  dwg.writeUInt32LE(PICTURE.length, 126);
+  const page = await open('plan.dwg', Buffer.concat([dwg, PICTURE]));
+  assert.ok(page.html!.includes(PICTURE.toString('base64')));
+  assert.match(page.note!, /small picture that came with the file/);
+  assert.deepEqual([(await open('part.sldprt', 'nothing')).show, (await open('house.skp', Buffer.concat([Buffer.from('SketchUp'), PICTURE]))).show], ['none', 'page']);
+});
+
 test('what a file is, when its name is wrong', async () => {
-  for (const [name, data, expected] of [['download', makePdf('x'), 'download.pdf'], ['old.doc', '{\\rtf1 hello}', 'old.doc.rtf'], ['9f3a', makeWord(paragraph('x')), '9f3a.docx'], ['plan.DOCX', makeWord(paragraph('x')), 'plan.DOCX'], ['notes', 'hello', 'notes'],
+  for (const [name, data, expected] of [['plan', makeDxf({ model: dxfLine(0, 0, 1, 1) }), 'plan.dxf'], ['part', makeStep([1, 1, 1], 'x'), 'part.step'], ['foot', makeStl([1, 1, 1], 'x'), 'foot.stl'], ['drawing', 'AC1032 and so on', 'drawing.dwg'], ['download', makePdf('x'), 'download.pdf'], ['old.doc', '{\\rtf1 hello}', 'old.doc.rtf'], ['9f3a', makeWord(paragraph('x')), '9f3a.docx'], ['plan.DOCX', makeWord(paragraph('x')), 'plan.DOCX'], ['notes', 'hello', 'notes'],
     ['export.xls', '<html><table><tr><td>1</td></tr></table></html>', 'export.xls.html'], ['new.doc', makeWord(paragraph('x')), 'new.doc.docx'], ['old.docx', makeMessage({ subject: 'x', from: ['a', 'b@c.d'] }), 'old.docx.doc'], ['mail.msg', makeMessage({ subject: 'x', from: ['a', 'b@c.d'] }), 'mail.msg']] as const) assert.equal(await nameFor(name, Buffer.from(data)), expected);
 });
 
@@ -180,12 +253,29 @@ test('nothing in a page can run or send, whatever it was made from', async () =>
   }
 });
 
+test('small files that ask for endless work are stopped', async () => {
+  const again = (n: number, inside: string) => `0|INSERT|2|${inside}|10|1|20|1|`.repeat(n);
+  const blocks = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`B${i}`, i ? again(10, `B${i - 1}`) : dxfLine(0, 0, 1, 1)]));
+  const objects = Array.from({ length: 14 }, (_, i) => `<object id="${i}">${i ? `<components>${`<component objectid="${i - 1}"/>`.repeat(10)}</components>` : mesh3mf([1, 1, 1])}</object>`).join('');
+  const files: Record<string, Buffer | string> = {
+    'itself.dxf': makeDxf({ blocks: { A: dxfLine(0, 0, 1, 1) + again(2, 'A') }, model: again(1, 'A') }), 'blocks.dxf': makeDxf({ blocks, model: again(1, 'B11') }), 'grid.dxf': makeDxf({ blocks, model: '0|INSERT|2|B0|70|32000|71|32000|44|1|45|1|' }),
+    'turns.dxf': makeDxf({ model: '0|ARC|10|0|20|0|40|1|50|0|51|1e300|' }), 'itself.3mf': make3mf('<object id="1"><components><component objectid="1"/><component objectid="1"/></components></object>', '<item objectid="1"/>'), 'parts.3mf': make3mf(objects, '<item objectid="13"/>'),
+    'deep.3mf': make3mf('<a>'.repeat(300_000), ''), 'large.3mf': make3mf('', '', { 'Metadata/x.config': Buffer.alloc(410_000_000) }), 'claims.off': 'OFF\n4000000000 4000000000 0\n0 0 0\n', 'claims.ply': 'ply\nformat binary_little_endian 1.0\nelement nothing 4000000000\nelement vertex 1\nproperty float x\nend_header\n1234',
+  };
+  for (const [name, file] of Object.entries(files)) {
+    const started = performance.now();
+    await read(name, Buffer.from(file)).catch((e) => assert.ok(e instanceof Error));
+    assert.ok(performance.now() - started < 10_000, `${name} took ${performance.now() - started} ms`);
+  }
+});
+
 test('damaged files are errors, and never hang', async (t) => {
   for (const say of ['log', 'error', 'warn'] as const) t.mock.method(console, say, () => {}); // The HEIC decoder says a lot.
   const whole: Record<string, Buffer> = {
     'a.docx': makeWord(paragraph('hello')), 'a.xlsx': makeExcel([{ name: 'a', rows: [['x', 1]] }]), 'a.pptx': makeSlides([{ lines: ['x'] }]), 'a.pdf': makePdf('hello'), 'a.eml': Buffer.from(mail('<p>x</p>')),
     'a.ics': Buffer.from(CALENDAR), 'a.vcf': Buffer.from(CONTACTS), 'a.heic': HEIC, 'a.tiff': await sharp({ create: { width: 20, height: 20, channels: 3, background: '#123' } }).tiff().toBuffer(), 'a.rtf': Buffer.from('{\\rtf1\\ansi{\\b hello}\\par x}'),
   };
+  Object.assign(whole, { 'a.dxf': makeDxf({ blocks: { A: dxfLine(0, 0, 1, 1) }, model: `${dxfLine(0, 0, 9, 9)}0|INSERT|2|A|10|1|20|1|70|3|71|3|44|2|45|2|0|ARC|10|0|20|0|40|5|50|10|51|90|`, sheets: { One: dxfText('x') } }), 'a.stl': makeStl([1, 2, 3]), 'b.stl': makeStl([1, 2, 3], 'x'), 'a.3mf': make3mf(`<object id="1">${mesh3mf([1, 2, 3])}</object>`, '<item objectid="1"/>'), 'a.gcode': Buffer.from(GCODE) });
   let seed = 7;
   const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
   for (const [name, file] of Object.entries(whole)) {

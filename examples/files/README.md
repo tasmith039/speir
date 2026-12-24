@@ -6,6 +6,8 @@ Drop files on a page, or give it links to them. Search what's in them, and look 
 docker compose up --build    # then open http://localhost:3000
 ```
 
+The first time takes a few minutes, because it also builds the program that reads AutoCAD files.
+
 To also see and search old Office files, and to see new ones as they look on paper, add LibreOffice. That's a download of 430 MB, and it uses 100 to 150 MB of memory:
 
 ```bash
@@ -27,11 +29,18 @@ docker compose --profile office up --build
 | `.heic` from iPhones, `.tiff` from scanners | The picture, made into a JPG |
 | `.mp3`, `.m4a`, `.wav`, `.ogg`, `.flac`, `.mp4`, `.webm`, `.mov` | A player, for what your browser can play |
 | Calendars `.ics`, contacts `.vcf` | A card for each |
+| CAD drawings `.dwg`, `.dxf` | Each sheet, to zoom in on. All the text in them is searched, with the names of the layers |
+| CAD parts `.step`, `.iges`, `.brep`, `.fcstd` | The part in 3D, to turn around, with its size. The names of the parts are searched |
+| 3D prints `.stl`, `.3mf`, `.obj`, `.ply`, `.amf`, `.off` | The same, in the colors of the filament if the file has them |
+| Sliced prints and CNC jobs `.gcode`, `.bgcode`, `.gcode.3mf`, `.nc` | What the machine does, layer by layer, with the time, weight and material |
+| SolidWorks, Inventor, SketchUp | The small picture that came with the file |
 | With LibreOffice: `.doc`, `.xls`, `.ppt`, Visio, Publisher, WordPerfect, and most of Apple's `.pages`, `.numbers` and `.key` | A PDF of it. Word, PowerPoint and Excel files of today have a button for this too |
 
 Any other file is saved with its name, date and size, and can be found and downloaded. So can one that's damaged, too large or protected with a password, with a note that says which.
 
-It finds words, not pictures of words: there's no text recognition, so a scan, a photo, a sound or a video is found by its name. It doesn't look inside `.zip` files, attachments and Outlook's `.pst` archives, and it can't draw CAD files.
+It finds words, not pictures of words: there's no text recognition, so a scan, a photo, a sound or a video is found by its name. It doesn't look inside `.zip` files, attachments and Outlook's `.pst` archives.
+
+Of CAD drawings, it leaves out 3D solids and parts made with add-ons such as AutoCAD Architecture, and says so. A STEP or FreeCAD assembly that only refers to other files shows nothing of those.
 
 ## Without Docker
 
@@ -43,6 +52,8 @@ node processor.ts &
 SPEIR_PROCESSORS=files=http://localhost:8080/ SPEIR_PROCESSOR_TIMEOUT=600 ../../target/release/speir &
 node app.ts ~/Documents      # saves every file in that folder first, except hidden ones
 ```
+
+For `.dwg` files, install [LibreDWG](https://www.gnu.org/software/libredwg/) (`brew install libredwg`), or start the processor with `DWG2DXF=/path/to/dwg2dxf`. Without it you see the small picture that comes with most of them, and `.dxf` files work anyway.
 
 For LibreOffice, run `docker run -p 127.0.0.1:3001:3000 gotenberg/gotenberg:8.40.0-libreoffice` and start the processor with `OFFICE=http://localhost:3001`.
 
@@ -75,9 +86,10 @@ originals/                    saves only that
 ```
 
 - **`app.ts`** is the web app. It keeps the files in a folder, because Speir doesn't, and asks Speir for the record before it shows any of a file.
-- **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts` or `pictures.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
+- **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts`, `pictures.ts`, `drawing.ts`, `model.ts` or `gcode.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
-- **`convert.ts`** asks LibreOffice for a PDF, one file at a time.
+- **`convert.ts`** asks LibreOffice for a PDF, one file at a time, and **`dwg.ts`** asks LibreDWG for a DXF.
+- **`viewer.js`** shows drawings and 3D files in the browser. They'd be too much to save in Speir, so the app asks the processor for them when somebody looks, and keeps them next to the original.
 
 After changing how something is read, add the files again. The id comes from the file or the link, so each one replaces its earlier self.
 
@@ -89,7 +101,7 @@ It has no login. To add one, let `filesFor` in `app.ts` return an index that was
 const { key } = await files.createKey({ name: 'Ann', where: { people: 'ann@example.com' } });
 ```
 
-Every address asks that index first, so the other files don't exist for Ann: not in the search, not as a page, a PDF or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, such as `team`, and add it to the fields of the index. The processor keeps what it doesn't know.
+Every address asks that index first, so the other files don't exist for Ann: not in the search, not as a page, a PDF, a drawing or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, such as `team`, and add it to the fields of the index. The processor keeps what it doesn't know.
 
 `SPEIR_KEY=… node app.ts` runs the whole app with such a key.
 
@@ -98,7 +110,7 @@ Every address asks that index first, so the other files don't exist for Ann: not
 A file can contain anything, so this stands between it and the reader:
 
 1. The processor keeps only the tags and attributes that make a page look right. Scripts, forms, frames and `onclick` are gone before it's saved.
-2. The page shows it in an `<iframe sandbox>`, and `/files/…/page` sends a `Content-Security-Policy` that lets it run and load nothing. Copy both if you show the HTML in your own app.
+2. The page shows it in an `<iframe sandbox>`, and `/files/…/page` sends a `Content-Security-Policy` that lets it run and load nothing. Copy both if you show the HTML in your own app. Drawings are pictures, and 3D files only numbers.
 3. The browser gets the file itself only if it's a PDF, a picture, sound or video. Everything else is a download, also when it's a web page with a script in it.
 4. The processor runs in a container of its own without internet or disk, and LibreOffice in another that can reach only the processor.
 
@@ -112,10 +124,16 @@ Tried on 400 files from the tests of [Apache POI](https://poi.apache.org) and [A
 
 Half of the Word, PowerPoint and Excel files of today took under 40 ms and the slowest 1.1 seconds. For those that need LibreOffice that's under 0.2 seconds and 2.8. In the ones both can read, it found 99% of the words that LibreOffice prints. The rest is mostly in drawings.
 
+CAD and 3D files were tried on the 1,108 that LibreDWG, ezdxf, PrusaSlicer, Bambu Studio, three.js and others test with:
+
+- **Drawings**: all 187 `.dwg` files could be read, and 139 of them have something to draw. Next to AutoCAD's own `.dxf` of the same drawing, 543 of 555 words were there. Of the `.dxf` files, it found 2,216 of the 2,230 words that [ezdxf](https://ezdxf.mozman.at) finds.
+- **3D files**: 366 of 378 could be read. The other 12 are empty, damaged or only have lines. Where [trimesh](https://trimesh.org) could read them too, 265 of 271 have the same size. The others are in inches or centimeters, or have shapes that only tell the slicer something.
+- **Speed**: a drawing takes up to 0.4 seconds, and the slowest STEP file, of 2.4 MB, 1.8.
+
 ```bash
 npm test    # needs the server: cargo build --release
 ```
 
-The tests make their own files, among them 3,000 damaged ones and web pages, emails and documents that try to run a script.
+The tests make their own files, among them thousands of damaged ones, small ones that ask for endless work, and web pages, emails and documents that try to run a script.
 
-Everything it's built on is open source: [officeparser](https://github.com/harshankur/officeParser), [sharp](https://sharp.pixelplumbing.com), [Gotenberg](https://gotenberg.dev) and the others in `package.json`. All of it may be used in commercial products. The decoders for pictures, libheif and libvips, are LGPL, and ical.js, for calendars and contacts, is MPL. The rest is MIT, BSD, ISC or Apache.
+Everything it's built on is open source: [officeparser](https://github.com/harshankur/officeParser), [sharp](https://sharp.pixelplumbing.com), [Gotenberg](https://gotenberg.dev) and the others in `package.json`. All of it may be used in commercial products. The decoders for pictures, libheif and libvips, and OpenCascade, for STEP files, are LGPL, and ical.js, for calendars and contacts, is MPL. The rest is MIT, BSD, ISC or Apache. LibreDWG is GPL, so it isn't part of this: it's a program of its own that you install, or that Docker builds for you. If you hand out an image with it, the GPL applies to that copy of LibreDWG.

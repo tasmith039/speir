@@ -11,14 +11,18 @@ const IDLE = 60_000;
 /** Why there's no preview, in words for whoever looks at the file. */
 export class Unreadable extends Error {}
 
-interface Job { name: string; data: Buffer; done: (preview: Preview) => void; fail: (e: Error) => void }
+interface Job { name: string; data: Buffer; sheet?: number; done: (answer: any) => void; fail: (e: Error) => void }
 const jobs: Job[] = [];
 const free: Reader[] = [];
 let readers = 0;
 
 /** Reads a file, or throws `Unreadable`. */
-export const readInWorker = (name: string, data: Buffer): Promise<Preview> => new Promise((done, fail) => {
-  jobs.push({ name, data, done, fail });
+export const readInWorker = (name: string, data: Buffer): Promise<Preview> => give({ name, data });
+/** What the page shows of a drawing or a 3D file. */
+export const lookInWorker = async (name: string, data: Buffer, sheet: number): Promise<Buffer> => Buffer.from(await give({ name, data, sheet }));
+
+const give = (job: Omit<Job, 'done' | 'fail'>) => new Promise<any>((done, fail) => {
+  jobs.push({ ...job, done, fail });
   next();
 });
 
@@ -33,13 +37,13 @@ class Reader {
 
   constructor() {
     readers++;
-    this.#worker.on('message', ({ preview, code, error }) => {
+    this.#worker.on('message', ({ answer, code, error }) => {
       if (!this.#job) return; // It was stopped, and answered just too late.
       const job = this.#finish()!;
       free.push(this);
       this.#timer = setTimeout(() => { this.#leave(); void this.#worker.terminate(); }, IDLE).unref();
       next();
-      if (preview) job.done(preview);
+      if (answer) job.done(answer);
       else job.fail(new Unreadable(/^PASSWORD/.test(code) ? 'it\'s protected with a password' : /LIMIT|TOO_LARGE/.test(code) ? 'it\'s too large when it\'s unpacked' : 'it\'s damaged, or something else than its name says', { cause: error }));
     });
     this.#worker.on('error', (e: any) => this.#stop(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'it needs too much memory' : 'the program that reads it stopped', e));
@@ -56,7 +60,7 @@ class Reader {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => this.#stop(`it takes more than ${SECONDS} seconds to read`), Number(SECONDS) * 1000);
     this.#worker.ref();
-    this.#worker.postMessage({ name: job.name, data: job.data });
+    this.#worker.postMessage({ name: job.name, data: job.data, sheet: job.sheet });
   }
 
   #finish() {

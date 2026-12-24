@@ -1,6 +1,6 @@
 // Which files there are, and who makes their preview.
 
-export type Kind = 'mail' | 'document' | 'slides' | 'sheet' | 'pdf' | 'drawing' | 'text' | 'picture' | 'sound' | 'video' | 'event' | 'contact' | 'other';
+export type Kind = 'mail' | 'document' | 'slides' | 'sheet' | 'pdf' | 'drawing' | 'model' | 'text' | 'picture' | 'sound' | 'video' | 'event' | 'contact' | 'other';
 
 export interface Format {
   kind: Kind;
@@ -23,6 +23,12 @@ add('md markdown html htm xhtml', { kind: 'document', by: 'us' });
 add('ics', { kind: 'event', by: 'us' });
 add('vcf', { kind: 'contact', by: 'us' });
 add('heic heif tif tiff', { kind: 'picture', by: 'us' });
+add('dxf dwg', { kind: 'drawing', by: 'us' });
+add('step stp iges igs brep brp fcstd stl 3mf obj ply off amf', { kind: 'model', by: 'us' });
+add('gcode gco bgcode nc ngc cnc tap', { kind: 'model', by: 'us' });
+// Only the picture that's in them can be shown, if there is one.
+add('sldprt sldasm ipt iam skp', { kind: 'model', by: 'us' });
+add('slddrw idw', { kind: 'drawing', by: 'us' });
 add('txt log json xml yaml yml', { kind: 'text', by: 'us' }); // And everything else that turns out to be text.
 
 add('pdf', { kind: 'pdf', by: 'browser' });
@@ -42,6 +48,7 @@ const TYPES: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg', mkv: 'video/matroska',
   msg: 'application/vnd.ms-outlook', eml: 'message/rfc822', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint', vsd: 'application/vnd.visio', pub: 'application/x-mspublisher',
   rtf: 'application/rtf', csv: 'text/csv', md: 'text/markdown', html: 'text/html', ics: 'text/calendar', vcf: 'text/vcard', heic: 'image/heic', tif: 'image/tiff',
+  dwg: 'image/vnd.dwg', dxf: 'image/vnd.dxf', step: 'model/step', stl: 'model/stl', '3mf': 'model/3mf', obj: 'model/obj',
 };
 
 /** `plan.DOCX` is `docx`. */

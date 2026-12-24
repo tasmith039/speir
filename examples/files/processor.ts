@@ -2,9 +2,10 @@
 // Speir with SPEIR_PROCESSORS=files=http://localhost:8080/
 import { type Linked, links, processor } from '../../node/src/processor.ts'; // In your own app: from 'speir/processor'
 import { canConvert, toPdf } from './convert.ts';
+import { toDxf } from './dwg.ts';
 import { endingFor, endingOf, formatOf } from './kinds.ts';
 import { nameFor, type Preview } from './read.ts';
-import { readInWorker, Unreadable } from './workers.ts';
+import { lookInWorker, readInWorker, Unreadable } from './workers.ts';
 
 const { PORT = '8080', HOST = '127.0.0.1', LINKS = '{}' } = process.env;
 
@@ -19,6 +20,14 @@ export interface Upload { file?: string; data?: string; link?: string; size?: nu
 processor(async ({ data, ...rest }: Upload, { pipeline }) => {
   // The app asks for a PDF here too, so that nothing else has to reach LibreOffice.
   if (pipeline === 'pdf') return data === undefined ? { ready: await canConvert() } : { pdf: (await toPdf(rest.file!, Buffer.from(data, 'base64'))).toString('base64') };
+
+  // And for what it shows of a drawing or a 3D file, which would be too much to save with the record.
+  if (pipeline === 'look') {
+    const { file, sheet = 0 } = rest as Upload & { sheet?: number };
+    const content = Buffer.from(data ?? '', 'base64');
+    const dxf = endingOf(file!) === 'dwg' ? await toDxf(content) : undefined;
+    return { look: (await lookInWorker(dxf ? 'it.dxf' : file!, dxf ?? content, sheet)).toString('base64') };
+  }
 
   let { file, size } = rest;
   let content: Buffer | undefined = data === undefined ? undefined : Buffer.from(data, 'base64');
@@ -48,6 +57,18 @@ processor(async ({ data, ...rest }: Upload, { pipeline }) => {
 
 async function preview(file: string, content: Buffer): Promise<Preview> {
   const format = formatOf(file);
+  if (endingOf(file) === 'dwg') {
+    let problem = 'LibreDWG isn\'t installed';
+    try {
+      const dxf = await toDxf(content);
+      if (dxf) return await readInWorker('it.dxf', dxf);
+    } catch (e) {
+      if (!(e instanceof Unreadable)) throw e;
+      problem = e.message;
+    }
+    const small = await readInWorker(file, content);
+    return { ...small, note: `Only its name is searched${small.show === 'page' ? ', and this is the small picture that came with it' : ''}, because ${problem}` };
+  }
   if (format?.by !== 'libreoffice') return readInWorker(file, content);
   if (!(await canConvert())) return { kind: format.kind, show: 'none', exact: true, text: '', note: 'Only its name is searched, because LibreOffice wasn\'t running when it was added' };
   const { title, text } = await readInWorker('it.pdf', await toPdf(file, content));

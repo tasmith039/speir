@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Speir } from '../../node/src/index.ts';
 import { freePort, Server } from '../../node/test/server.ts';
-import { makePdf, makeWord, paragraph, PICTURE } from './sample.ts';
+import { dxfLine, dxfText, makeDxf, makePdf, makeStl, makeWord, paragraph, PICTURE } from './sample.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'speir-files-'));
 const running: ChildProcess[] = [];
@@ -48,7 +48,12 @@ before(async () => {
   office = `http://127.0.0.1:${(fake.address() as { port: number }).port}`;
   share = `${office}/share/`;
   common = { OFFICE: office, LINKS: JSON.stringify({ [share]: { authorization: 'Bearer share' } }) };
-  const processor = await start('processor.ts', {});
+  // And LibreDWG, which gets the options, then where to write the DXF, and then the .dwg file.
+  const DWG2DXF = join(dir, 'dwg2dxf');
+  writeFileSync(join(dir, 'converted.dxf'), makeDxf({ model: dxfLine(0, 0, 9, 9) + dxfText('from LibreDWG') }));
+  writeFileSync(DWG2DXF, `#!/bin/sh\nfor from; do :; done\ngrep -q damaged "$from" && exit 1\ncp '${join(dir, 'converted.dxf')}' "$4"\nexit 1\n`);
+  chmodSync(DWG2DXF, 0o755);
+  const processor = await start('processor.ts', { DWG2DXF });
   speir = await new Server({ SPEIR_PROCESSORS: `files=${processor}/`, SPEIR_PASSWORD: 'secret' }).start();
   common = { ...common, SPEIR_URL: speir.address, SPEIR_PASSWORD: 'secret', PROCESSOR: `${processor}/`, ORIGINALS };
   mkdirSync(join(dir, 'in/.git'), { recursive: true });
@@ -113,6 +118,41 @@ test('players can ask for a part', async () => {
   assert.deepEqual([(await get(`/files/${empty}/original`)).status, await (await get(`/files/${empty}/original`)).text()], [200, '']);
 });
 
+test('drawings and 3D files are drawn when somebody looks at them', async () => {
+  const { id } = await add({ name: 'plan.dxf' }, makeDxf({ model: dxfLine(0, 0, 9, 9), sheets: { 'A-01': dxfText('gutter detail') } }));
+  const { hits: [hit] } = await search('q=gutter');
+  assert.deepEqual([hit.id, hit.record.kind, hit.record.show, hit.record.sheets, hit.record.facts], [id, 'drawing', 'drawing', ['Model', 'A-01'], '9 × 9 mm']);
+  for (let i = 0; i < 2; i++) { // The second time it was kept.
+    const sheet = await get(`/files/${id}/look?sheet=1`);
+    assert.deepEqual([sheet.status, sheet.headers.get('content-type'), sheet.headers.get('x-content-type-options')], [200, 'image/svg+xml', 'nosniff']);
+    assert.match(sheet.headers.get('content-security-policy')!, /^sandbox; default-src 'none'/);
+    assert.match(await sheet.text(), /^<svg.*>gutter detail</s);
+  }
+  for (const sheet of ['2', '-1', '1.5']) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 404, sheet);
+  assert.ok(readdirSync(ORIGINALS).includes(`${id}.look1`));
+  await fetch(`${at}/files/${id}`, { method: 'DELETE' });
+  assert.deepEqual(readdirSync(ORIGINALS).filter((f) => f.startsWith(id)), []);
+
+  const { id: foot } = await add({ name: 'foot.stl' }, makeStl([1, 2, 3]));
+  const model = await get(`/files/${foot}/look`);
+  assert.deepEqual([model.headers.get('content-type'), (await model.arrayBuffer()).byteLength > 12 * 36], ['application/octet-stream', true]);
+  const { id: note } = await add({ name: 'no.txt' }, 'not a drawing');
+  assert.equal((await get(`/files/${note}/look`)).status, 404);
+  for (const script of ['/viewer.js', '/three.module.js', '/three.core.js', '/OrbitControls.js']) assert.equal((await get(script)).headers.get('content-type'), 'text/javascript; charset=utf-8', script);
+});
+
+test('LibreDWG reads .dwg files, and without it there is the picture that came with them', async () => {
+  const { id } = await add({ name: 'site.dwg' }, 'AC1032 a drawing');
+  const { hits: [hit] } = await search('q=libredwg');
+  assert.deepEqual([hit.id, hit.record.kind, hit.record.show, hit.record.sheets], [id, 'drawing', 'drawing', ['Model']]);
+  assert.match(await (await get(`/files/${id}/look`)).text(), /from LibreDWG/);
+  await add({ name: 'broken.dwg' }, 'AC1032 damaged');
+  assert.deepEqual((({ show, note }) => [show, note])((await search('q=broken')).hits[0].record), ['none', 'Only its name is searched, because LibreDWG can\'t read it']);
+  const without = await start('processor.ts', { DWG2DXF: join(dir, 'nothing') });
+  const answer = await (await fetch(without, { method: 'POST', body: JSON.stringify({ pipeline: 'files', docs: [{ _source: { file: 'a.dwg', data: Buffer.from('AC1032').toString('base64') } }] }) })).json() as any;
+  assert.equal(answer.docs[0]._source.note, 'Only its name is searched, because LibreDWG isn\'t installed');
+});
+
 test('LibreOffice reads old files, and shows new ones on paper', async () => {
   const { id } = await add({ name: 'old.doc' }, 'an old file');
   const { hits: [hit], exact } = await search('q=libreoffice');
@@ -136,12 +176,14 @@ test('links are opened when they are saved, and again to look at them', async ()
 
 test('a person with a key of their own can\'t see or open the files of others', async () => {
   const { id: theirs } = await add({ name: 'theirs.pdf' }, makePdf('private'));
+  const { id: drawing } = await add({ name: 'theirs.dxf' }, makeDxf({ model: dxfLine(0, 0, 1, 1) }));
+  assert.equal((await get(`/files/${drawing}/look`)).status, 200); // So it's kept.
   const { id: mine } = await add({ name: 'mine.png' }, PICTURE);
   const files = new Speir(speir.address, { password: 'secret' }).index<{ kind: string }>('files-example', { kind: 'keyword' });
   const { key } = await files.createKey({ name: 'Ann', where: { kind: 'picture' } });
   const hers = await start('app.ts', { SPEIR_KEY: key });
   const status = async (id: string, view: string, method = 'GET') => (await fetch(`${hers}/files/${id}/${view}`, { method })).status;
-  assert.deepEqual([await status(mine, 'original'), await status(theirs, 'original'), await status(theirs, 'page'), await status(theirs, 'exact')], [200, 404, 404, 404]);
+  assert.deepEqual([await status(mine, 'original'), await status(theirs, 'original'), await status(theirs, 'page'), await status(theirs, 'exact'), await status(drawing, 'look')], [200, 404, 404, 404, 404]);
   assert.equal(((await (await fetch(`${hers}/search?q=private`)).json()) as any).total, 0);
   assert.notEqual(await status(theirs, '', 'DELETE'), 200);
   assert.notEqual(await status(mine, '', 'DELETE'), 200); // The key only reads.

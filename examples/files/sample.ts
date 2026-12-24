@@ -138,3 +138,74 @@ export function makePdf(text: string): Buffer {
   file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
   return Buffer.from(file, 'latin1');
 }
+
+/** DXF is a list of numbers and values, each on a line of its own. Here they're written `0|LINE|8|walls|…`. */
+const pairs = (s: string) => `${s.trim().split(/\s*\|\s*/).join('\r\n')}\r\n`;
+/** `model` is what's in the model, `sheets` what's on each sheet, and `blocks` what can be there many times. */
+export const makeDxf = ({ header = '', blocks = {}, model = '', sheets = {} }: { header?: string; blocks?: Record<string, string>; model?: string; sheets?: Record<string, string> }) => {
+  const papers = Object.entries(sheets);
+  const block = (name: string, inside: string) => `0|BLOCK|2|${name}|70|0|10|0|20|0|${inside}|0|ENDBLK|`;
+  return Buffer.from(pairs(`0|SECTION|2|HEADER|9|$INSUNITS|70|4|${header}0|ENDSEC|0|SECTION|2|TABLES|0|TABLE|2|BLOCK_RECORD|${papers.map((_, i) => `0|BLOCK_RECORD|5|A${i}|2|*Paper_Space${i || ''}|`).join('')}0|ENDTAB|0|ENDSEC|
+    0|SECTION|2|BLOCKS|${Object.entries(blocks).map(([name, inside]) => block(name, inside)).join('')}${papers.map(([, inside], i) => block(`*Paper_Space${i || ''}`, inside)).join('')}0|ENDSEC|
+    0|SECTION|2|ENTITIES|${model}|0|ENDSEC|0|SECTION|2|OBJECTS|${papers.map(([name], i) => `0|LAYOUT|100|AcDbPlotSettings|1|printer|100|AcDbLayout|1|${name}|71|${i + 1}|330|A${i}|`).join('')}0|ENDSEC|0|EOF`.replace(/\|\|/g, '|').replace(/\n\s*/g, '')));
+};
+export const dxfLine = (x0: number, y0: number, x1: number, y1: number, layer = 'walls') => `0|LINE|8|${layer}|10|${x0}|20|${y0}|11|${x1}|21|${y1}|`;
+export const dxfText = (text: string, x = 0, y = 0) => `0|TEXT|8|notes|10|${x}|20|${y}|40|2|1|${text}|`;
+
+type Corner = [x: number, y: number, z: number];
+/** The 12 triangles of a box. */
+export const boxOf = ([a, b, c]: Corner): Corner[][] => [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]].map((face) => face.map((i): Corner => [i & 4 ? a : 0, i & 2 ? b : 0, i & 1 ? c : 0])).flatMap(([p, q, r, s]) => [[p!, q!, r!], [p!, r!, s!]]);
+
+export function makeStl(size: Corner, name?: string): Buffer {
+  const all = boxOf(size);
+  if (name) return Buffer.from(`solid ${name}\n${all.map((t) => `facet normal 0 0 0\nouter loop\n${t.map((c) => `vertex ${c.join(' ')}\n`).join('')}endloop\nendfacet\n`).join('')}endsolid\n`);
+  const file = Buffer.alloc(84 + all.length * 50);
+  file.writeUInt32LE(all.length, 80);
+  all.forEach((t, i) => t.flat().forEach((n, k) => file.writeFloatLE(n, 84 + i * 50 + 12 + k * 4)));
+  return file;
+}
+
+/** `objects` and `build` are 3MF, and `more` is what a slicer saves next to them. */
+export const make3mf = (objects: string, build: string, more: Record<string, string | Buffer> = {}, unit = 'millimeter') => zip({
+  '3D/3dmodel.model': `${XML}<model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">Lamp</metadata><resources>${objects}</resources><build>${build}</build></model>`, ...more,
+});
+export const mesh3mf = (size: Corner) => {
+  const all = boxOf(size).flat();
+  return `<mesh><vertices>${all.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices><triangles>${all.flatMap((_, i) => (i % 3 ? [] : `<triangle v1="${i}" v2="${i + 1}" v3="${i + 2}"/>`)).join('')}</triangles></mesh>`;
+};
+
+/** A box with flat sides, as CAD programs exchange them. */
+export function makeStep(size: Corner, name: string): Buffer {
+  const lines: string[] = [];
+  const put = (s: string) => `#${lines.push(s)}`;
+  const context = put('( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#2,#3,#4)) REPRESENTATION_CONTEXT(\'\',\'\') )');
+  for (const unit of ['LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.)', 'NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.)', 'NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT()']) put(`( ${unit} )`);
+  const points = new Map<string, string>();
+  const corner = (c: Corner) => { const at = c.map((n) => n.toFixed(1)).join(','); return points.get(at) ?? points.set(at, put(`CARTESIAN_POINT('',(${at}))`)).get(at)!; };
+  const plane = (t: Corner[]) => {
+    const flat = [0, 1, 2].find((k) => t.every((c) => c[k] === t[0]![k]))!;
+    const direction = (k: number) => put(`DIRECTION('',(${[0, 1, 2].map((i) => (i === k ? '1.' : '0.')).join(',')}))`);
+    return put(`PLANE('',${put(`AXIS2_PLACEMENT_3D('',${corner(t[0]!)},${direction(flat)},${direction((flat + 1) % 3)})`)})`);
+  };
+  const faces = boxOf(size).map((t) => put(`FACE_SURFACE('',(${put(`FACE_OUTER_BOUND('',${put(`POLY_LOOP('',(${t.map(corner).join(',')}))`)},.T.)`)}),${plane(t)},.T.)`));
+  const shape = put(`FACETED_BREP_SHAPE_REPRESENTATION('',(${put(`FACETED_BREP('${name}',${put(`CLOSED_SHELL('',(${faces.join(',')}))`)})`)}),${context})`);
+  const app = put('APPLICATION_CONTEXT(\'automotive design\')');
+  const product = put(`PRODUCT('${name}','${name}','',(${put(`PRODUCT_CONTEXT('',${app},'mechanical')`)}))`);
+  const definition = put(`PRODUCT_DEFINITION('','',${put(`PRODUCT_DEFINITION_FORMATION('','',${product})`)},${put(`PRODUCT_DEFINITION_CONTEXT('part definition',${app},'design')`)})`);
+  put(`SHAPE_DEFINITION_REPRESENTATION(${put(`PRODUCT_DEFINITION_SHAPE('','',${definition})`)},${shape})`);
+  return Buffer.from(`ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('${name}','2026-05-04T10:00:00',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n${lines.map((l, i) => `#${i + 1}=${l};\n`).join('')}ENDSEC;\nEND-ISO-10303-21;\n`);
+}
+
+/** Two layers, each a square with a line through it. */
+export const GCODE = `; generated by PrusaSlicer 2.9.2
+G28 ; home
+G21
+G90
+M83
+G1 X0 Y0 Z5 F3000
+G1 X50 E8 ; clean the nozzle
+${[0.2, 0.4].map((z) => `;LAYER_CHANGE\n;Z:${z}\nG1 Z${z}\nG0 X10 Y10\n;TYPE:External perimeter\nG1 X30 E1\nG1 Y30 E1\nG1 X10 E1\nG1 Y10 E1\n;TYPE:Internal infill\nG1 X30 Y30 E1.4\n`).join('')}
+; estimated printing time (normal mode) = 1h 2m 3s
+; filament used [g] = 12.34
+; filament_type = PETG
+`;

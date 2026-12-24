@@ -1,8 +1,11 @@
 // What a file is, and a page to show it with.
 import { fileTypeFromBuffer } from 'file-type';
 import { readCalendar, readContacts } from './cards.ts';
+import { drawSheet, readDrawing } from './drawing.ts';
 import { readEmail } from './email.ts';
+import { pictureIn } from './inside.ts';
 import { endingOf, type Format, formatOf, type Kind } from './kinds.ts';
+import { pack, readModel } from './model.ts';
 import { readDocument, readPdf, readWorkbook } from './office.ts';
 import { type Mail, readMessage } from './outlook.ts';
 import { readPicture } from './pictures.ts';
@@ -16,13 +19,18 @@ export interface Page extends Partial<Mail> {
   html?: string;
   /** Something the reader of the page should know. */
   note?: string;
+  /** What there is to know about a drawing or a 3D file: how large it is, or how long it takes to print. */
+  facts?: string;
+  /** The names of the sheets of a drawing. */
+  sheets?: string[];
+  show?: Preview['show'];
 }
 
 /** What's saved of a file, besides its name and size. */
 export interface Preview extends Page {
   kind: Kind;
-  /** The page made here, the file itself, the PDF that LibreOffice makes of it, or nothing. */
-  show: 'page' | 'file' | 'pdf' | 'none';
+  /** The page made here, the file itself, the PDF that LibreOffice makes of it, what `look` makes of it, or nothing. */
+  show: 'page' | 'file' | 'pdf' | 'drawing' | 'model' | 'none';
   /** There can be a PDF of it. */
   exact?: true;
 }
@@ -46,6 +54,7 @@ export async function nameFor(name: string, file: Buffer): Promise<string> {
   // A new file with a password is packed in an old one.
   if (isOld && format?.by === 'us' && !file.includes(Buffer.from('EncryptedPackage', 'utf16le'))) is = OLD[format.kind];
   if (format?.by === 'libreoffice' && OLD[format.kind] && /^\W*<(!doctype html|html|head|meta|table)\b/i.test(start)) is = 'html';
+  if (!format) is ??= /^AC10\d\d/.test(start) ? 'dwg' : /^ISO-10303-21;/.test(start) ? 'step' : /^\s*0\r?\nSECTION\r?\n/.test(start) ? 'dxf' : /^\s*solid\b[^\n]*\n\s*facet\b/i.test(start) ? 'stl' : undefined;
   if (!is && (!format || (start.startsWith('PK') && /^(doc|dot|xls|xlt|ppt|pps|pot)$/.test(endingOf(name))))) {
     const found = (await fileTypeFromBuffer(file).catch(() => undefined))?.ext;
     if (found && formatOf(`x.${found}`)) is = found;
@@ -76,6 +85,7 @@ async function pageOf(name: string, file: Buffer, format: Format | undefined): P
   if (ending === 'pdf') return readPdf(file);
   if (ending === 'html' || ending === 'htm' || ending === 'xhtml') return readWebPage(file);
   if (format?.by === 'us' && format.kind === 'picture') return readPicture(file);
+  if (format?.by === 'us' && (format.kind === 'drawing' || format.kind === 'model')) return readCad(name, file);
   if (format?.by === 'us' && format.kind === 'sheet' && format.exact) return readWorkbook(file);
   if (format?.by === 'us' && (format.exact || ending === 'epub')) return readDocument(file);
   if (format && format.by !== 'us') return undefined;
@@ -94,3 +104,26 @@ async function pageOf(name: string, file: Buffer, format: Format | undefined): P
     default: return { text };
   }
 }
+
+/** These are drawn when somebody looks at them, by `look`. */
+async function readCad(name: string, file: Buffer): Promise<Page> {
+  const ending = endingOf(name);
+  let picture: string | undefined;
+  let page: Page = { text: '' };
+  if (ending === 'dxf') {
+    const drawing = readDrawing(file);
+    return { ...drawing, show: drawing.sheets.length ? 'drawing' : 'none' };
+  }
+  if (/^(dwg|sld|ipt|iam|idw|skp)/.test(ending)) { try { picture = pictureIn(file); } catch { /* The file is damaged, so there is none. */ } }
+  else {
+    const { parts, legend: _, picture: own, ...rest } = await readModel(name, file);
+    if (parts.length) return { ...rest, show: 'model' };
+    page = rest;
+    picture = own && `data:image/png;base64,${own.toString('base64')}`;
+  }
+  if (picture) return { ...page, html: `<div class="picture"><img src="${picture}" alt=""></div>`, note: page.note ?? 'This is the small picture that came with the file. Only the program that made it can show more' };
+  return { ...page, show: 'none', note: page.note ?? 'Only its name is searched, because only the program that made it can read it' };
+}
+
+/** What the page shows of a drawing or a 3D file: one sheet as an SVG picture, or everything as numbers for viewer.js. */
+export const look = async (name: string, file: Buffer, sheet = 0): Promise<Buffer> => (endingOf(name) === 'dxf' ? Buffer.from(drawSheet(file, sheet)) : pack(await readModel(name, file)));
