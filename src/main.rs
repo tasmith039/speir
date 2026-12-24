@@ -1,6 +1,7 @@
 //! Speir: a small search server that speaks a strict subset of the Elasticsearch API.
 mod aggs;
 mod analysis;
+mod breaks;
 mod api;
 mod columns;
 mod dates;
@@ -16,6 +17,7 @@ mod ingest;
 mod intervals;
 mod keys;
 mod mapping;
+mod highlight;
 mod marks;
 mod nested;
 mod phrase;

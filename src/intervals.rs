@@ -1,5 +1,6 @@
 //! The `intervals` query: words, or groups of words, in a given order or near each other. Fields can be mixed, which
 //! works when their positions line up. Follows Lucene's minimal intervals: one that contains another doesn't count.
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tantivy::postings::{Postings, SegmentPostings};
 use tantivy::query::{EnableScoring, Explanation, Query, Scorer, Weight};
@@ -54,6 +55,52 @@ impl Rule {
     /// The words, when having any of them is all it takes.
     pub fn any_word(&self) -> Option<Vec<Term>> {
         match self { Rule::Nothing => Some(vec![]), Rule::Word(t) => Some(vec![t.clone()]), Rule::Field(r) => r.any_word(), Rule::Any(r) => Some(r.iter().map(Rule::any_word).collect::<Option<Vec<_>>>()?.concat()), _ => None }
+    }
+    /// Whether some of it looks in another field.
+    pub fn has_other_field(&self) -> bool {
+        match self { Rule::Nothing | Rule::Word(_) => false, Rule::Field(_) => true, Rule::Repeat(r, _) => r.has_other_field(), Rule::Any(r) | Rule::All { rules: r, .. } => r.iter().any(Rule::has_other_field) }
+    }
+    /// Every word in it.
+    pub fn words(&self, out: &mut HashSet<String>) {
+        match self { Rule::Nothing => {} Rule::Word(t) => out.extend(t.value().as_str().map(str::to_string)), Rule::Field(r) | Rule::Repeat(r, _) => r.words(out), Rule::Any(r) | Rule::All { rules: r, .. } => for r in r { r.words(out) } }
+    }
+    /// Whether it depends on how Lucene goes through it which words are part of a match.
+    pub fn is_tangled(&self) -> bool {
+        match self {
+            Rule::Nothing | Rule::Word(_) => false,
+            Rule::Field(r) | Rule::Repeat(r, _) => r.is_tangled(),
+            Rule::Any(r) => r.iter().filter(|r| !r.is_single()).count() > 1 || r.iter().any(Rule::is_tangled),
+            Rule::All { rules, .. } => {
+                let mut seen = HashSet::new();
+                rules.iter().any(|r| { let mut own = HashSet::new(); r.words(&mut own); r.is_tangled() || own.into_iter().any(|w| !seen.insert(w)) })
+            }
+        }
+    }
+    /// The matches in one text, given where each of its words is: the positions of the words that each one is made of,
+    /// with the first and the last.
+    pub fn uses(&self, text: &HashMap<&str, Vec<u32>>) -> Vec<(Vec<u32>, (u32, u32))> {
+        let mut out: Vec<(Vec<u32>, (u32, u32))> = match self {
+            Rule::Nothing => return vec![],
+            Rule::Word(t) => return t.value().as_str().and_then(|w| text.get(w)).into_iter().flatten().map(|p| (vec![*p], (*p, *p))).collect(),
+            Rule::Field(r) => return r.uses(text),
+            Rule::Any(r) => r.iter().flat_map(|r| r.uses(text)).collect(),
+            Rule::Repeat(r, n) => return r.uses(text).windows(*n).map(|w| (w.iter().flat_map(|x| x.0.clone()).collect(), (w[0].1.0, w[*n - 1].1.1))).collect(),
+            Rule::All { rules, ordered, .. } => {
+                let parts: Vec<Vec<(Vec<u32>, (u32, u32))>> = rules.iter().map(|r| r.uses(text)).collect();
+                let lists: Vec<Vec<(u32, u32)>> = parts.iter().map(|p| p.iter().map(|x| x.1).collect()).collect();
+                if lists.iter().any(Vec::is_empty) { return vec![] }
+                let mut out = vec![];
+                let found = |at: &[usize], ends: (u32, u32)| out.push((parts.iter().zip(at).flat_map(|(p, i)| p[*i].0.clone()).collect(), ends));
+                let lists: Vec<&[(u32, u32)]> = lists.iter().map(Vec::as_slice).collect();
+                if *ordered { in_order(&lists, found) } else { near(&lists, found) }
+                out
+            }
+        };
+        out.sort_by_key(|(_, (start, end))| (*start, std::cmp::Reverse(*end)));
+        let mut kept: Vec<(Vec<u32>, (u32, u32))> = vec![];
+        for x in out { while kept.last().is_some_and(|k| k.1.1 >= x.1.1) { kept.pop(); } kept.push(x) }
+        if let Rule::All { max_gaps: Some(g), .. } = self { let longest = g.saturating_add(self.used()); kept.retain(|(_, (start, end))| end - start < longest) }
+        kept
     }
     /// Whether taking the first match of each part in turn finds a match if there is one.
     fn is_greedy(&self) -> bool {
@@ -199,7 +246,8 @@ impl Node {
             What::All { nodes, ordered, longest } => {
                 for n in nodes.iter_mut() { n.evaluate(doc); if n.found.is_empty() { return } }
                 let lists: Vec<&[(u32, u32)]> = nodes.iter().map(|n| n.found.as_slice()).collect();
-                if *ordered { in_order(&lists, &mut self.found) } else { near(&lists, &mut self.found) }
+                let found = |_: &[usize], ends| self.found.push(ends);
+                if *ordered { in_order(&lists, found) } else { near(&lists, found) }
                 keep_minimal(&mut self.found);
                 if let Some(longest) = longest { self.found.retain(|(start, end)| end - start < *longest) }
             }
@@ -220,21 +268,22 @@ fn keep_minimal(found: &mut Vec<(u32, u32)>) {
 }
 
 /// From each start, the nearest way to have every part after the one before.
-fn in_order(lists: &[&[(u32, u32)]], out: &mut Vec<(u32, u32)>) {
+fn in_order(lists: &[&[(u32, u32)]], mut found: impl FnMut(&[usize], (u32, u32))) {
     let mut at = vec![0; lists.len()];
-    for (start, first_end) in lists[0] {
+    for (n, (start, first_end)) in lists[0].iter().enumerate() {
+        at[0] = n;
         let mut end = *first_end;
         for (list, i) in lists.iter().zip(&mut at).skip(1) {
             while list.get(*i).is_some_and(|x| x.0 <= end) { *i += 1 }
             let Some(x) = list.get(*i) else { return };
             end = x.1;
         }
-        out.push((*start, end));
+        found(&at, (*start, end));
     }
 }
 
 /// The smallest stretches that have every part, in any order.
-fn near(lists: &[&[(u32, u32)]], out: &mut Vec<(u32, u32)>) {
+fn near(lists: &[&[(u32, u32)]], mut found: impl FnMut(&[usize], (u32, u32))) {
     let mut at = vec![0; lists.len()];
     loop {
         let (mut first, mut end) = (0, 0);
@@ -242,7 +291,7 @@ fn near(lists: &[&[(u32, u32)]], out: &mut Vec<(u32, u32)>) {
             end = end.max(list[at[i]].1);
             if list[at[i]].0 < lists[first][at[first]].0 { first = i }
         }
-        out.push((lists[first][at[first]].0, end));
+        found(&at, (lists[first][at[first]].0, end));
         at[first] += 1;
         if at[first] == lists[first].len() { return }
     }
@@ -251,18 +300,19 @@ fn near(lists: &[&[(u32, u32)]], out: &mut Vec<(u32, u32)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn run(f: fn(&[&[(u32, u32)]], &mut Vec<(u32, u32)>), lists: &[&[u32]]) -> Vec<(u32, u32)> {
+    fn run(ordered: bool, lists: &[&[u32]]) -> Vec<(u32, u32)> {
         let lists: Vec<Vec<(u32, u32)>> = lists.iter().map(|l| l.iter().map(|x| (*x, *x)).collect()).collect();
         let mut out = vec![];
-        f(&lists.iter().map(Vec::as_slice).collect::<Vec<_>>(), &mut out);
+        let lists: Vec<&[(u32, u32)]> = lists.iter().map(Vec::as_slice).collect();
+        if ordered { in_order(&lists, |_, x| out.push(x)) } else { near(&lists, |_, x| out.push(x)) }
         keep_minimal(&mut out);
         out
     }
     #[test]
     fn order_matters_only_in_order() {
-        assert_eq!(run(in_order, &[&[0, 2], &[3]]), [(2, 3)]);
-        assert_eq!(run(in_order, &[&[3], &[0, 2]]), []);
-        assert_eq!(run(in_order, &[&[0, 1], &[0, 1]]), [(0, 1)]); // the same layer can't fill two places
-        assert_eq!(run(near, &[&[3], &[0, 2, 9]]), [(2, 3), (3, 9)]);
+        assert_eq!(run(true, &[&[0, 2], &[3]]), [(2, 3)]);
+        assert_eq!(run(true, &[&[3], &[0, 2]]), []);
+        assert_eq!(run(true, &[&[0, 1], &[0, 1]]), [(0, 1)]); // the same layer can't fill two places
+        assert_eq!(run(false, &[&[3], &[0, 2, 9]]), [(2, 3), (3, 9)]);
     }
 }

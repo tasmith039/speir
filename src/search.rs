@@ -5,8 +5,10 @@ use crate::dates::{self, Format};
 use crate::docs::Docs;
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch};
+use crate::highlight::{Highlight, Ready};
 use crate::index::{Index, words};
 use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, signed, unsigned};
+use crate::marks::Mark;
 use crate::query::Ctx;
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
@@ -310,18 +312,24 @@ pub fn scores(searcher: &Searcher, q: &dyn Query, at: &[DocAddress], scored: boo
 }
 
 /// What to say about each hit.
-struct Show { source: SourceFilter, fetch: Fetch, version: bool, seq: bool }
+struct Show { source: SourceFilter, fetch: Fetch, version: bool, seq: bool, highlight: Option<Highlight> }
 impl Show {
-    const KEYS: [&'static str; 3] = ["_source", "version", "seq_no_primary_term"];
-    fn parse(o: &Map<String, Value>, m: &Mapping) -> Res<Self> {
+    const KEYS: [&'static str; 4] = ["_source", "version", "seq_no_primary_term", "highlight"];
+    /// `found` is what the query looks for.
+    fn parse(o: &Map<String, Value>, ctx: &Ctx, found: Vec<Mark>) -> Res<Self> {
+        let m = ctx.mapping;
         let fetch = Fetch::parse(o)?;
         fetch.check(m)?;
         let mut source = SourceFilter::parse(o.get("_source"))?;
         if o.get("_source").is_none() && fetch.hides_source() { source.off = true }
         if fetch.nothing() && o.get("_source").is_some_and(|s| s != false) { return Err(EsError::bad("[stored_fields] cannot be disabled if [_source] is requested")) }
-        Ok(Show { source, fetch, version: o.get("version").is_some_and(|v| v == true), seq: o.get("seq_no_primary_term").is_some_and(|v| v == true) })
+        Ok(Show { source, fetch, version: o.get("version").is_some_and(|v| v == true), seq: o.get("seq_no_primary_term").is_some_and(|v| v == true), highlight: o.get("highlight").filter(|h| !h.is_null()).map(|h| Highlight::parse(h, ctx, found)).transpose()? })
     }
-    fn hit(&self, index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress) -> Res<Value> {
+    fn hits(&self, index: &Index, m: &Mapping, searcher: &Searcher, at: &[DocAddress]) -> Res<Vec<Value>> {
+        let found = self.highlight.as_ref().map(|h| h.on(searcher, at)).transpose()?;
+        at.iter().enumerate().map(|(i, a)| self.hit(index, m, searcher, *a, found.as_ref().map(|f| (f, i)))).collect()
+    }
+    fn hit(&self, index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, found: Option<(&Ready, usize)>) -> Res<Value> {
         let (id, source) = index.source(searcher, at)?;
         let ff = searcher.segment_reader(at.segment_ord).fast_fields();
         let number = |c: &str| -> Res<u64> { Ok(ff.u64(c)?.first(at.doc_id).unwrap_or(0)) };
@@ -336,6 +344,7 @@ impl Show {
         if self.version { hit["_version"] = json!(version) }
         if self.seq { hit["_seq_no"] = json!(seq); hit["_primary_term"] = json!(1) }
         self.fetch.add(m, &About { index: &index.name, id: &id, version, seq, routing: routing.as_deref(), ignored: &ignored }, &source, &mut hit)?;
+        if let Some((f, i)) = found && let Some(h) = f.of(i, m, &index.name, &source)? { hit["highlight"] = h }
         if let Some(s) = self.source.apply(source) { hit["_source"] = s }
         Ok(hit)
     }
@@ -426,7 +435,9 @@ pub fn search(index: &Index, body: &Value, only: Option<&Value>) -> Res<Value> {
     let name_scores = yes("include_named_queries_score");
     ctx.unscored.set(!show_score && !o.contains_key("min_score") && !name_scores);
     let asked = o.get("query").filter(|q| !q.is_null()).cloned().unwrap_or(json!({"match_all": {}}));
+    if o.contains_key("highlight") { ctx.marks.replace(Some(vec![])); }
     let mut query = ctx.query(&asked)?;
+    let found = ctx.marks.take().unwrap_or_default();
     ctx.unscored.set(!name_scores);
     let after = o.get("search_after").map(|a| parse_after(a, &sort)).transpose()?;
     if after.is_some() && from > 0 { return Err(EsError::bad("`from` parameter must be set to 0 when `search_after` is used.")) }
@@ -434,7 +445,7 @@ pub fn search(index: &Index, body: &Value, only: Option<&Value>) -> Res<Value> {
     let post = o.get("post_filter").filter(|f| !f.is_null()).map(|f| ctx.query(f)).transpose()?;
     let names = ctx.names.take();
     if let Some(only) = only { query = within(query, visible(index, &mapping, &searcher, only)?) }
-    let show = Show::parse(o, &mapping)?;
+    let show = Show::parse(o, &ctx, found)?;
     let min_score = o.get("min_score").map(|m| m.as_f64().map(|m| m as f32).ok_or_else(|| EsError::parse("[min_score] must be a number"))).transpose()?;
     let mut collect = Collect { limit: if size == 0 { 0 } else { from + size }, after, keep_all: agg_spec.is_some(), need_score: (show_score && size > 0) || min_score.is_some(), min_score, sort };
 
@@ -459,8 +470,7 @@ pub fn search(index: &Index, body: &Value, only: Option<&Value>) -> Res<Value> {
     let mut matched: Vec<Map<String, Value>> = vec![Map::new(); at.len()];
     for (name, q) in &names { for (m, s) in matched.iter_mut().zip(scores(&searcher, &**q, &at, name_scores)?) { if let Some(s) = s { m.insert(name.clone(), json!(s)); } } }
     let mut out = vec![];
-    for (h, matched) in hits.iter().zip(matched) {
-        let mut hit = show.hit(index, &mapping, &searcher, h.addr)?;
+    for ((h, matched), mut hit) in hits.iter().zip(matched).zip(show.hits(index, &mapping, &searcher, &at)?) {
         hit["_score"] = if show_score { json!(h.score) } else { Value::Null };
         if !by_score { hit["sort"] = h.keys.iter().zip(&collect.sort).map(|(k, s)| sort_json(k, s)).collect() }
         if !matched.is_empty() { hit["matched_queries"] = if name_scores { json!(matched) } else { matched.keys().map(|k| json!(k)).collect() } }

@@ -86,6 +86,14 @@ impl Mapping {
     }
 }
 
+/// A field's values as text, for `highlight`. Those in nested objects count as the record's own.
+impl Mapping {
+    pub fn texts(&self, f: &FieldDef, source: &Value) -> Res<Vec<String>> {
+        let (values, _) = collect(self, f, source, None, None);
+        values.iter().map(|v| plain_text(v).ok_or_else(|| EsError::unsupported(format!("[no_match_size] in [highlight] on [{}] of type [{}]", f.path, f.type_name())))).collect()
+    }
+}
+
 impl Fetch {
     pub const KEYS: [&'static str; 3] = ["fields", "docvalue_fields", "stored_fields"];
     pub fn parse(o: &Map<String, Value>) -> Res<Self> {
