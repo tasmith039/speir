@@ -62,7 +62,7 @@ impl Mapping {
     fn seen(&self, f: &FieldDef, v: &Value, formats: Option<&[Format]>) -> Result<Option<Value>, ()> {
         let v = if v.is_null() { let Some(n) = &f.null_value else { return Ok(None) }; n } else { v };
         if let Type::Flattened { ignore_above, .. } = f.ty && v.is_object() { return Ok(short_words(v, ignore_above)) }
-        if matches!(f.ty, Type::Flattened { .. } | Type::Binary) || f.key.is_some() && v.is_object() { return Ok(Some(v.clone())) }
+        if matches!(f.ty, Type::Flattened { .. } | Type::Binary | Type::Completion { .. }) || f.key.is_some() && v.is_object() { return Ok(Some(v.clone())) }
         let typed = if f.key.is_some() { self.convert(&f.asked(), v) } else { self.convert(f, v) };
         let Ok(Some(typed)) = typed else { return Err(()) };
         Ok(Some(match (&f.ty, typed) {

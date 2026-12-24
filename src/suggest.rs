@@ -1,38 +1,53 @@
-//! `suggest`: words near the ones that were typed, for a "did you mean".
+//! `suggest`: words near the ones that were typed, for a "did you mean". What completes a text is in complete.rs.
 //!
 //! Which words are offered, and in what order, follows Apache Lucene's DirectSpellChecker (see NOTICE).
 use crate::analysis::tokens;
+use crate::complete::{Complete, option};
 use crate::error::{EsError, Res};
 use crate::fields::single;
 use crate::mapping::{Kind, Type};
 use crate::query::{Ctx, Opts};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use tantivy::DocAddress;
 
-/// Everything that was asked for, by name.
-pub fn run(ctx: &Ctx, v: &Value) -> Res<Map<String, Value>> {
+/// Everything that was asked for, by name. `hits` says what there is to show of some records.
+pub fn run(ctx: &Ctx, v: &Value, hits: &dyn Fn(&[DocAddress]) -> Res<Vec<Value>>) -> Res<Map<String, Value>> {
     let o = v.as_object().ok_or_else(|| EsError::parse("[suggest] must be an object"))?;
     let string = |v: &Value| match v { Value::String(s) => Ok(s.clone()), Value::Number(_) | Value::Bool(_) => Ok(v.to_string()), _ => Err(EsError::parse("[text] in [suggest] must be a string")) };
     let shared = o.get("text").map(string).transpose()?;
     let mut out = Map::new();
     for (name, body) in o.iter().filter(|(k, _)| *k != "text") {
         let body = body.as_object().ok_or_else(|| EsError::parse(format!("[suggest] doesn't support [{name}]")))?;
-        let (mut text, mut kind) = (shared.clone(), None);
+        let mut kind = None;
         for (k, v) in body {
             match k.as_str() {
-                "text" | "prefix" | "regex" => text = Some(string(v)?),
-                "term" => kind = Some(v.as_object().ok_or_else(|| EsError::parse("[term] in [suggest] must be an object"))?),
-                "phrase" | "completion" => return Err(EsError::unsupported(format!("the [{k}] suggester; it has [term]"))),
+                "text" | "prefix" | "regex" => {}
+                "term" | "completion" => kind = Some((k, v.as_object().ok_or_else(|| EsError::parse(format!("[{k}] in [suggest] must be an object")))?)),
+                "phrase" => return Err(EsError::unsupported("the [phrase] suggester; it has [term] and [completion]")),
                 _ => return Err(EsError::parse(format!("unknown field [{k}] in suggestion [{name}]"))),
             }
         }
-        let options = Near::parse(kind.ok_or_else(|| EsError::new(400, "parse_exception", "missing suggestion object"))?)?;
-        out.insert(name.clone(), options.suggest(ctx, &text.ok_or_else(|| EsError::bad("The required text option is missing"))?)?);
+        let own = |k: &str| body.get(k).map(string).transpose();
+        let (text, prefix, regex) = (own("text")?, own("prefix")?, own("regex")?);
+        let shown = text.clone().or(prefix.clone()).or(regex.clone()).or(shared.clone());
+        let Some((kind, options)) = kind else { return Err(EsError::new(400, "parse_exception", "missing suggestion object")) };
+        let near = if kind == "term" { Ok(Near::parse(options)?) } else { Err(Complete::parse(options)?) };
+        let shown = shown.ok_or_else(|| EsError::bad("The required text option is missing"))?;
+        out.insert(name.clone(), match near {
+            Ok(near) => near.suggest(ctx, &shown)?,
+            Err(complete) => {
+                let (start, regex) = match prefix.or(text) { Some(t) => (t, false), None => regex.map_or_else(|| (shown.clone(), false), |r| (r, true)) };
+                let found = complete.find(ctx, &start, regex)?;
+                let options: Vec<Value> = found.iter().zip(hits(&found.iter().map(|f| f.at).collect::<Vec<_>>())?).map(|(f, h)| option(f, h)).collect();
+                json!([{"text": shown, "offset": 0, "length": shown.encode_utf16().count(), "options": options}])
+            }
+        });
     }
     Ok(out)
 }
 
-fn number<T: std::str::FromStr + 'static>(o: &Opts, k: &str, default: T) -> Res<T> {
+pub fn number<T: std::str::FromStr + 'static>(o: &Opts, k: &str, default: T) -> Res<T> {
     let Some(v) = o.get(k) else { return Ok(default) };
     let s = v.as_str().map_or_else(|| v.to_string(), str::to_string);
     s.parse().map_err(|_| EsError::parse(format!("[{k}] in [suggest] can't be [{s}]")))

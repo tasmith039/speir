@@ -463,14 +463,14 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
 
     let ctx = Ctx::new(index, mapping, searcher, only);
     let given = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
-    let suggestions = o.get("suggest").filter(|s| !s.is_null()).map(|s| if only.is_some() { Err(EsError::bad("[suggest] would show words from records that this API key can't see")) } else { crate::suggest::run(&ctx, s) }).transpose()?;
+    if given("suggest") && only.is_some() { return Err(EsError::bad("[suggest] would show words from records that this API key can't see")) }
     let sort = parse_sort(o.get("sort"), mapping)?;
     let by_score = sort.is_empty();
     let show_score = by_score || yes("track_scores") || sort.iter().any(|s| matches!(s.by, By::Score));
     let name_scores = yes("include_named_queries_score");
     ctx.unscored.set(!show_score && !o.contains_key("min_score") && !name_scores);
     // Suggestions alone don't search for anything.
-    let only_suggest = suggestions.is_some() && !given("query") && !given("aggs") && !given("aggregations");
+    let only_suggest = given("suggest") && !given("query") && !given("aggs") && !given("aggregations");
     let asked = o.get("query").filter(|q| !q.is_null()).cloned().unwrap_or(if only_suggest { json!({"match_none": {}}) } else { json!({"match_all": {}}) });
     if o.contains_key("highlight") { ctx.marks.replace(Some(vec![])); }
     let mut query = ctx.query(&asked)?;
@@ -488,6 +488,13 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let names = ctx.names.take();
     if let Some(only) = only { query = within(query, visible(index, mapping, searcher, only)?) }
     let show = Show::parse(o, &ctx, found)?;
+    let suggestions = o.get("suggest").filter(|s| !s.is_null()).map(|s| crate::suggest::run(&ctx, s, &|at| {
+        if yes("explain") { return Err(EsError::unsupported("[explain] together with a [completion] suggester")) }
+        if !by_score { return Err(EsError::bad("[sort] can't be used together with a [completion] suggester")) }
+        let mut hits = show.hits(index, mapping, searcher, at)?;
+        for (hit, matched) in hits.iter_mut().zip(named(searcher, &names, at, name_scores)?) { matched.show(hit) }
+        Ok(hits)
+    })).transpose()?;
     let min_score = o.get("min_score").map(|m| m.as_f64().map(|m| m as f32).ok_or_else(|| EsError::parse("[min_score] must be a number"))).transpose()?;
     let window = again.iter().map(|r| r.window).max().unwrap_or(0);
     let mut collect = Collect { limit: if size == 0 { 0 } else { window.max(from + size) }, group: collapse.as_ref().map(|c| c.by.clone()), after, keep_all: agg_spec.is_some(), need_score: (show_score && size > 0) || min_score.is_some(), min_score, sort };
@@ -517,13 +524,12 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     let hits: Vec<Hit> = hits.into_iter().skip(from).take(size).collect();
 
     let at: Vec<DocAddress> = hits.iter().map(|h| h.addr).collect();
-    let mut matched: Vec<Map<String, Value>> = vec![Map::new(); at.len()];
-    for (name, q) in &names { for (m, s) in matched.iter_mut().zip(scores(searcher, &**q, &at, name_scores)?) { if let Some(s) = s { m.insert(name.clone(), single(s)); } } }
+    let matched = named(searcher, &names, &at, name_scores)?;
     let mut out = vec![];
     for ((h, matched), mut hit) in hits.iter().zip(matched).zip(show.hits(index, mapping, searcher, &at)?) {
         hit["_score"] = if show_score { single(h.score) } else { Value::Null };
         if !by_score { hit["sort"] = h.keys.iter().zip(&collect.sort).map(|(k, s)| sort_json(k, s)).collect() }
-        if !matched.is_empty() { hit["matched_queries"] = if name_scores { json!(matched) } else { matched.keys().map(|k| json!(k)).collect() } }
+        matched.show(&mut hit);
         if let (Some(c), Some(g)) = (&collapse, &h.group) {
             if *g != KeyValue::None { hit["fields"][&c.name] = json!([c.value(g)]); }
             for (name, inner) in &c.inner { hit["inner_hits"][name] = json!({"hits": run(index, mapping, searcher, &c.within(inner, g, &asked, o.get("post_filter")), only)?["hits"]}); }
@@ -540,6 +546,15 @@ fn run(index: &Index, mapping: &Mapping, searcher: &Searcher, body: &Value, only
     if let Some(a) = aggregations { result["aggregations"] = a }
     if let Some(s) = suggestions.filter(|s| !s.is_empty()) { result["suggest"] = Value::Object(s) }
     Ok(result)
+}
+
+/// The queries with a [_name] that match a record, and what they score.
+struct Matched { of: Map<String, Value>, scores: bool }
+impl Matched { fn show(self, hit: &mut Value) { if !self.of.is_empty() { hit["matched_queries"] = if self.scores { json!(self.of) } else { self.of.keys().map(|k| json!(k)).collect() } } } }
+fn named(searcher: &Searcher, names: &[(String, Q)], at: &[DocAddress], scored: bool) -> Res<Vec<Matched>> {
+    let mut out: Vec<Matched> = at.iter().map(|_| Matched { of: Map::new(), scores: scored }).collect();
+    for (name, q) in names { for (m, s) in out.iter_mut().zip(scores(searcher, &**q, at, scored)?) { if let Some(s) = s { m.of.insert(name.clone(), single(s)); } } }
+    Ok(out)
 }
 
 /// `collapse`: one hit for each value of a field.

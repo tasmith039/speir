@@ -1,7 +1,7 @@
 //! Field mappings: which fields an index has, of what types, and where Tantivy keeps them.
 //!
 //! A Tantivy schema can't change after the index is created, but Elasticsearch adds fields as they appear. So each
-//! index gets a pool of spare, numbered fields ("slots") of four kinds, and the mapping says which slot holds which
+//! index gets a pool of spare, numbered fields ("slots") of five kinds, and the mapping says which slot holds which
 //! field. When the slots run out, the index is rebuilt with twice as many (see `Index::grow`).
 use crate::analysis::Analyzers;
 use crate::dates::{self, Format};
@@ -29,11 +29,11 @@ const MAX_FIELDS: usize = 1000;
 const MAX_KEYWORD_BYTES: usize = 32_766;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Kind { Text, Keyword, Int, Float }
+pub enum Kind { Text, Keyword, Int, Float, Completion }
 impl Kind {
-    const ALL: [Kind; 4] = [Kind::Text, Kind::Keyword, Kind::Int, Kind::Float];
+    const ALL: [Kind; 5] = [Kind::Text, Kind::Keyword, Kind::Int, Kind::Float, Kind::Completion];
     fn prefix(self) -> char {
-        match self { Kind::Text => 't', Kind::Keyword => 'k', Kind::Int => 'i', Kind::Float => 'f' }
+        match self { Kind::Text => 't', Kind::Keyword => 'k', Kind::Int => 'i', Kind::Float => 'f', Kind::Completion => 'c' }
     }
 }
 
@@ -55,6 +55,9 @@ pub enum Type {
     /// An object whose values are all keywords. One slot has the values, another one `key\0value`.
     Flattened { ignore_above: usize, depth: usize },
     Binary,
+    /// For suggestions while typing: see complete.rs. `spaces` is whether they count, and `gaps` whether a dropped word
+    /// leaves one.
+    Completion { analyzer: String, search_analyzer: String, spaces: bool, gaps: bool, longest: usize },
 }
 
 /// An `unsigned_long` as a whole number, and back.
@@ -97,14 +100,14 @@ impl FieldDef {
         FieldDef { path: path.into(), ty, slot: None, keyed: None, key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
     }
     pub fn kind(&self) -> Kind {
-        match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary => Kind::Keyword, Type::Float(_) => Kind::Float, _ => Kind::Int }
+        match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Float(_) => Kind::Float, _ => Kind::Int }
     }
     pub fn type_name(&self) -> &'static str {
         if self.key.is_some() { return "flattened" }
         match &self.ty {
             Type::Text { .. } => "text", Type::Keyword { wildcard: true, .. } => "wildcard", Type::Keyword { .. } => "keyword", Type::Int { name, .. } => name, Type::Unsigned => "unsigned_long",
             Type::Float(Precision::Double) => "double", Type::Float(Precision::Single) => "float", Type::Float(Precision::Half) => "half_float", Type::Float(Precision::Scaled(_)) => "scaled_float",
-            Type::Bool => "boolean", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary",
+            Type::Bool => "boolean", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary", Type::Completion { .. } => "completion",
         }
     }
     /// The formats of a date field, and whether it holds nanoseconds.
@@ -122,6 +125,7 @@ impl FieldDef {
         self.values()
     }
     pub fn values(&self) -> Res<&str> {
+        if self.kind() == Kind::Completion { return Err(EsError::bad(format!("Fielddata is not supported on field [{}] of type [completion]", self.path))) }
         if self.kind() == Kind::Text {
             return Err(EsError::bad(format!("Fielddata is disabled on [{}] in [_all]. Text fields are not optimised for operations that require per-document field data like aggregations and sorting, so these operations are disabled by default. Please use a keyword field instead.", self.path)));
         }
@@ -212,7 +216,7 @@ fn is_number(ty: &str) -> bool { ty == "unsigned_long" || INTS.iter().any(|i| i.
 
 /// One parameter of a field, checked and in the form Elasticsearch shows it. `None` when it's what goes without saying.
 fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
-    let plain = !["flattened", "alias"].contains(&ty);
+    let plain = !["flattened", "alias", "completion"].contains(&ty);
     let unless = |default: bool| flag(v, key).map(|b| (b != default).then_some(json!(b)));
     let count = |default: Option<u64>| v.as_u64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::mapping(format!("Failed to parse [{key}] on field [{path}]: it must be a whole number that isn't negative, got [{v}]"))).map(|n| (Some(n) != default).then_some(json!(n)));
     let one_of = |allowed: &[&str], default: &str| match v.as_str() { Some(s) if allowed.contains(&s) => Ok((s != default).then_some(v.clone())), _ => Err(EsError::mapping(format!("Speir doesn't support [{key}: {v}] on [{ty}] field [{path}]"))) };
@@ -223,6 +227,10 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("fields", _) if plain && ty != "binary" && v.is_object() => Ok(v.as_object().filter(|o| !o.is_empty()).map(|_| v.clone())),
         ("copy_to", _) if plain => Ok(Some(json!(strings(v, key)?)).filter(|l| l != &json!([]))),
         ("path", "alias") if v.is_string() => Ok(Some(v.clone())),
+        ("analyzer" | "search_analyzer", "completion") if v.is_string() => Ok(Some(v.clone())),
+        ("preserve_separators" | "preserve_position_increments", "completion") => flag(v, key).map(|b| Some(json!(b))),
+        ("max_input_length" | "max_input_len", "completion") => { let n = count(None)?; if n == Some(json!(0)) { return Err(EsError::mapping("[max_input_length] must be > 0 but was [0]")) } Ok(n) }
+        (_, "completion") => Err(EsError::mapping(format!("Speir doesn't support parameter [{key}] on [completion] field [{path}]"))),
         ("index", _) if !["binary", "wildcard", "alias"].contains(&ty) => unless(true),
         ("doc_values", "binary") => only(false),
         ("doc_values", _) if !["text", "wildcard", "alias"].contains(&ty) => unless(true),
@@ -253,13 +261,13 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
 }
 
 /// Parameters of a field that a later mapping may change.
-const CHANGEABLE: [&str; 9] = ["ignore_above", "copy_to", "ignore_malformed", "coerce", "search_analyzer", "eager_global_ordinals", "meta", "fields", "path"];
-const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, binary, alias, object and nested";
+const CHANGEABLE: [&str; 10] = ["max_input_length", "ignore_above", "copy_to", "ignore_malformed", "coerce", "search_analyzer", "eager_global_ordinals", "meta", "fields", "path"];
+const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, binary, completion, alias, object and nested";
 
 /// A field's definition, in the form Elasticsearch shows it.
 fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value> {
     let ty = def.get("type").and_then(Value::as_str).ok_or_else(|| EsError::mapping(format!("The mapper type declared on field [{path}] is missing: No type specified for field [{path}]")))?;
-    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "binary", "alias"].contains(&ty) { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
+    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "binary", "completion", "alias"].contains(&ty) { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
     let mut out = Map::new();
     for (k, v) in def {
         if sub && k == "copy_to" { return Err(EsError::mapping(format!("[copy_to] may not be used to copy from a multi-field: [{path}]"))) }
@@ -272,6 +280,16 @@ fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value
             } }
             out.insert(k.clone(), v);
         }
+    }
+    if ty == "completion" {
+        // Elasticsearch shows these even when nobody asked for them.
+        let analyzer = out.get("analyzer").cloned().unwrap_or(json!("simple"));
+        let search = out.get("search_analyzer").filter(|a| **a != analyzer).cloned();
+        let or = |k: &str, d: Value| out.get(k).cloned().unwrap_or(d);
+        let longest = or("max_input_length", or("max_input_len", json!(50)));
+        let mut all = json!({"type": ty, "analyzer": analyzer, "search_analyzer": search, "preserve_separators": or("preserve_separators", json!(true)), "preserve_position_increments": or("preserve_position_increments", json!(true)), "max_input_length": longest, "meta": out.get("meta")});
+        all.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+        return Ok(all);
     }
     if ty == "scaled_float" && !out.contains_key("scaling_factor") { return Err(EsError::mapping("Field [scaling_factor] is required")) }
     if ty == "alias" && !out.contains_key("path") { return Err(EsError::mapping(format!("The [path] property must be specified for field [{path}]."))) }
@@ -394,7 +412,7 @@ impl Mapping {
         let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(settings.get("analysis"))?, settings, fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
         m.merge(mappings.filter(|v| !v.is_null()).unwrap_or(&json!({})))?;
         // Spare slots for fields that turn up later.
-        for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8]) {
+        for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8, 0]) {
             m.pool.insert(kind.prefix(), m.used(kind.prefix()) + spare);
         }
         Ok(m)
@@ -410,6 +428,7 @@ impl Mapping {
             slots: map("slots").into_iter().map(|(k, v)| (k, v.as_str().unwrap_or_default().to_string())).collect(),
             pool: map("pool").into_iter().map(|(k, v)| (k.chars().next().unwrap_or('?'), v.as_u64().unwrap_or(0) as usize)).collect(),
         };
+        for kind in Kind::ALL { m.pool.entry(kind.prefix()).or_insert(0); }
         let full = m.merge(&meta["mappings"])?;
         Ok((m, full || format < FORMAT))
     }
@@ -510,6 +529,13 @@ impl Mapping {
             "date_nanos" => Type::DateNanos(match def["format"].as_str() { None => dates::nanos_formats(), f => dates::parse_formats(f)? }),
             "unsigned_long" => Type::Unsigned,
             "binary" => Type::Binary,
+            "completion" => {
+                if nested.is_some() { return Err(EsError::unsupported(format!("a [completion] field in a nested one, as [{path}] is"))) }
+                let analyzer = def["analyzer"].as_str().unwrap_or("simple").to_string();
+                let search_analyzer = def["search_analyzer"].as_str().unwrap_or(&analyzer).to_string();
+                for a in [&analyzer, &search_analyzer] { self.analyzers.get(a)?; }
+                Type::Completion { analyzer, search_analyzer, spaces: def["preserve_separators"] != false, gaps: def["preserve_position_increments"] != false, longest: def["max_input_length"].as_u64().unwrap_or(50) as usize }
+            }
             _ => { let (name, min, max) = INTS.into_iter().find(|i| i.0 == name).expect("checked before"); Type::Int { name, min, max } }
         };
         let yes = |k: &str| def[k] != false;
@@ -545,6 +571,7 @@ impl Mapping {
                 match kind {
                     't' => b.add_text_field(&name, TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(&name).set_index_option(IndexRecordOption::WithFreqsAndPositions))),
                     'k' => b.add_text_field(&name, keyword.clone().set_fast(None)),
+                    'c' => b.add_text_field(&name, keyword.clone()),
                     'i' => b.add_i64_field(&name, INDEXED | FAST),
                     _ => b.add_f64_field(&name, INDEXED | FAST),
                 };
@@ -688,7 +715,7 @@ fn convert(analyzers: &Analyzers, def: &FieldDef, v: &Value) -> Res<Option<Typed
     let date = |formats: &[Format]| plain_text(v).filter(|_| !v.is_boolean()).and_then(|s| dates::parse(&s, formats)).ok_or_else(|| bad("not a date in its format:"));
     Ok(Some(match &def.ty {
         Type::Text { .. } => Typed::Str(as_text()?),
-        Type::Binary => return Ok(None),
+        Type::Binary | Type::Completion { .. } => return Ok(None),
         Type::Keyword { ignore_above, normalizer, .. } => {
             let s = as_text()?;
             if s.len() > *ignore_above && s.encode_utf16().count() > *ignore_above { return Ok(None) }

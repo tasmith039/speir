@@ -90,6 +90,13 @@ fn is_space(c: char) -> bool { c.is_whitespace() && !matches!(c, '\u{85}' | '\u{
 fn standard() -> Splitter { Splitter(|t| Box::new(t.split_word_bound_indices().filter(|w| is_word(w.1)).flat_map(pieces)), Token::default()) }
 fn whitespace() -> Splitter { Splitter(|t| Box::new(t.split(is_space).filter(|w| !w.is_empty()).map(|w| (w.as_ptr() as usize - t.as_ptr() as usize, w)).flat_map(pieces)), Token::default()) }
 
+/// Runs of letters, as Java sees them: no digits, and no marks that go with a letter.
+fn letters() -> Splitter { Splitter(|t| Box::new(t.split(|c| !is_letter(c)).filter(|w| !w.is_empty()).map(|w| (w.as_ptr() as usize - t.as_ptr() as usize, w)).flat_map(pieces)), Token::default()) }
+fn is_letter(c: char) -> bool {
+    use unicode_general_category::{GeneralCategory::*, get_general_category};
+    c.is_ascii_alphabetic() || !c.is_ascii() && matches!(get_general_category(c), UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter)
+}
+
 fn stop_filter() -> StopWordFilter {
     StopWordFilter::remove(ENGLISH_STOP.iter().map(|s| s.to_string()))
 }
@@ -134,6 +141,8 @@ impl Analyzers {
         out.insert("standard".into(), TextAnalyzer::builder(standard()).filter(LOWERCASE).build());
         out.insert("whitespace".into(), TextAnalyzer::builder(whitespace()).build());
         out.insert("keyword".into(), TextAnalyzer::builder(RawTokenizer::default()).build());
+        out.insert("simple".into(), TextAnalyzer::builder(letters()).filter(LOWERCASE).build());
+        out.insert("stop".into(), TextAnalyzer::builder(letters()).filter(LOWERCASE).filter(stop_filter()).build());
         out.insert(
             "english".into(),
             TextAnalyzer::builder(standard())
@@ -145,7 +154,7 @@ impl Analyzers {
         );
         let whole = || TextAnalyzer::builder(RawTokenizer::default());
         let mut normalizers = BTreeMap::from([("lowercase".to_string(), whole().filter(LOWERCASE).build())]);
-        let mut wholes = BTreeMap::from(["standard", "english"].map(|n| (n.to_string(), whole().filter(LOWERCASE).build())));
+        let mut wholes = BTreeMap::from(["standard", "english", "simple", "stop"].map(|n| (n.to_string(), whole().filter(LOWERCASE).build())));
         let Some(analysis) = analysis else { return Ok(Analyzers { words: out, normalizers, whole: wholes }) };
         let sections = analysis.as_object().ok_or_else(|| EsError::bad("[analysis] must be an object"))?;
         for (section, body) in sections {
@@ -203,6 +212,8 @@ fn custom(name: &str, def: &Value) -> Res<TextAnalyzer> {
         Some("standard") => TextAnalyzer::builder(standard()).dynamic(),
         Some("whitespace") => TextAnalyzer::builder(whitespace()).dynamic(),
         Some("keyword") => TextAnalyzer::builder(RawTokenizer::default()).dynamic(),
+        Some("letter") => TextAnalyzer::builder(letters()).dynamic(),
+        Some("lowercase") => TextAnalyzer::builder(letters()).filter_dynamic(LOWERCASE),
         other => return Err(EsError::unsupported(format!("tokenizer {other:?} in analyzer [{name}]"))),
     };
     let filters = match def.get("filter") {
@@ -241,6 +252,7 @@ mod tests {
         assert_eq!(words("standard", "a👍b ❤️ 🇳🇴🇸🇪 #️⃣ → ©"), ["a", "👍", "b", "❤️", "🇳🇴", "🇸🇪", "#️⃣", "©"]);
         assert_eq!(words("standard", "½ cup, 5 m² İstanbul"), ["cup", "5", "m", "istanbul"]);
         assert_eq!(words("standard", &"x".repeat(300)).iter().map(String::len).collect::<Vec<_>>(), [255, 45]);
+        assert_eq!(words("simple", "Red-Fox's 2nd café x²"), ["red", "fox", "s", "nd", "café", "x"]);
         assert_eq!(words("whitespace", "a\u{2003}b\u{A0}c"), ["a", "b\u{A0}c"]);
     }
     #[test]

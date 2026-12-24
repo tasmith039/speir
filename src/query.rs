@@ -394,6 +394,7 @@ impl<'a> Ctx<'a> {
         if name.contains('*') { return Err(EsError::unsupported(format!("wildcards in field names ([{name}] in [{query}])"))) }
         // Nested objects are records of their own: their fields are only found from inside [nested], and nothing else is.
         let f = self.mapping.field(name);
+        if let Some(f) = f.as_ref().filter(|f| f.kind() == Kind::Completion) { return Err(EsError::unsupported(format!("[{query}] on the [completion] field [{}]; it has the [completion] suggester for it", f.path))) }
         if self.marking() && self.nested.is_some() && f.as_ref().is_some_and(|f| f.nested != self.nested) { return Err(EsError::unsupported(format!("[highlight] with a query on [{name}] in [nested], which isn't in those objects"))) }
         Ok(f.filter(|f| self.nested.is_none() || f.nested == self.nested))
     }
@@ -552,7 +553,7 @@ impl<'a> Ctx<'a> {
             let number = || v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).filter(|n: &f64| n.is_finite()).ok_or_else(|| cant(format!("[range] on [{}] needs a number, got {v}", f.path)));
             Ok(Some(match &f.ty {
                 Type::Text { .. } => wrap(Term::from_field_text(field, &text(v, "range")?)),
-                Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary => wrap(Term::from_field_text(field, &f.word(&self.normal(f, &text(v, "range")?)))),
+                Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Completion { .. } => wrap(Term::from_field_text(field, &f.word(&self.normal(f, &text(v, "range")?)))),
                 Type::Float(Precision::Scaled(factor)) => {
                     let scaled = number()? * factor;
                     let n = if lower { if open { scaled.next_up() } else { scaled }.ceil() } else { if open { scaled.next_down() } else { scaled }.floor() };

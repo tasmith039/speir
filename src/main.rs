@@ -5,6 +5,7 @@ mod analysis;
 mod breaks;
 mod api;
 mod columns;
+mod complete;
 mod dates;
 mod docs;
 mod document;

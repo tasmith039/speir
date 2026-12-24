@@ -8,7 +8,7 @@ use crate::fields::collect;
 use crate::heap::Heap;
 use crate::mapping::{FieldDef, IGNORED, ROUTING, Type, plain_text};
 use crate::query::*;
-use crate::score::java_hash;
+use crate::score::java_order;
 use crate::search::{glob, record};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -26,9 +26,7 @@ impl Words {
     }
     /// In the order of a Java HashMap.
     fn hashed(mut self) -> Vec<(String, u64)> {
-        let mut size = 16usize;
-        while self.count.len() * 4 > size * 3 { size *= 2 }
-        self.count.sort_by_key(|(w, _)| { let h = java_hash(w) as u32; (h ^ (h >> 16)) as usize & (size - 1) });
+        java_order(&mut self.count, 16, |(w, _)| w);
         self.count
     }
 }

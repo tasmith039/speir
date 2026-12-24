@@ -179,6 +179,11 @@ fn murmur3(data: &[u8], seed: u32) -> u32 {
     finish(h ^ data.len() as u32)
 }
 fn finish(mut h: u32) -> u32 { h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b); h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35); h ^ (h >> 16) }
+/// Put things in the order that a Java HashMap goes through them, one that starts out with room for `size`.
+pub fn java_order<T>(items: &mut [T], mut size: usize, name: impl Fn(&T) -> &str) {
+    while items.len() * 4 > size * 3 { size *= 2 }
+    items.sort_by_key(|t| { let h = java_hash(name(t)) as u32; (h ^ (h >> 16)) as usize & (size - 1) });
+}
 /// Java's `String.hashCode`.
 pub fn java_hash(s: &str) -> i32 { s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) }
 

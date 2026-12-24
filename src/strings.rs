@@ -1,7 +1,7 @@
 //! `query_string` and `simple_query_string`: searches that people type, such as `title:lamp -red price:>10`. They read
 //! the text the way Lucene's `classic` and `simple` query parsers do. Also which fields a search without any looks in.
 use crate::error::{EsError, Res};
-use crate::mapping::{self, FieldDef, Type};
+use crate::mapping::{self, FieldDef, Kind, Type};
 use crate::marks::Mark;
 use crate::query::*;
 use serde_json::{Map, Value, json};
@@ -37,7 +37,10 @@ impl Tree {
 pub type Fields = Vec<(Arc<FieldDef>, f32)>;
 
 /// What to do with a piece of text in each field.
-struct How { fields: Fields, lenient: bool, kind: String, tie: f32, opts: Opts<'static>, and: bool, fuzzy: Opts<'static>, suffix: Option<String>, quoted: Opts<'static>, slop: u64, phrase_tie: f32, analyze: bool, leading: bool }
+/// `fields` is a mistake when it's to be every field and one can't be searched. That only matters once one is needed.
+struct How { fields: Res<Fields>, lenient: bool, kind: String, tie: f32, opts: Opts<'static>, and: bool, fuzzy: Opts<'static>, suffix: Option<String>, quoted: Opts<'static>, slop: u64, phrase_tie: f32, analyze: bool, leading: bool }
+
+impl How { fn fields(&self) -> Res<&Fields> { self.fields.as_ref().map_err(Clone::clone) } }
 
 fn flag(o: &Opts, k: &str, default: bool) -> Res<bool> { match o.get(k) { None | Some(Value::Null) => Ok(default), Some(Value::Bool(b)) => Ok(*b), Some(Value::String(s)) if s == "true" || s == "false" => Ok(s == "true"), Some(v) => Err(EsError::parse(format!("[{k}] must be true or false, got {v}"))) } }
 fn single(k: &str, v: String) -> Opts<'static> { Map::from_iter([(k.to_string(), json!(v))]) }
@@ -55,20 +58,21 @@ impl Ctx<'_> {
             let n = n.as_str().ok_or_else(|| EsError::parse(format!("[{query}] fields must be strings")))?;
             let (name, boost) = match n.split_once('^') { Some((name, b)) => (name, b.parse::<f32>().ok().filter(|b| *b >= 0.0).ok_or_else(|| EsError::parse(format!("bad boost in [{n}]")))?), None => (n, 1.0) };
             wide |= name == "*";
-            for f in self.pattern_fields(name) {
+            for f in self.pattern_fields(name)? {
                 match out.iter_mut().find(|(have, _)| have.path == f.path) { Some((_, b)) => *b *= boost, None => out.push((f, boost)) }
             }
         }
         Ok((out, wide))
     }
-    fn pattern_fields(&self, name: &str) -> Vec<Arc<FieldDef>> {
+    fn pattern_fields(&self, name: &str) -> Res<Vec<Arc<FieldDef>>> {
         let pattern = name.contains('*');
         // The same field by another name counts once.
         let mut out: Vec<Arc<FieldDef>> = vec![];
         for (_, f) in self.mapping.matching(name) {
+            if f.kind() == Kind::Completion { return Err(EsError::unsupported(format!("words from the [completion] field [{}]{}", f.path, if pattern { ", which is one of these fields; name the fields to search" } else { "" }))) }
             if (self.nested.is_none() || f.nested == self.nested) && !(pattern && (f.ty == Type::Binary || f.slot.is_none())) && !out.iter().any(|o| o.path == f.path) { out.push(f) }
         }
-        out
+        Ok(out)
     }
 
     /// Text in some fields, or `None` when no words are left of it.
@@ -154,7 +158,8 @@ impl Ctx<'_> {
 
     fn how(&self, o: &Opts, query: &str, kind: &str, fuzzy: [(&str, &str); 4]) -> Res<How> {
         if o.contains_key("default_field") && o.get("fields").is_some_and(|f| f != &json!([])) { return Err(EsError::parse(format!("[{query}] cannot use [fields] parameter in conjunction with [default_field]"))) }
-        let (fields, every) = self.fields_of(o.get("fields").filter(|f| *f != &json!([])).or(o.get("default_field")), query)?;
+        let named = o.get("fields").filter(|f| *f != &json!([])).or(o.get("default_field"));
+        let (fields, every) = match self.fields_of(named, query) { Ok((f, every)) => (Ok(f), every), Err(e) if named.is_none() => (Err(e), true), Err(e) => return Err(e) };
         let mut opts = Map::new();
         for k in ["analyzer", "operator", "slop"] { if let Some(v) = o.get(if k == "operator" { "default_operator" } else { k }).filter(|v| !v.is_null()) { opts.insert(k.into(), v.clone()); } }
         let and = match o.get("default_operator").map(|v| v.as_str().unwrap_or_default().to_lowercase()).as_deref() { None | Some("or") => false, Some("and") => true, Some(x) => return Err(EsError::parse(format!("[default_operator] must be and/or, got [{x}]"))) };
@@ -399,7 +404,7 @@ impl Classic<'_, '_> {
                 let near = fuzzy(self);
                 let slop = near.and_then(|n| n.parse::<f32>().ok()).map_or(self.how.slop, |n| n as u64);
                 let text = self.plain(&s)?;
-                let q = self.ctx.leaf(|| Ok(match self.whole(field, &text)? { Some(q) => Some(q), None => match self.fields(field) { Some(f) => self.ctx.phrase_in(self.how, &f, &text, slop)?, None => Some(none()) } }))?;
+                let q = self.ctx.leaf(|| Ok(match self.whole(field, &text)? { Some(q) => Some(q), None => match self.fields(field)? { Some(f) => self.ctx.phrase_in(self.how, &f, &text, slop)?, None => Some(none()) } }))?;
                 self.boosted(q)
             }
             Token::Word(_) | Token::Star | Token::Prefix(_) | Token::Wildcard(_) | Token::Regexp(_) | Token::Number(_) | Token::Bare => {
@@ -428,13 +433,13 @@ impl Classic<'_, '_> {
     }
 
     /// The fields to look in, or `None` when there's no such field.
-    fn fields(&self, field: Option<&str>) -> Option<Fields> {
-        let Some(name) = field else { return Some(self.how.fields.clone()).filter(|f| !f.is_empty()) };
-        Some(self.ctx.pattern_fields(name).into_iter().map(|f| (f, 1.0)).collect::<Fields>()).filter(|f| !f.is_empty())
+    fn fields(&self, field: Option<&str>) -> Res<Option<Fields>> {
+        let Some(name) = field else { return Ok(Some(self.how.fields()?.clone()).filter(|f| !f.is_empty())) };
+        Ok(Some(self.ctx.pattern_fields(name)?.into_iter().map(|f| (f, 1.0)).collect::<Fields>()).filter(|f| !f.is_empty()))
     }
     fn each(&self, field: Option<&str>, build: impl Fn(&Ctx, &How, &Fields) -> Res<Option<Q>>) -> Res<Option<Q>> {
         if let Some(name) = field.filter(|n| mapping::METADATA.contains(n) && self.ctx.mapping.field(n).is_none()) { return Err(EsError::unsupported(format!("this kind of search on [{name}]"))) }
-        match self.fields(field) { Some(f) => build(self.ctx, self.how, &f), None => Ok(Some(none())) }
+        match self.fields(field)? { Some(f) => build(self.ctx, self.how, &f), None => Ok(Some(none())) }
     }
     /// Fields that aren't in the record: `_exists_:name`, and its id and index.
     fn whole(&self, field: Option<&str>, text: &str) -> Res<Option<Q>> {
@@ -448,7 +453,7 @@ impl Classic<'_, '_> {
             let edge = Some((v.to_string(), !open));
             return self.ctx.leaf(|| if up { self.range(field, edge, None) } else { self.range(field, None, edge) });
         }
-        match self.fields(field) { Some(f) => self.ctx.text_in(self.how, &f, text), None => Ok(Some(Tree::One(none(), vec![]))) }
+        match self.fields(field)? { Some(f) => self.ctx.text_in(self.how, &f, text), None => Ok(Some(Tree::One(none(), vec![]))) }
     }
     fn range(&self, field: Option<&str>, from: Option<(String, bool)>, to: Option<(String, bool)>) -> Res<Option<Q>> {
         self.each(field, |c, h, fields| {
@@ -466,7 +471,7 @@ impl Classic<'_, '_> {
             return Ok(Some(constant(match field {
                 Some("*") => all(),
                 Some(f) => self.ctx.exists(f)?,
-                None if self.how.fields.len() == 1 => self.ctx.exists(&self.how.fields[0].0.path)?,
+                None if self.how.fields()?.len() == 1 => self.ctx.exists(&self.how.fields()?[0].0.path)?,
                 None => all(),
             }, 1.0)));
         }
@@ -562,7 +567,7 @@ impl Simple<'_, '_> {
         if r.at >= t.len() { r.at = start; return Ok(()) }
         if r.at == start { r.now = None; r.at += 1; return Ok(()) }
         let slop = if slop { self.distance(t, r) } else { 0 };
-        let q = self.ctx.leaf(|| self.ctx.phrase_in(self.how, &self.how.fields, &text, slop))?;
+        let q = self.ctx.leaf(|| self.ctx.phrase_in(self.how, self.how.fields()?, &text, slop))?;
         self.add(r, q);
         r.at += 1;
         Ok(())
@@ -583,9 +588,9 @@ impl Simple<'_, '_> {
         if text.is_empty() { return Ok(()) }
         let (c, h) = (self.ctx, self.how);
         let edits = if fuzzy { self.distance(t, r).min(2) } else { 0 };
-        let q = if edits > 0 { c.leaf(|| c.fuzzy_in(h, &h.fields, &text, Some(&edits.to_string())))? }
-            else if prefix && !fuzzy { text.pop(); c.leaf(|| c.start_in(h, &h.fields, &text))? }
-            else { c.text_in(h, &h.fields, &text)? };
+        let q = if edits > 0 { c.leaf(|| c.fuzzy_in(h, h.fields()?, &text, Some(&edits.to_string())))? }
+            else if prefix && !fuzzy { text.pop(); c.leaf(|| c.start_in(h, h.fields()?, &text))? }
+            else { c.text_in(h, h.fields()?, &text)? };
         self.add(r, q);
         Ok(())
     }

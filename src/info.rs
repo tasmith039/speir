@@ -28,7 +28,7 @@ pub fn field_caps(index: &str, m: &Mapping, patterns: &[&str], filters: &[&str],
             let ty = match &f.ty { Type::Keyword { .. } => "keyword", _ => f.type_name() };
             if !of_type(ty) || has("-nested") && f.nested.is_some() || has("-multifield") && f.parent.is_some() && name == f.path { continue }
             let text = f.kind() == Kind::Text;
-            add(&mut out, &name, ty, false, f.slot.is_some(), !text && f.ty != Type::Binary && f.doc_values);
+            add(&mut out, &name, ty, false, f.slot.is_some(), !text && f.ty != Type::Binary && f.kind() != Kind::Completion && f.doc_values);
             if let Some(o) = m.definition(&f.path)["meta"].as_object() { out[&name][ty]["meta"] = o.iter().map(|(k, v)| (k.clone(), json!([v]))).collect::<Map<_, _>>().into() }
             if has("-parent") { continue }
             for (end, _) in name.match_indices('.') {

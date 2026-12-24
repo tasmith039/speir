@@ -82,6 +82,7 @@ impl Parser<'_> {
         let full = join(path, key);
         let child = &node["properties"][key];
         if child["enabled"] == false { return Ok(()) }
+        if let Some(def) = self.m.own(&full).filter(|f| matches!(f.ty, Type::Completion { .. })) { return self.leaf(def, value) }
         if let Value::Array(items) = value { return items.iter().try_for_each(|v| self.member(key, v, path, node, dynamic)) }
         let m = self.m;
         if let Some(def) = m.own(&full) {
@@ -206,6 +207,13 @@ impl Parser<'_> {
 
     fn leaf(&mut self, def: &FieldDef, v: &Value) -> Res<()> {
         let v = if v.is_null() { let Some(v) = &def.null_value else { return Ok(()) }; v } else { v };
+        if let (Type::Completion { .. }, Some(slot)) = (&def.ty, &def.slot) {
+            let words = self.words.entry(slot.clone()).or_default();
+            let (new, blank) = crate::complete::entries(&self.m.analyzers, def, v, words.len())?;
+            words.extend(new);
+            if blank { self.ignored.insert(def.path.clone()); }
+            return self.present(def);
+        }
         let value = match self.m.convert(def, v) {
             Ok(Some(value)) => value,
             Ok(None) => { if def.ty != Type::Binary { self.ignored.insert(def.path.clone()); } return Ok(()) }
