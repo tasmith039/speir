@@ -3,7 +3,12 @@
 *Speir* (say "speer") is Scots for "to ask", from an Old English word for following a track.
 
 A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
-One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 4,200 lines.
+One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 4,700 lines.
+
+- **[Benchmarks](BENCHMARKS.md)**: memory and speed at every 250,000 records up to 5 million, for different sizes and kinds of records.
+- **[Roadmap](ROADMAP.md)**: what's missing before it can replace Elasticsearch without changing an app, and how much work that is.
+- **[Who sees what](#who-sees-what)**: API keys that find only some of the records.
+- **[Processors](#processors)**: turn files into records while saving them, such as Outlook messages.
 
 **A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again.
 
@@ -50,8 +55,49 @@ Keep reports like number 10 tied to a search: over all 5 million records it took
 | --- | --- | --- |
 | `SPEIR_LISTEN` | `127.0.0.1:9200` | `0.0.0.0:9200` in the Docker image |
 | `SPEIR_DATA` | `data` | `/data` in the image. To back it up, stop the server and copy the folder |
-| `SPEIR_PASSWORD` | none | Turns on basic auth. Without it, anyone who can reach the port can read and delete everything |
+| `SPEIR_PASSWORD` | none | Turns on basic auth and API keys. Without it, anyone who can reach the port can read and delete everything |
 | `SPEIR_USERNAME` | `elastic` | |
+| `SPEIR_PROCESSORS` | none | [Processors](#processors) and where they are: `outlook=http://outlook:8080/,pdf=http://pdf:8080/` |
+| `SPEIR_PROCESSOR_TIMEOUT` | `60` | How many seconds a processor gets for up to 100 records |
+
+## Who sees what
+
+An API key can be limited to some of the records in an index. Whoever uses it finds only those, in searches, counts, aggregations and reads by id. A record outside the limit gives the same answer as one that was never saved.
+
+```bash
+curl -u elastic:$SPEIR_PASSWORD -H 'content-type: application/json' localhost:9200/_security/api_key -d '{
+  "name": "Ann", "expiration": "12h",
+  "role_descriptors": { "reader": { "indices": [{ "names": ["mail"], "privileges": ["read"], "query": { "term": { "people": "ann@example.com" } } }] } }
+}'
+# {"id": "…", "encoded": "…", …}
+curl -H 'Authorization: ApiKey <encoded>' localhost:9200/mail/_search
+```
+
+These are Elasticsearch's own requests for document level security, so its clients work with them. `query` takes every query Speir has. Without it, a key sees all of the index, and `privileges` can also have `write`, `create_index`, `view_index_metadata`, `monitor`, `manage` and `all`. `names` can have a `*`.
+
+- Your app makes the key when someone logs in. Speir doesn't know about users, so the app says what each of them may see.
+- A limited key can't write. Overwriting a hidden record would show that it exists.
+- As in Elasticsearch, scores are worked out over all the records, so they can hint at how common a word is in the hidden ones. Leave scores out of what you show if that matters.
+- Keys need `SPEIR_PASSWORD`, and only the password can make them. `_keys.json` in the data folder has a hash of each, never the key itself.
+- Use HTTPS in front of Speir if keys or passwords cross a network you don't trust.
+
+## Processors
+
+A processor is a small program of yours that turns what was sent into the record to save: an Outlook message into its text and HTML, or a PDF into its words. It runs beside Speir and speaks HTTP, so it can be written in anything, and a damaged file that crashes it doesn't touch the server.
+
+```bash
+SPEIR_PROCESSORS=outlook=http://localhost:8080/ speir
+curl -XPUT -H 'content-type: application/json' 'localhost:9200/mail/_doc/1?pipeline=outlook' -d '{"data": "0M8R4KGxGuE…"}'
+```
+
+Speir posts `{"pipeline": "outlook", "docs": [{"_index": "mail", "_id": "1", "_source": {"data": "…"}}]}` to it, with up to 100 records or 16 MB at a time. It expects one answer for each, in the same order: `{"docs": [{"_source": {…}}]}`, or `{"error": {"reason": "…"}}` for a record it can't handle. That record isn't saved, and whoever sent it gets the reason.
+
+**[examples/outlook](examples/outlook) is a complete one**: it indexes `.msg` files or links to them, and shows them in the browser. Its processor is a few lines, with the [helper for Node.js](node/README.md#turn-files-into-records).
+
+- To clients, these are Elasticsearch's ingest pipelines. `?pipeline=` works on `_doc`, `_create` and `_bulk`, and `default_pipeline` in the settings of an index uses one for everything saved in it. `POST /_ingest/pipeline/outlook/_simulate` shows what one makes of a record.
+- Which processors there are is set when Speir starts, not with a request, so nobody can use it to call other addresses.
+- It runs before a record is saved. A search never finds one that's half done, and saving waits for it. Searches don't.
+- `_update` saves what you send, without a processor.
 
 ## Against the others
 
@@ -103,9 +149,9 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - **Aggregations**, nested as deep as you like: terms, range, histogram, date_histogram, filter, filters, missing, avg, min, max, sum, stats, value_count, cardinality (exact).
 - **Fields:** text, keyword, long, integer, short, byte, double, float, boolean, date, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`).
 - **Analyzers:** standard, english, whitespace, keyword, and custom ones made of standard/whitespace/keyword with lowercase, asciifolding, stop and porter_stem.
-- **Requests:** index create/get/delete/exists, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_delete_by_query`, `_analyze`, `_refresh`, `_cluster/health`, `_cat/indices`.
+- **Requests:** index create/get/delete/exists, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_delete_by_query`, `_analyze`, `_refresh`, `_cluster/health`, `_cat/indices`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
 
-**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: highlighting, suggesters, query_string, function_score, percentiles, synonyms, n-grams, geo, vectors, scripts, aliases, several indexes in one search, scroll, security beyond one password, and more than one server.
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: highlighting, suggesters, query_string, function_score, percentiles, synonyms, n-grams, geo, vectors, scripts, aliases, several indexes in one search, scroll, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
 
 ## Where it differs from Elasticsearch
 
@@ -116,6 +162,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - `nested` finds records but doesn't score them, and its fields can't be sorted or counted by. Text inside it can't be searched, and it can't hold another `nested` (all errors).
 - `intervals` can't have the same rule twice unless `ordered`, `max_gaps` around groups, or words the analyzer drops before others (all errors).
 - Thai, Lao, Khmer and Burmese text is split into letters instead of phrases, and some rare symbols are skipped.
+- An API key with a `query` can't write at all. In Elasticsearch it can still overwrite records it doesn't see.
 - `refresh_interval` and shard settings are accepted and do nothing. New records can be found within a second, or at once with `?refresh=true`.
 
 ## How it works
@@ -131,14 +178,18 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 349 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 355 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
+uv run --no-project --with pyyaml tests/parity.py    # Elasticsearch's own REST tests: how far off a drop-in replacement is
+tests/access.py        # everything a limited API key can ask, compared with a server that never had the hidden records
+tests/process.py       # processors, also slow, broken and missing ones
 tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
 uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
 (cd node && npm install && npm test)    # the Node.js library
+(cd examples/outlook && npm install && npm test)    # reading Outlook files, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 30 are the unsupported ones, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 36 are the unsupported ones, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` has the benchmark, `bench/stress.py` the stress test and `bench/chart.py` its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 
