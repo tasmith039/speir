@@ -40,7 +40,7 @@ The last column counts the tests that ask for nothing beyond that step and the o
 | 10 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 2,101 (83%) |
 | | **Everything that fits a small server** | | **21 to 34 hours** | |
 
-The hours are for Claude Code, which wrote Speir, working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Nested objects and ordered intervals, checked with 18,000 random searches, took 50 minutes for about 400 lines. API keys and processors, which have less to compare, took 10 minutes for about 500. Reviewing it and trying it with real apps comes on top.
+The hours are for Claude Code, which [wrote Speir](README.md#built-with-ai), working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Nested objects and ordered intervals, checked with 18,000 random searches, took 50 minutes for about 400 lines. API keys and processors, which have less to compare, took 10 minutes for about 500. Reviewing it and trying it with real apps comes on top.
 
 **Steps 1 to 6 are what "drop-in" means for most apps**, in the order that unlocks the most. 1 and 2 are first because almost every other test needs something from them. A single thing can be taken out of its step: highlighting alone is about an hour, and so are aliases.
 

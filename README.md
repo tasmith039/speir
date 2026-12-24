@@ -9,6 +9,7 @@ One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MI
 - **[Roadmap](ROADMAP.md)**: what's missing before it can replace Elasticsearch without changing an app, and how much work that is.
 - **[Who sees what](#who-sees-what)**: API keys that find only some of the records.
 - **[Processors](#processors)**: turn files into records while saving them, such as Outlook messages.
+- **[Built with AI](#built-with-ai)**: who wrote it, and the thinking behind that.
 
 **A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again.
 
@@ -194,6 +195,16 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 `compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 38 are unsupported or ask for too much, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
+
+## Built with AI
+
+Claude Code wrote Speir, and I steer it. How I think about that:
+
+> AI is the future, and it lets us build faster than ever. What takes days today will take a model minutes in six months.
+>
+> So I don't stress over code smell or style. This may not be the best code, but in a few months AI will probably be the one fixing it anyway. My job is to steer: pick what's worth building, and make sure it works. Don't sweat the small things. Build value.
+
+For a search server, working means giving the right answers, and that's what the [tests](#tests) are for.
 
 ## License
 
