@@ -10,7 +10,7 @@ from server import Server
 R = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
 WORDS = 'budget contract invoice lunch merger payroll picnic report salary travel'.split()
 PEOPLE = ['ann', 'bob', 'cat', 'dan']
-MAPPING = {'mappings': {'properties': {'title': {'type': 'text'}, 'readers': {'type': 'keyword'}, 'team': {'type': 'keyword'}, 'size': {'type': 'integer'}, 'sent': {'type': 'date'}}}}
+MAPPING = {'mappings': {'properties': {'title': {'type': 'text'}, 'readers': {'type': 'keyword'}, 'team': {'type': 'keyword'}, 'size': {'type': 'integer'}, 'sent': {'type': 'date'}, 'parts': {'type': 'nested', 'properties': {'k': {'type': 'keyword'}, 'n': {'type': 'integer'}}}, 'typed': {'type': 'completion'}}}}
 ADMIN = 'Basic ' + base64.b64encode(b'elastic:secret').decode()
 
 
@@ -33,7 +33,7 @@ def plain(answer):
     if isinstance(answer, dict): return {k: plain(v) for k, v in answer.items() if k not in ('took', '_score', 'max_score', '_seq_no', 'score')}
     return [plain(v) for v in answer] if isinstance(answer, (list, tuple)) else answer
 
-def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11'}
+def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5)} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS)}
 
 def queries():
     word = R.choice(WORDS)
@@ -47,6 +47,19 @@ def queries():
         yield 'POST', '_search', {**body, 'post_filter': {'term': {'readers': R.choice(PEOPLE)}}}
         yield 'POST', '_search', {**body, 'size': 3, 'search_after': [R.randint(1, 50), '']}
         yield 'POST', '_msearch', '{}\n' + json.dumps(body) + '\n'
+    # What came after 0.1.0. Sorted, as scores can differ.
+    word, another = R.sample(WORDS, 2); by = [{'number': 'asc'}]; part = {'term': {'parts.k': 'p'}}
+    named = {'bool': {'should': [{'match': {'title': {'query': word, '_name': 'a'}}}, {'term': {'readers': {'value': 'bob', '_name': 'b'}}}, {'match_all': {}}]}}
+    marks = {'fields': {'title': {}, 'readers': {}}, 'highlight_query': named}
+    near = {'span_near': {'clauses': [{'span_term': {'title': word}}, {'span_multi': {'match': {'prefix': {'title': another[:2]}}}}], 'slop': 2, 'in_order': False}}
+    for body in ({'query': named, 'highlight': marks, 'fields': ['*'], 'docvalue_fields': ['size'], 'stored_fields': ['_source'], 'version': True}, {'query': named, 'collapse': {'field': 'team', 'inner_hits': {'name': 'all', 'size': 100, 'sort': by, 'highlight': marks, 'version': True}}},
+                 {'collapse': {'field': 'size', 'inner_hits': [{'name': 'x', 'size': 100, 'sort': by, 'collapse': {'field': 'number'}}]}}, {'query': {'nested': {'path': 'parts', 'query': part, 'inner_hits': {'sort': [{'parts.n': 'asc'}]}}}}, {'query': {'query_string': {'query': f'{word} OR {another[:3]}* OR team:y OR _exists_:nope', 'fields': ['title', 'readers']}}},
+                 {'query': {'simple_query_string': {'query': f'{word} | -{another}', 'fields': ['title', 'readers']}}}, {'query': {'function_score': {'query': {'match_all': {}}, 'functions': [{'filter': {'term': {'team': 'y'}}, 'weight': 3}, {'field_value_factor': {'field': 'size'}}], 'min_score': 20}}},
+                 {'query': {'boosting': {'positive': {'match_all': {}}, 'negative': {'term': {'readers': 'bob'}}, 'negative_boost': .1}}}, {'query': near}, {'query': {'span_not': {'include': {'span_term': {'title': word}}, 'exclude': near}}}, {'query': {'regexp': {'title': '[a-m].*'}}}):
+        yield 'POST', '_search?rest_total_hits_as_int=true', {'size': 400, 'sort': by, 'track_scores': True, **body}
+    yield 'POST', '_search', {'query': {'function_score': {'query': {'match_all': {}}, 'field_value_factor': {'field': 'size'}}}, 'rescore': {'window_size': 9, 'query': {'rescore_query': {'function_score': {'field_value_factor': {'field': 'number.nope', 'missing': 3}}}}}, 'size': 400, 'aggs': {'x': {'filter': {'match_all': {}}}}, 'collapse': {'field': 'number'}}
+    yield 'GET', f'_search?q=title:{word}&sort=number&size=400', None
+    yield 'POST', '_validate/query?explain=true', {'query': {'match': {'title': word}}}
 
 
 with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR_PASSWORD': 'secret'}) as only_visible:
@@ -67,9 +80,15 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
             assert plain(got) == plain(want) and want[0] == 200, (path, body, got, want); compared += 1
     # One record at a time, in every way there is.
     for i in R.sample(hidden, 30) + R.sample(visible, 10) + ['nope']:
-        for method, path, body in (('GET', f'_doc/{i}', None), ('HEAD', f'_doc/{i}', None), ('GET', f'_source/{i}', None), ('GET', f'_doc/{i}?_source=title', None), ('POST', '_mget', {'ids': [i, 'nope']}), ('POST', '_mget', {'docs': [{'_id': i}]})):
+        for method, path, body in (('GET', f'_doc/{i}', None), ('HEAD', f'_doc/{i}', None), ('GET', f'_source/{i}', None), ('GET', f'_doc/{i}?_source=title', None), ('POST', '_mget', {'ids': [i, 'nope']}), ('POST', '_mget', {'docs': [{'_id': i}]}),
+                                   ('GET', f'_doc/{i}?stored_fields=team&realtime=true', None), ('POST', f'_explain/{i}', {'query': {'match_none': {}}}), ('POST', f'_explain/{i}?_source=true', {'query': {'constant_score': {'filter': {'match_all': {}}}}}), ('POST', '_search', {'query': {'ids': {'values': [i]}}})):
             got, want = call(all_records, ann, method, f'/mail/{path}', body), call(only_visible, ADMIN, method, f'/mail/{path}', body)
             assert plain(got) == plain(want), (path, got, want); compared += 1
+    # Looking for more like a hidden record is like looking for more like one that isn't there.
+    for i in R.sample(hidden, 30):
+        for more in ({}, {'fields': ['title'], 'min_doc_freq': 1}, {'include': True}, {'unlike': [{'_id': hidden[0]}]}):
+            alike = lambda i: call(all_records, ann, 'POST', '/mail/_search', {'query': {'more_like_this': {'like': [{'_id': i}, 'budget salary'], 'fields': ['title', 'team', 'readers'], 'min_term_freq': 1, 'minimum_should_match': 1, **more}}, 'size': 400})
+            got, want = alike(i), alike('nope'); assert got[0] == 200 and {**got[1], 'took': 0} == {**want[1], 'took': 0}, (i, more, got, want); compared += 1
     # A record that stops being visible is gone at once, before the next refresh, and never comes back as it was.
     for i in visible[:10]:
         assert call(all_records, ann, 'GET', f'/mail/_doc/{i}')[0] == 200
@@ -80,8 +99,10 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     bulk = '{"index":{"_index":"mail","_id":"%s"}}\n{"a":1}\n' % hidden[0]
     refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}),
                ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None), ('POST', '/_refresh', None),
-               ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/_ingest/pipeline', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
-    refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
+               ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
+    refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
+    for s in ({'term': {'field': 'title'}, 'text': 'budgat'}, {'completion': {'field': 'typed'}, 'prefix': 'b'}):
+        status, r = call(all_records, ann, 'POST', '/mail/_search', {'suggest': {'s': s}}); assert status in (400, 403) and 'suggest' in str(r).lower(), (s, status, r)
     for method, path, body in refused:
         status, r = call(all_records, ann, method, path, body); assert status == 403, (method, path, status, r)
     for path, body in (('/_bulk', bulk), ('/mail/_bulk', bulk)): items = call(all_records, ann, 'POST', path, body)[1]; assert items['errors'] and items['items'][0]['index']['status'] == 403, items
