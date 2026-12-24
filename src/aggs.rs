@@ -100,7 +100,7 @@ fn parallel<T: Send, R: Send>(work: Vec<T>, worth_it: bool, f: impl Fn(T) -> R +
 }
 
 /// A number as Java writes it: 0.5, 1.0, 1.0E7.
-fn java_number(v: f64) -> String {
+pub fn java_number(v: f64) -> String {
     if v == 0.0 || (1e-3..1e7).contains(&v.abs()) { return format!("{v:?}") }
     let s = format!("{v:E}");
     match s.split_once('E') { Some((n, e)) if !n.contains('.') => format!("{n}.0E{e}"), _ => s }

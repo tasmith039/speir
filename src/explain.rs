@@ -12,6 +12,7 @@ pub fn explain(ctx: &Ctx, query: &Value, at: DocAddress) -> Res<Value> {
     // The parts have been counted already, and their names aren't asked for here.
     let own = Ctx::new(ctx.index, ctx.mapping, ctx.searcher);
     let score = scores(ctx.searcher, &*own.query(query)?, &[at], true)?[0];
+    own.check_failed()?;
     let mut text = query.to_string();
     if text.chars().count() > 200 { text = text.chars().take(200).chain(['…']).collect() }
     let Some(score) = score else { return Ok(json!({"value": 0.0, "description": format!("doesn't match {text}"), "details": []})) };
@@ -21,6 +22,7 @@ pub fn explain(ctx: &Ctx, query: &Value, at: DocAddress) -> Res<Value> {
         "bool" => ("sum of", [list("must"), list("should")].concat()),
         "dis_max" => ("the best of", list("queries")),
         "function_score" => ("functions on", list("query")),
+        "boosting" => ("the positive part of", list("positive")),
         _ => return Ok(json!({"value": score, "description": format!("score of {text}"), "details": []})),
     };
     let mut details = vec![];

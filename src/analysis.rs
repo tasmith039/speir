@@ -126,11 +126,11 @@ impl TokenStream for ListStream<'_> {
 /// The analyzers an index can use: the built-in ones plus those in its `settings.analysis`. A normalizer is one that
 /// changes a keyword and leaves it in one piece.
 #[derive(Clone, Default)]
-pub struct Analyzers(BTreeMap<String, TextAnalyzer>, BTreeMap<String, TextAnalyzer>);
+pub struct Analyzers { words: BTreeMap<String, TextAnalyzer>, normalizers: BTreeMap<String, TextAnalyzer>, whole: BTreeMap<String, TextAnalyzer> }
 
 impl Analyzers {
     pub fn from_settings(analysis: Option<&Value>) -> Res<Self> {
-        let mut out = BTreeMap::new();
+        let mut out: BTreeMap<String, TextAnalyzer> = BTreeMap::new();
         out.insert("standard".into(), TextAnalyzer::builder(standard()).filter(LOWERCASE).build());
         out.insert("whitespace".into(), TextAnalyzer::builder(whitespace()).build());
         out.insert("keyword".into(), TextAnalyzer::builder(RawTokenizer::default()).build());
@@ -145,7 +145,8 @@ impl Analyzers {
         );
         let whole = || TextAnalyzer::builder(RawTokenizer::default());
         let mut normalizers = BTreeMap::from([("lowercase".to_string(), whole().filter(LOWERCASE).build())]);
-        let Some(analysis) = analysis else { return Ok(Analyzers(out, normalizers)) };
+        let mut wholes = BTreeMap::from(["standard", "english"].map(|n| (n.to_string(), whole().filter(LOWERCASE).build())));
+        let Some(analysis) = analysis else { return Ok(Analyzers { words: out, normalizers, whole: wholes }) };
         let sections = analysis.as_object().ok_or_else(|| EsError::bad("[analysis] must be an object"))?;
         for (section, body) in sections {
             if section == "normalizer" {
@@ -164,12 +165,17 @@ impl Analyzers {
             }
             for (name, def) in body.as_object().into_iter().flatten() {
                 out.insert(name.clone(), custom(name, def)?);
+                let list = match def.get("filter") { None => vec![], Some(Value::Array(a)) => a.clone(), Some(one) => vec![one.clone()] };
+                let kept: Vec<Value> = list.into_iter().filter(|f| f == "lowercase" || f == "asciifolding").collect();
+                wholes.insert(name.clone(), custom(name, &serde_json::json!({"tokenizer": "keyword", "filter": kept}))?);
             }
         }
-        Ok(Analyzers(out, normalizers))
+        Ok(Analyzers { words: out, normalizers, whole: wholes })
     }
-    pub fn has_normalizer(&self, name: &str) -> bool { self.1.contains_key(name) }
-    pub fn normalize(&self, name: &str, s: &str) -> String { self.1.get(name).and_then(|n| tokens(n, s).pop()).map(|t| t.text).unwrap_or_default() }
+    pub fn has_normalizer(&self, name: &str) -> bool { self.normalizers.contains_key(name) }
+    pub fn normalize(&self, name: &str, s: &str) -> String { self.normalizers.get(name).and_then(|n| tokens(n, s).pop()).map(|t| t.text).unwrap_or_default() }
+    /// Part of a word, such as the start of one: changed the way an analyzer changes letters, but not split or stemmed.
+    pub fn letters(&self, name: &str, s: &str) -> String { self.whole.get(name).map_or_else(|| s.to_string(), |a| tokens(a, s).pop().map(|t| t.text).unwrap_or_default()) }
     /// Whether anything is left of these texts to search for.
     pub fn any_words(&self, name: &str, texts: &[String]) -> Res<bool> {
         let mut analyzer = self.get(name)?;
@@ -178,8 +184,8 @@ impl Analyzers {
     /// The analyzer for storing a field, which may hold a list.
     pub fn for_lists(&self, name: &str, gap: usize) -> Res<TextAnalyzer> { Ok(TextAnalyzer::from(Lists { inner: self.get(name)?, gap })) }
     pub fn get(&self, name: &str) -> Res<TextAnalyzer> {
-        self.0.get(name).cloned().ok_or_else(|| {
-            EsError::mapping(format!("analyzer [{name}] has not been configured; Speir has {:?}", self.0.keys().collect::<Vec<_>>()))
+        self.words.get(name).cloned().ok_or_else(|| {
+            EsError::mapping(format!("analyzer [{name}] has not been configured; Speir has {:?}", self.words.keys().collect::<Vec<_>>()))
         })
     }
 }

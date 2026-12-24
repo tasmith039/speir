@@ -439,6 +439,7 @@ pub fn search(index: &Index, body: &Value, only: Option<&Value>) -> Res<Value> {
     let mut collect = Collect { limit: if size == 0 { 0 } else { from + size }, after, keep_all: agg_spec.is_some(), need_score: (show_score && size > 0) || min_score.is_some(), min_score, sort };
 
     let mut fruits = searcher.search(&*query, &collect)?;
+    ctx.check_failed()?;
     let mut aggregations = None;
     if let Some(spec) = agg_spec {
         aggregations = Some(aggs::run(&ctx, spec, &by_segment(&searcher, &mut fruits)?)?);
@@ -447,6 +448,7 @@ pub fn search(index: &Index, body: &Value, only: Option<&Value>) -> Res<Value> {
         collect.keep_all = false;
         fruits = searcher.search(&*within(query, post), &collect)?;
     }
+    ctx.check_failed()?;
     let total: u64 = fruits.iter().map(|f| f.total).sum();
     let max_score = fruits.iter().map(|f| f.max_score).fold(0.0, f32::max);
     let mut hits: Vec<Hit> = fruits.into_iter().flat_map(|f| f.hits).collect();
@@ -490,7 +492,9 @@ pub fn count(index: &Index, query: Option<&Value>, only: Option<&Value>) -> Res<
     let mut q = match (query.filter(|q| !q.is_null()), only) { (None, None) => return Ok(searcher.num_docs()), (None, Some(_)) => ctx.query(&json!({"match_all": {}}))?, (Some(q), _) => ctx.query(q)? };
     if let Some(only) = only { q = within(q, visible(index, &mapping, &searcher, only)?) }
     let c = Collect { sort: vec![], limit: 0, after: None, keep_all: false, need_score: false, min_score: None };
-    Ok(searcher.search(&*q, &c)?.iter().map(|f| f.total).sum())
+    let n = searcher.search(&*q, &c)?.iter().map(|f| f.total).sum();
+    ctx.check_failed()?;
+    Ok(n)
 }
 
 /// Why a record has the score it has, or that a query doesn't match it.
@@ -538,5 +542,6 @@ pub fn ids(index: &Index, query: &Value) -> Res<Vec<String>> {
     for (seg, docs) in matching(&searcher, &*ctx.query(query)?)?.into_iter().enumerate() {
         for d in &docs { out.push(index.source(&searcher, DocAddress::new(seg as u32, d))?.0) }
     }
+    ctx.check_failed()?;
     Ok(out)
 }

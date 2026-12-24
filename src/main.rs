@@ -16,11 +16,14 @@ mod ingest;
 mod intervals;
 mod keys;
 mod mapping;
+mod marks;
 mod nested;
 mod phrase;
 mod porter;
 mod query;
+mod score;
 mod search;
+mod strings;
 
 use api::{Body, Engine, Request};
 use axum::http::{HeaderMap, StatusCode, header};
