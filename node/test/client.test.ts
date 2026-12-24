@@ -551,6 +551,7 @@ describe('links', () => {
     mostAtOnce = Math.max(mostAtOnce, ++atOnce);
     response.on('close', () => atOnce--);
     if (url.startsWith('/mail/to?')) return response.writeHead(302, { location: decodeURIComponent(url.slice(9)) }).end();
+    if (url.startsWith('/mail/as?')) return response.writeHead(200, { 'content-disposition': decodeURIComponent(url.slice(9)) }).end();
     if (url === '/mail/loop') return response.writeHead(302, { location: '/mail/loop' }).end();
     if (url === '/mail/slow') return void response.write('…');
     if (url === '/mail/big') return response.end(Buffer.alloc(3000));
@@ -572,12 +573,18 @@ describe('links', () => {
   after(() => { for (const s of [files, other]) { s.close(); s.closeAllConnections(); } });
 
   test('opens what is in the listed folders, with the headers of that folder only', async () => {
-    const { data, type } = await open(`${at}/mail/a%20b.msg?v=1`);
-    assert.deepEqual([data.toString(), type], ['file /mail/a%20b.msg?v=1', 'text/plain']);
+    const { data, type, name } = await open(`${at}/mail/a%20b.msg?v=1`);
+    assert.deepEqual([data.toString(), type, name], ['file /mail/a%20b.msg?v=1', 'text/plain', 'a b.msg']);
     assert.equal(asked.at(-1)!.key, 'Bearer files');
     assert.equal((await open(`${at}/mail/to?${encodeURIComponent(`${elsewhere}/public/x`)}`)).data.toString(), 'file /public/x');
     assert.deepEqual(asked.at(-1), { url: '/public/x', key: undefined, host: 'other' });
     assert.equal((await open(`${at}/mail/to?${encodeURIComponent('../mail/y')}`)).data.toString(), 'file /mail/y');
+  });
+
+  test('gives the name that the server gives a file', async () => {
+    for (const [header, name] of [['attachment; filename="a \\"b\\"; c.pdf"', 'a "b"; c.pdf'], ['attachment; filename=plan.pdf; size=3', 'plan.pdf'], ['attachment; filename="plan.pdf"; filename*=UTF-8\'\'pl%C3%A5n.pdf', 'plån.pdf'], ['inline', 'as'], ['attachment; filename="../../etc/passwd"', 'passwd'], ['attachment; filename*=UTF-8\'\'..%2F..%2Fx.pdf', 'x.pdf']] as const) {
+      assert.equal((await open(`${at}/mail/as?${encodeURIComponent(header)}`)).name, name, header);
+    }
   });
 
   test('refuses everything else, without asking for it', async () => {

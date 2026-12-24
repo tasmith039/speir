@@ -1,0 +1,54 @@
+# docker compose up --build, then open http://localhost:3000
+#
+# To also see and search old Office files (.doc, .xls, .ppt, Visio, Publisher), and new ones as they look on paper, add
+# LibreOffice. It downloads 430 MB:
+# docker compose --profile office up --build
+services:
+  speir:
+    build: ../..
+    environment:
+      SPEIR_PROCESSORS: files=http://files:8080/
+      SPEIR_PROCESSOR_TIMEOUT: 600
+    volumes: [index:/data]
+    networks: [inside]
+    mem_limit: 512m
+
+  # Reads files that strangers made, so it gets no internet and no disk.
+  files:
+    build: { context: ../.., dockerfile: examples/files/Dockerfile }
+    command: node processor.ts
+    environment: { HOST: 0.0.0.0, OFFICE: "http://office:3000", MALLOC_ARENA_MAX: 2 } # The last one keeps memory from piling up.
+    networks: [inside, office]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    restart: unless-stopped
+
+  # LibreOffice, on a network where it can reach nothing but `files`, because a document can ask it to load things.
+  office:
+    image: gotenberg/gotenberg:8.40.0-libreoffice
+    profiles: [office]
+    command: gotenberg --api-timeout=60s --api-disable-download-from --webhook-disable --libreoffice-deny-private-ips --libreoffice-deny-public-ips --libreoffice-idle-shutdown-timeout=10m
+    networks: [office]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    restart: unless-stopped
+
+  app:
+    build: { context: ../.., dockerfile: examples/files/Dockerfile }
+    command: node app.ts
+    environment: { HOST: 0.0.0.0, SPEIR_URL: "http://speir:9200", PROCESSOR: "http://files:8080/", ORIGINALS: /originals }
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: [originals:/originals]
+    networks: [inside, outside]
+    depends_on: [speir, files]
+
+networks:
+  inside: { internal: true }
+  office: { internal: true }
+  outside: {}
+volumes:
+  index:
+  originals:

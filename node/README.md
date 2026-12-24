@@ -139,7 +139,7 @@ await mails.put('1', { data: file.toString('base64') });
 (await mails.get('1'))?.html;
 ```
 
-If the function throws, the record isn't saved, and `put` fails with the message of that error. `update` saves what you give it without using the processor. [examples/outlook](../examples/outlook) is a complete one, with a page to search and read the messages.
+If the function throws, the record isn't saved, and `put` fails with the message of that error. `update` saves what you give it without using the processor. [examples/files](../examples/files) is a complete one for files of every kind, with a page to search and read them.
 
 **Links.** If the file is somewhere else, save a link to it and let the processor open it. `links` opens only what's in the folders you list, also after a redirect, and sends each folder its own headers:
 
@@ -150,7 +150,7 @@ const open = links({ 'https://files.example.com/mail/': async () => ({ authoriza
 processor(async ({ link }: { link: string }) => ({ link, ...await readMessage((await open(link)).data) })).listen(8080);
 ```
 
-It opens 8 files at a time, up to 50 MB and 30 seconds each. `links(folders, { most, timeout })` changes that. If a batch of slow links takes over a minute, use `putMany(…, { batch: 100 })` or raise `SPEIR_PROCESSOR_TIMEOUT`.
+You get `data`, and the `name` and `type` that the server gives it. It opens 8 files at a time, up to 50 MB and 30 seconds each. `links(folders, { most, timeout })` changes that. If a batch of slow links takes over a minute, use `putMany(…, { batch: 100 })` or raise `SPEIR_PROCESSOR_TIMEOUT`.
 
 ## Connect
 

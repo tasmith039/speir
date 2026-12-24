@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readMessage } from './outlook.ts';
-import { makeMessage, PICTURE } from './sample.ts';
+import { DANGEROUS, HOSTILE, makeMessage, PICTURE } from './sample.ts';
 
 const from: [string, string] = ['Ann Lee', 'Ann@Example.com'];
 
 test('who, when, the words and the attachments', () => {
   const m = readMessage(makeMessage({ subject: 'Café plans', from, to: [['Bo', 'bo@example.com']], bcc: [['Cy', 'cy@example.com']], sent: new Date('2026-05-04T10:00:00Z'), text: 'See you\r\nthere', files: [{ name: 'menu.pdf', data: Buffer.alloc(300) }] }));
   assert.deepEqual(m, {
-    subject: 'Café plans', from: { name: 'Ann Lee', email: 'Ann@Example.com' }, to: [{ name: 'Bo', email: 'bo@example.com' }], cc: [],
-    people: ['ann@example.com', 'bo@example.com'], sent: '2026-05-04T10:00:00.000Z', text: 'See you\nthere', attachments: [{ name: 'menu.pdf', size: 300 }],
+    title: 'Café plans', from: { name: 'Ann Lee', email: 'Ann@Example.com' }, to: [{ name: 'Bo', email: 'bo@example.com' }], cc: [],
+    people: ['ann@example.com', 'bo@example.com'], date: '2026-05-04T10:00:00.000Z', text: 'See you\nthere', attachments: [{ name: 'menu.pdf', size: 300 }],
   });
 });
 
@@ -24,12 +24,9 @@ test('HTML, on its own or packed in RTF, with its styles, links and pictures', (
 });
 
 test('nothing in the HTML can run or send', () => {
-  const bad = ['<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '<a href="javascript:alert(1)">a</a>', '<a href="java&#10;script:alert(1)">a</a>', '<iframe src="https://evil.example"></iframe>', '<form action="https://evil.example"><input name=password><button>Go</button></form>',
-    '<svg><script>alert(1)</script></svg>', '<svg onload=alert(1)>', '<meta http-equiv=refresh content="0;url=https://evil.example">', '<base href="https://evil.example">', '<link rel=stylesheet href="https://evil.example">', '<object data=x></object>', '<embed src=x>',
-    '<img src="data:image/svg+xml;base64,PHN2Zz4=">', '<a href="data:text/html,<script>alert(1)</script>">a</a>', '<style></style><script>alert(1)</script>', '<noscript><p title="</noscript><script>alert(1)</script>">', '<xml><o:p></o:p></xml>', '<div onmouseover="alert(1)">x</div>', '<img src="file:///etc/passwd">', '<img src="cid:%E0%A4%A">'];
-  for (const html of bad) {
+  for (const html of HOSTILE) {
     const m = readMessage(makeMessage({ subject: 'x', from, html: `<p>before</p>${html}<p>after</p>` }));
-    assert.doesNotMatch(m.html!, /<(script|iframe|form|input|button|svg|meta|base|link|object|embed|xml)|\son\w+=|javascript:|data:(text|image\/svg)|file:/i, html);
+    assert.doesNotMatch(m.html!, DANGEROUS, html);
     assert.match(m.html!, /before/, html);
   }
 });

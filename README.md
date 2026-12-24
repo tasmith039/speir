@@ -92,7 +92,7 @@ curl -XPUT -H 'content-type: application/json' 'localhost:9200/mail/_doc/1?pipel
 
 Speir posts `{"pipeline": "outlook", "docs": [{"_index": "mail", "_id": "1", "_source": {"data": "…"}}]}` to it, with up to 100 records or 16 MB at a time. It expects one answer for each, in the same order: `{"docs": [{"_source": {…}}]}`, or `{"error": {"reason": "…"}}` for a record it can't handle. That record isn't saved, and whoever sent it gets the reason.
 
-**[examples/outlook](examples/outlook) is a complete one**: it indexes `.msg` files or links to them, and shows them in the browser. Its processor is a few lines, with the [helper for Node.js](node/README.md#turn-files-into-records).
+**[examples/files](examples/files) is a complete one**: drop files on a page, or give it links to them, then search and read them in the browser. It knows Outlook and other email, PDF, Word, PowerPoint, Excel, pictures, calendars, contacts and anything that's text, and old Office files with LibreOffice. It uses the [helper for Node.js](node/README.md#turn-files-into-records).
 
 - To clients, these are Elasticsearch's ingest pipelines. `?pipeline=` works on `_doc`, `_create` and `_bulk`, and `default_pipeline` in the settings of an index uses one for everything saved in it. `POST /_ingest/pipeline/outlook/_simulate` shows what one makes of a record.
 - Which processors there are is set when Speir starts, not with a request, so nobody can use it to call other addresses.
@@ -188,7 +188,7 @@ tests/process.py       # processors, also slow, broken and missing ones
 tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
 uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
 (cd node && npm install && npm test)    # the Node.js library
-(cd examples/outlook && npm install && npm test)    # reading Outlook files, also damaged and hostile ones
+(cd examples/files && npm install && npm test)    # reading files of every kind, also damaged and hostile ones
 ```
 
 `compat.py` compares the records, their order, scores to 5 digits, counts and aggregations. 319 give the same answer, the ten examples among them; the other 38 are unsupported or ask for too much, and must give an error. `fuzz.py` found what hand-written cases missed; its last 18,000 random searches had no wrong answers (14% got an error saying what isn't supported). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.

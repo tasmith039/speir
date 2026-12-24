@@ -1,0 +1,153 @@
+// The whole thing: Speir, the processor and the app, each running as it would for you.
+import assert from 'node:assert/strict';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { Speir } from '../../node/src/index.ts';
+import { freePort, Server } from '../../node/test/server.ts';
+import { makePdf, makeWord, paragraph, PICTURE } from './sample.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'speir-files-'));
+const running: ChildProcess[] = [];
+const ORIGINALS = join(dir, 'originals');
+const PDF = makePdf('from LibreOffice');
+let speir: Server;
+let at: string;
+let office: string;
+let share: string;
+let common: Record<string, string>;
+
+async function start(program: string, env: Record<string, string>, ...args: string[]): Promise<string> {
+  const port = await freePort();
+  const child = spawn(process.execPath, [join(import.meta.dirname, program), ...args], { env: { ...process.env, ...common, ...env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  running.push(child);
+  for await (const line of child.stdout!) if (/ on port |Open http/.test(String(line))) break;
+  return `http://127.0.0.1:${port}`;
+}
+
+before(async () => {
+  // LibreOffice and a file server, or something like them.
+  const fake = createServer(async (request, response) => {
+    const url = request.url!;
+    if (url === '/health') return response.end('{}');
+    if (url === '/forms/libreoffice/convert') {
+      const form = await new Response(request as any, { headers: { 'content-type': request.headers['content-type']! } }).formData();
+      const file = form.get('files') as File;
+      return (await file.text()).includes('damaged') ? response.writeHead(400).end('no') : response.setHeader('x-name', file.name).end(PDF);
+    }
+    if (request.headers.authorization !== 'Bearer share') return response.writeHead(200, { 'content-type': 'text/html' }).end('<form>Log in</form>');
+    if (url === '/share/12') return response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="plan.docx"' }).end(makeWord(paragraph('linked words')));
+    response.writeHead(200, { 'content-type': 'application/pdf' }).end(makePdf('linked manual'));
+  }).listen(await freePort(), '127.0.0.1');
+  await once(fake, 'listening');
+  fake.unref();
+  office = `http://127.0.0.1:${(fake.address() as { port: number }).port}`;
+  share = `${office}/share/`;
+  common = { OFFICE: office, LINKS: JSON.stringify({ [share]: { authorization: 'Bearer share' } }) };
+  const processor = await start('processor.ts', {});
+  speir = await new Server({ SPEIR_PROCESSORS: `files=${processor}/`, SPEIR_PASSWORD: 'secret' }).start();
+  common = { ...common, SPEIR_URL: speir.address, SPEIR_PASSWORD: 'secret', PROCESSOR: `${processor}/`, ORIGINALS };
+  mkdirSync(join(dir, 'in/.git'), { recursive: true });
+  writeFileSync(join(dir, 'in/notes.txt'), 'a note about slates');
+  writeFileSync(join(dir, 'in/.git/config'), 'hidden');
+  at = await start('app.ts', {}, join(dir, 'in'));
+});
+after(async () => {
+  for (const p of running) p.kill();
+  await speir?.end();
+  rmSync(dir, { recursive: true });
+});
+
+const add = async (what: Record<string, string>, body?: Buffer | string) => (await fetch(`${at}/files?${new URLSearchParams(what)}`, { method: 'POST', body: body as any })).json() as Promise<{ id: string; error?: string }>;
+const search = async (query: string) => (await fetch(`${at}/search?${query}`)).json() as Promise<any>;
+const get = (path: string, headers = {}) => fetch(at + path, { headers });
+
+test('a folder is saved without its hidden files, and found by its words', async () => {
+  const { total, hits } = await search('q=slate');
+  assert.deepEqual([total, hits[0].record.file, hits[0].record.kind], [1, 'notes.txt', 'text']);
+  assert.equal((await search('q=')).total, 1);
+});
+
+test('a file can be added, found by a word in its name, looked at, saved and removed', async () => {
+  const file = makeWord(paragraph('<b>forty</b> slates'));
+  const { id } = await add({ name: '../../x/Roof-plan_2026.docx', date: '86400000' }, file);
+  const { hits: [hit] } = await search('q=plan&kind=document');
+  assert.deepEqual([hit.id, hit.record.file, hit.record.size, hit.record.date], [id, 'Roof-plan_2026.docx', file.length, '1970-01-02T00:00:00.000Z']);
+  assert.equal((await search('q=plan&kind=mail')).total, 0);
+
+  const page = await get(`/files/${id}/page`);
+  assert.match(page.headers.get('content-security-policy')!, /^sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:$/);
+  assert.match(await page.text(), /&lt;b&gt;forty/);
+  const original = await get(`/files/${id}/original/x.docx`);
+  assert.deepEqual([original.headers.get('content-type'), original.headers.get('content-disposition'), original.headers.get('x-content-type-options')], ['application/octet-stream', 'attachment; filename*=UTF-8\'\'Roof-plan_2026.docx', 'nosniff']);
+  assert.ok(Buffer.from(await original.arrayBuffer()).equals(file));
+
+  assert.equal((await fetch(`${at}/files/${id}`, { method: 'DELETE', headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.equal((await fetch(`${at}/files/${id}`, { method: 'DELETE' })).status, 200);
+  assert.deepEqual([(await get(`/files/${id}/original`)).status, readdirSync(ORIGINALS).includes(id)], [404, false]);
+});
+
+test('the browser only gets files to show that are safe to show', async () => {
+  for (const [name, type, how] of [['a.html', 'application/octet-stream', 'attachment'], ['a.svg', 'image/svg+xml', 'inline'], ['a.png', 'image/png', 'inline'], ['a.pdf', 'application/pdf', 'inline'], ['a.js', 'application/octet-stream', 'attachment']] as const) {
+    const { id } = await add({ name }, `<svg xmlns="http://www.w3.org/2000/svg"><script>alert('${name}')</script></svg>`);
+    const { headers } = await get(`/files/${id}/original`);
+    assert.deepEqual([headers.get('content-type'), headers.get('content-disposition')!.split(';')[0], headers.get('x-content-type-options')], [type, how, 'nosniff'], name);
+    if (type !== 'application/pdf') assert.match(headers.get('content-security-policy')!, /^sandbox; default-src 'none'/, name);
+  }
+});
+
+test('players can ask for a part', async () => {
+  const { id } = await add({ name: 'talk.mp3' }, '0123456789');
+  const part = async (range: string) => { const r = await get(`/files/${id}/original`, { range }); return [r.status, r.headers.get('content-range'), await r.text()]; };
+  assert.deepEqual(await part('bytes=2-4'), [206, 'bytes 2-4/10', '234']);
+  assert.deepEqual(await part('bytes=7-'), [206, 'bytes 7-9/10', '789']);
+  assert.deepEqual(await part('bytes=-3'), [206, 'bytes 7-9/10', '789']);
+  assert.deepEqual(await part('bytes=5-99'), [206, 'bytes 5-9/10', '56789']);
+  assert.deepEqual(await part('bytes=10-'), [416, 'bytes */10', '']);
+  assert.deepEqual(await part(''), [200, null, '0123456789']);
+  const { id: empty } = await add({ name: 'nothing.mp3' }, '');
+  assert.deepEqual([(await get(`/files/${empty}/original`)).status, await (await get(`/files/${empty}/original`)).text()], [200, '']);
+});
+
+test('LibreOffice reads old files, and shows new ones on paper', async () => {
+  const { id } = await add({ name: 'old.doc' }, 'an old file');
+  const { hits: [hit], exact } = await search('q=libreoffice');
+  assert.deepEqual([hit.id, hit.record.kind, hit.record.show, exact], [id, 'document', 'pdf', true]);
+  assert.ok(Buffer.from(await (await get(`/files/${id}/exact`)).arrayBuffer()).equals(PDF));
+  const damaged = await add({ name: 'older.xls' }, 'damaged');
+  assert.match((await search('q=older')).hits[0].record.note, /^Only its name is searched, because LibreOffice can't read it/);
+  assert.equal((await get(`/files/${damaged.id}/exact`)).status, 404);
+  const { id: text } = await add({ name: 'no.txt' }, 'no paper');
+  assert.equal((await get(`/files/${text}/exact`)).status, 404);
+});
+
+test('links are opened when they are saved, and again to look at them', async () => {
+  const { id } = await add({ link: `${share}12` });
+  const { hits: [hit] } = await search('q=linked words');
+  assert.deepEqual([hit.id, hit.record.file, hit.record.kind, hit.record.link], [id, 'plan.docx', 'document', `${share}12`]);
+  const pdf = await add({ link: `${share}manual` });
+  assert.ok(Buffer.from(await (await get(`/files/${pdf.id}/original`)).arrayBuffer()).equals(makePdf('linked manual')));
+  assert.match((await add({ link: `${office}/secret` })).error!, /isn't in a folder this processor may open/);
+});
+
+test('a person with a key of their own can\'t see or open the files of others', async () => {
+  const { id: theirs } = await add({ name: 'theirs.pdf' }, makePdf('private'));
+  const { id: mine } = await add({ name: 'mine.png' }, PICTURE);
+  const files = new Speir(speir.address, { password: 'secret' }).index<{ kind: string }>('files-example', { kind: 'keyword' });
+  const { key } = await files.createKey({ name: 'Ann', where: { kind: 'picture' } });
+  const hers = await start('app.ts', { SPEIR_KEY: key });
+  const status = async (id: string, view: string, method = 'GET') => (await fetch(`${hers}/files/${id}/${view}`, { method })).status;
+  assert.deepEqual([await status(mine, 'original'), await status(theirs, 'original'), await status(theirs, 'page'), await status(theirs, 'exact')], [200, 404, 404, 404]);
+  assert.equal(((await (await fetch(`${hers}/search?q=private`)).json()) as any).total, 0);
+  assert.notEqual(await status(theirs, '', 'DELETE'), 200);
+  assert.notEqual(await status(mine, '', 'DELETE'), 200); // The key only reads.
+  assert.equal((await get(`/files/${theirs}/original`)).status, 200);
+});
+
+test('addresses that aren\'t files', async () => {
+  for (const path of ['/files/..%2f..%2fapp.ts/original', '/files/x', '/nope', `/files/${'0'.repeat(32)}/original`, '/files/notes.txt']) assert.equal((await get(path)).status, 404, path);
+});

@@ -1,0 +1,121 @@
+# Files
+
+Drop files on a page, or give it links to them. Search what's in them, and look at them in the browser without the programs they were made with.
+
+```bash
+docker compose up --build    # then open http://localhost:3000
+```
+
+To also see and search old Office files, and to see new ones as they look on paper, add LibreOffice. That's a download of 430 MB, and it uses 100 to 150 MB of memory:
+
+```bash
+docker compose --profile office up --build
+```
+
+## What it shows
+
+| Files | What you see |
+| --- | --- |
+| Outlook `.msg`, email `.eml` | The message as it looked, who and when, and the names of its attachments |
+| `.pdf` | The browser's own viewer |
+| Word `.docx`, `.odt`, `.rtf`, e-books `.epub` | The text with its formatting, tables and pictures |
+| PowerPoint `.pptx`, `.odp` | The text, tables, pictures and notes of every slide, but not where they are on it. Charts are a table of their numbers |
+| Excel `.xlsx`, `.ods`, `.csv`, `.tsv` | A tab for each sheet, with the first 1,000 rows. All of them are searched. What's hidden in the workbook stays hidden |
+| Markdown, web pages | The page |
+| Text, code, JSON, XML, logs, and everything else that turns out to be text | The text |
+| `.jpg`, `.png`, `.gif`, `.webp`, `.svg`, `.avif`, `.bmp`, `.ico` | The picture |
+| `.heic` from iPhones, `.tiff` from scanners | The picture, made into a JPG |
+| `.mp3`, `.m4a`, `.wav`, `.ogg`, `.flac`, `.mp4`, `.webm`, `.mov` | A player, for what your browser can play |
+| Calendars `.ics`, contacts `.vcf` | A card for each |
+| With LibreOffice: `.doc`, `.xls`, `.ppt`, Visio, Publisher, WordPerfect, and most of Apple's `.pages`, `.numbers` and `.key` | A PDF of it. Word, PowerPoint and Excel files of today have a button for this too |
+
+Any other file is saved with its name, date and size, and can be found and downloaded. So can one that's damaged, too large or protected with a password, with a note that says which.
+
+It finds words, not pictures of words: there's no text recognition, so a scan, a photo, a sound or a video is found by its name. It doesn't look inside `.zip` files, attachments and Outlook's `.pst` archives, and it can't draw CAD files.
+
+## Without Docker
+
+With Node.js 22.18 or newer:
+
+```bash
+npm install
+node processor.ts &
+SPEIR_PROCESSORS=files=http://localhost:8080/ SPEIR_PROCESSOR_TIMEOUT=600 ../../target/release/speir &
+node app.ts ~/Documents      # saves every file in that folder first, except hidden ones
+```
+
+For LibreOffice, run `docker run -p 127.0.0.1:3001:3000 gotenberg/gotenberg:8.40.0-libreoffice` and start the processor with `OFFICE=http://localhost:3001`.
+
+## Links instead of files
+
+If the files already have a place, such as a document store, save the link. The processor opens it while it's being saved, and what you search and read is the same as with a file.
+
+List the folders it may open, each with the headers it needs there, then paste a link on the page or save a whole list, one on each line:
+
+```bash
+export LINKS='{"https://files.example.com/": {"authorization": "Bearer …"}}'
+node processor.ts &
+node app.ts links.txt
+```
+
+- **Only those folders are opened**, also when a link redirects. Without the list, anyone who can save a file could make the processor fetch pages from inside your network. Everyone who can save can read what's in them, though, so list no more than you need.
+- **The words are as they were when you saved it.** Speir doesn't watch the link. Save it again to update it, and remove it when the file is gone.
+- PDFs, pictures and the view on paper are opened again from the link when somebody looks at them. The browser plays linked sound and video straight from the link.
+- **The link is saved with the file**, for "Open the original". If your links contain a secret, as signed links do, everyone who finds the file sees it.
+- A link that needs a browser login, or an app of its own like a SharePoint sharing link, gives a web page instead of the file, and you get an error that says so. Give the processor a token and the address that downloads the file. For tokens that expire, `links` in `processor.ts` also takes a function that returns the headers.
+- With Docker, add `LINKS` to both `files` and `app` in `compose.yml`, and `outside` to the networks of `files`.
+
+## How it works
+
+```
+app.ts ── the file, or a link ──▶ Speir ──▶ processor.ts    opens the link, reads the file
+   │                                │   ◀── kind, title, text, HTML …
+   ▼                                ▼
+originals/                    saves only that
+```
+
+- **`app.ts`** is the web app. It keeps the files in a folder, because Speir doesn't, and asks Speir for the record before it shows any of a file.
+- **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts` or `pictures.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
+- **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
+- **`convert.ts`** asks LibreOffice for a PDF, one file at a time.
+
+After changing how something is read, add the files again. The id comes from the file or the link, so each one replaces its earlier self.
+
+## Give people only their own files
+
+It has no login. To add one, let `filesFor` in `app.ts` return an index that was opened with that person's own key:
+
+```ts
+const { key } = await files.createKey({ name: 'Ann', where: { people: 'ann@example.com' } });
+```
+
+Every address asks that index first, so the other files don't exist for Ann: not in the search, not as a page, a PDF or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, such as `team`, and add it to the fields of the index. The processor keeps what it doesn't know.
+
+`SPEIR_KEY=… node app.ts` runs the whole app with such a key.
+
+## Showing somebody else's files
+
+A file can contain anything, so this stands between it and the reader:
+
+1. The processor keeps only the tags and attributes that make a page look right. Scripts, forms, frames and `onclick` are gone before it's saved.
+2. The page shows it in an `<iframe sandbox>`, and `/files/…/page` sends a `Content-Security-Policy` that lets it run and load nothing. Copy both if you show the HTML in your own app.
+3. The browser gets the file itself only if it's a PDF, a picture, sound or video. Everything else is a download, also when it's a web page with a script in it.
+4. The processor runs in a container of its own without internet or disk, and LibreOffice in another that can reach only the processor.
+
+Pictures on the internet stay blocked until the reader asks for them, because loading one tells the sender that the message was opened.
+
+In `compose.yml` Speir has no password, so a file that takes over the processor could read the index. Set `SPEIR_PASSWORD` for `speir` and `app` if strangers can add files.
+
+## How well it reads
+
+Tried on 400 files from the tests of [Apache POI](https://poi.apache.org) and [Apache Tika](https://tika.apache.org), which are there because they're difficult. 30 have no preview: 3 have a password, 17 were made to break programs like this one, and most of the others are damaged or from old versions of Apple's Pages.
+
+Half of the Word, PowerPoint and Excel files of today took under 40 ms and the slowest 1.1 seconds. For those that need LibreOffice that's under 0.2 seconds and 2.8. In the ones both can read, it found 99% of the words that LibreOffice prints. The rest is mostly in drawings.
+
+```bash
+npm test    # needs the server: cargo build --release
+```
+
+The tests make their own files, among them 3,000 damaged ones and web pages, emails and documents that try to run a script.
+
+Everything it's built on is open source: [officeparser](https://github.com/harshankur/officeParser), [sharp](https://sharp.pixelplumbing.com), [Gotenberg](https://gotenberg.dev) and the others in `package.json`. All of it may be used in commercial products. The decoders for pictures, libheif and libvips, are LGPL, and ical.js, for calendars and contacts, is MPL. The rest is MIT, BSD, ISC or Apache.

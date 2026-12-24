@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Files</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#ddd, #3a3a3a); --quiet: light-dark(#666, #a0a0a0); --chosen: light-dark(#e8effa, #26344a); --back: light-dark(#fff, #1b1b1b); --desk: light-dark(#f3f3f3, #111) }
+  * { box-sizing: border-box }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto auto 1fr / minmax(260px, 360px) 1fr; font: 15px/1.4 system-ui, sans-serif; background: var(--back) }
+  header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line) }
+  input[type=search] { flex: 1; max-width: 520px; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px }
+  .add { font: inherit; color: inherit; background: none; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; white-space: nowrap }
+  .add:focus-within { outline: 2px solid Highlight }
+  .add input { position: absolute; opacity: 0; width: 1px }
+  dialog { border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(560px, 90vw) }
+  dialog input { width: 100%; font: inherit; padding: 8px 12px; margin: 8px 0 14px; border: 1px solid var(--line); border-radius: 8px }
+  #said { color: var(--quiet); overflow-wrap: anywhere }
+  #kinds { grid-column: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+  #kinds button { font: inherit; font-size: 13px; color: inherit; background: none; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; cursor: pointer }
+  #kinds button[aria-pressed=true] { background: var(--chosen); border-color: currentColor }
+  #list { overflow: auto; border-right: 1px solid var(--line); grid-column: 1 }
+  #list button { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; cursor: pointer }
+  #list button[aria-current=true] { background: var(--chosen) }
+  #list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #list span { color: var(--quiet); font-size: 13px }
+  main { grid-column: 2; grid-row: 2 / 4; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+  #about { padding: 14px 16px; border-bottom: 1px solid var(--line) }
+  #about h1 { font-size: 19px; margin: 0 0 4px; overflow-wrap: anywhere }
+  #about p { margin: 2px 0; color: var(--quiet); font-size: 13px }
+  #about p:empty { display: none }
+  #actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px !important }
+  #actions a, #actions button { font: inherit; color: LinkText; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline }
+  #view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--desk); overflow: auto }
+  #view iframe { width: 100%; height: 100%; border: 0; background: #fff }
+  #view img, #view video { max-width: 100%; max-height: 100% }
+  #view img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 / 20px 20px }
+  #view .card { text-align: center; color: var(--quiet); padding: 24px; max-width: 460px }
+  #view .card b { display: block; font-size: 40px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere }
+  body.over { outline: 3px dashed Highlight; outline-offset: -6px }
+  [hidden] { display: none !important }
+  @media (max-width: 700px) { body { grid-template: auto auto 34% 1fr / 1fr } #list, #kinds { border-right: 0 } #list { border-bottom: 1px solid var(--line) } #kinds { flex-wrap: nowrap; overflow-x: auto } #kinds button { flex: none } main { grid-column: 1; grid-row: 4 } header { flex-wrap: wrap } }
+</style>
+<header>
+  <input type="search" id="q" placeholder="Search files" aria-label="Search files" autofocus>
+  <label class="add">Add files<input type="file" id="files" multiple></label>
+  <button class="add" id="linked">Add a link</button>
+  <span id="said" role="status"></span>
+</header>
+<dialog id="ask"><form method="dialog">
+  <label>Link to a file<input type="url" id="link" placeholder="https://" required></label>
+  <button class="add">Add</button> <button class="add" type="button" id="cancel">Cancel</button>
+</form></dialog>
+<div id="kinds" role="group" aria-label="Kinds of files"></div>
+<nav id="list" aria-label="Files"></nav>
+<main>
+  <div id="about" hidden><h1></h1><p id="who"></p><p id="with"></p><p id="note"></p><p id="actions"></p></div>
+  <div id="view"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const make = (tag, properties = {}, ...inside) => { const e = Object.assign(document.createElement(tag), properties); e.append(...inside); return e; };
+const KINDS = { mail: ['Mail', 'Mail'], document: ['Document', 'Documents'], slides: ['Slides', 'Slides'], sheet: ['Sheet', 'Sheets'], pdf: ['PDF', 'PDFs'], drawing: ['Drawing', 'Drawings'], text: ['Text', 'Text'], picture: ['Picture', 'Pictures'], sound: ['Sound', 'Sound'], video: ['Video', 'Videos'], event: ['Appointment', 'Appointments'], contact: ['Contact', 'Contacts'], other: ['File', 'Other'] };
+const when = (d) => d ? new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+const size = (n) => n === undefined ? '' : n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`;
+const people = (list) => list.map((p) => p.name).join(', ');
+/** People know mail, appointments and contacts by what's in them, and other files by their name. */
+const nameOf = (r) => (['mail', 'event', 'contact'].includes(r.kind) && r.title) || r.file;
+const chosen = new Set();
+let latest = 0;
+let canExact = false;
+let current;
+
+async function ask(url, options) {
+  const answer = await fetch(url, options).then((r) => r.json());
+  if (answer.error) throw new Error(answer.error);
+  return answer;
+}
+
+async function search() {
+  const mine = ++latest;
+  try {
+    const { total, kinds, exact, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...[...chosen].map((k) => ['kind', k])]));
+    if (mine !== latest) return; // A newer search has been typed since.
+    canExact = exact;
+    $('said').textContent = total === 1 ? '1 file' : `${total.toLocaleString()} files`;
+    const counts = [...kinds, ...[...chosen].filter((k) => !kinds.some((c) => c.value === k)).map((value) => ({ value, count: 0 }))];
+    $('kinds').hidden = counts.length < 2;
+    $('kinds').replaceChildren(...counts.map(({ value, count }) => {
+      const b = make('button', { onclick: () => { chosen.delete(value) || chosen.add(value); search(); } }, `${KINDS[value][1]} ${count.toLocaleString()}`);
+      b.setAttribute('aria-pressed', chosen.has(value));
+      return b;
+    }));
+    $('list').replaceChildren(...hits.map(({ id, record }) => {
+      const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [KINDS[record.kind][0], record.from?.name, when(record.date)].filter(Boolean).join(' · ')));
+      row.dataset.id = id;
+      if (id === current) row.setAttribute('aria-current', 'true');
+      return row;
+    }));
+    return hits;
+  } catch (e) { if (mine === latest) $('said').textContent = e.message; }
+}
+
+function open(id, record) {
+  current = id;
+  document.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  document.querySelector(`[data-id="${id}"]`)?.setAttribute('aria-current', 'true');
+  $('about').querySelector('h1').textContent = nameOf(record);
+  $('who').textContent = [record.from && `From ${record.from.name}`, record.to?.length && `to ${people(record.to)}`, record.title && record.title !== nameOf(record) && record.title, nameOf(record) !== record.file && !record.from && record.file, when(record.date), size(record.size)].filter(Boolean).join(' · ');
+  $('with').textContent = record.attachments?.length ? 'Attached: ' + record.attachments.map((a) => a.name).join(', ') : '';
+  $('note').textContent = record.note ? record.note + '.' : '';
+  const at = `/files/${id}`;
+  // Only web addresses: a link that starts with javascript: would run.
+  const original = `${at}/original/${encodeURIComponent(record.file)}`; // Only for people: the server looks at the id.
+  const paper = `${at}/exact/${encodeURIComponent(record.file)}.pdf`;
+  const link = /^https?:/i.test(record.link ?? '') ? record.link : undefined;
+  const actions = [];
+  const action = (text, onclick) => { const b = make('button', { onclick }, text); actions.push(b); return b; };
+  if (record.exact && canExact && record.show === 'page') {
+    const b = action('See it as it looks on paper', () => {
+      const now = b.textContent.startsWith('See');
+      b.textContent = now ? 'Back to the simple view' : 'See it as it looks on paper';
+      view(now ? pdf(paper) : page(at));
+    });
+  }
+  if (record.show === 'page' && (record.kind === 'mail' || /\.(x?html?|md|markdown)$/i.test(record.file))) {
+    const b = action('Load pictures from the internet', () => { b.remove(); view(page(at, '?pictures')); });
+  }
+  actions.push(make('a', { href: link ?? `${original}?save`, ...(link && { target: '_blank', rel: 'noopener noreferrer' }) }, link ? 'Open the original' : 'Save the original'));
+  action('Remove', async () => {
+    if (!confirm(`Remove ${nameOf(record)}? ${link ? 'The original stays where it is.' : 'The copy that\'s kept here is deleted too.'}`)) return;
+    try { await ask(at, { method: 'DELETE' }); current = undefined; $('about').hidden = true; view(); await search(); } catch (e) { $('said').textContent = e.message; }
+  });
+  $('actions').replaceChildren(...actions);
+  $('about').hidden = false;
+  view(show(record, { at, original, paper, link }));
+}
+
+const view = (...what) => $('view').replaceChildren(...what);
+
+function show(record, { at, original, paper, link }) {
+  if (record.show === 'page') return page(at);
+  if (record.show === 'pdf' || (record.show === 'none' && record.exact)) return canExact ? pdf(paper) : card(record, 'It takes LibreOffice to show this file, and that isn\'t running.');
+  if (record.show === 'none') return card(record, 'There is no preview of this file.');
+  if (record.kind === 'pdf') return pdf(original);
+  // The browser gets linked sound and video straight from the link, because these can be very large.
+  const src = record.kind === 'picture' ? original : link ?? original;
+  const failed = () => view(card(record, `This browser can't ${record.kind === 'picture' ? 'show' : 'play'} it.`));
+  if (record.kind === 'picture') return make('img', { src, alt: record.file, onerror: failed });
+  return make(record.kind === 'sound' ? 'audio' : 'video', { src, controls: true, preload: 'metadata', onerror: failed });
+}
+
+/** The empty sandbox and the headers of this address keep everything in a file inside the frame. */
+function page(at, how = '') {
+  const frame = make('iframe', { title: 'Preview' });
+  frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+  frame.src = `${at}/page${how}`;
+  return frame;
+}
+/** The browser's own PDF viewer, which doesn't start in a sandbox. */
+const pdf = (src) => make('iframe', { title: 'Preview', src });
+const card = (record, why) => make('div', { className: 'card' }, make('b', {}, /\.([a-z0-9]{1,12})$/i.exec(record.file)?.[1] ?? 'File'), make('p', {}, why));
+
+/** Files, or links as text. */
+async function add(all) {
+  const wrong = [];
+  let last;
+  for (const [i, one] of all.entries()) {
+    $('said').textContent = `Adding ${i + 1} of ${all.length}`;
+    const [what, body] = typeof one === 'string' ? [{ link: one }] : [{ name: one.name, date: one.lastModified }, one];
+    try { last = (await ask('/files?' + new URLSearchParams(what), { method: 'POST', body })).id; } catch (e) { wrong.push(`${what.name ?? what.link}: ${e.message}`); }
+  }
+  if (all.length === 1 && last) { $('q').value = ''; chosen.clear(); }
+  const hits = await search();
+  const added = all.length === 1 && hits?.find((h) => h.id === last);
+  if (added) open(added.id, added.record);
+  if (wrong.length) $('said').textContent = `Couldn't add ${wrong.join('; ')}`;
+}
+
+let typing;
+$('q').oninput = () => { clearTimeout(typing); typing = setTimeout(search, 80); };
+$('files').onchange = (e) => { add([...e.target.files]); e.target.value = ''; };
+$('linked').onclick = () => { $('link').value = ''; $('ask').showModal(); };
+$('cancel').onclick = () => $('ask').close();
+$('ask').onsubmit = () => add([$('link').value]);
+document.ondragover = (e) => { e.preventDefault(); document.body.classList.add('over'); };
+document.ondragleave = (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); };
+document.ondrop = (e) => { e.preventDefault(); document.body.classList.remove('over'); add([...e.dataTransfer.files]); };
+search();
+</script>
+</html>

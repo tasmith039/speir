@@ -1,14 +1,14 @@
 // What's in an Outlook .msg file: who, when, the words to search, and HTML that's safe to show in a browser.
 import { decompressRTF } from '@kenjiuno/decompressrtf';
 import MsgReaderModule, { type FieldsData } from '@kenjiuno/msgreader';
-import { Parser } from 'htmlparser2';
 import iconv from 'iconv-lite';
 import { deEncapsulateSync } from 'rtf-stream-parser';
-import sanitize from 'sanitize-html';
+import { clean, words } from './safe.ts';
 
 export interface Person { name: string; email?: string }
 export interface Mail {
-  subject: string;
+  /** The subject. */
+  title: string;
   from?: Person;
   to: Person[];
   cc: Person[];
@@ -17,7 +17,8 @@ export interface Mail {
    * own mail. Without the ones in Bcc, because everyone who may see the message sees this too.
    */
   people: string[];
-  sent?: string;
+  /** When it was sent. */
+  date?: string;
   text: string;
   /** Missing when the message was written as plain text, or with formatting only Outlook can show. */
   html?: string;
@@ -52,15 +53,18 @@ export function readMessage(file: Buffer): Mail {
     return data;
   });
   return {
-    subject: m.subject ?? '',
+    title: m.subject ?? '',
     ...(from.name && { from }), to, cc,
-    people: [...new Set([from, ...to, ...cc].flatMap((p) => p.email?.toLowerCase() ?? []))],
-    ...(sent && { sent: sent.toISOString() }),
-    text: (m.body?.trim() ? m.body : original ? words(original) : '').replace(/\r\n?/g, '\n').trim(),
+    people: addresses(from, ...to, ...cc),
+    ...(sent && { date: sent.toISOString() }),
+    text: tidy(m.body?.trim() ? m.body : original ? words(original) : ''),
     ...(html && { html }),
     attachments: (m.attachments ?? []).filter((a) => !shown.has(a)).map((a) => ({ name: a.name ?? a.fileName ?? a.fileNameShort ?? 'unnamed', size: a.contentLength ?? 0 })),
   };
 }
+
+export const tidy = (text: string) => text.replace(/\r\n?/g, '\n').trim();
+export const addresses = (...people: Person[]) => [...new Set(people.flatMap((p) => p.email?.toLowerCase() ?? []))];
 
 const JAPANESE = [932, 50220, 50221, 50222, 51932];
 
@@ -71,8 +75,8 @@ function open(file: Buffer, ansiEncoding?: string) {
 }
 
 /** Inside a company, Exchange puts its own kind of address where the email address should be. */
-function person(name: string | undefined, ...addresses: (string | undefined)[]): Person {
-  const email = addresses.find((a) => a && /^[^\s@]+@[^\s@]+$/.test(a));
+function person(name: string | undefined, ...from: (string | undefined)[]): Person {
+  const email = from.find((a) => a && /^[^\s@]+@[^\s@]+$/.test(a));
   return { name: name || email || '', ...(email && { email }) };
 }
 
@@ -94,48 +98,13 @@ function htmlOf(m: FieldsData): string | undefined {
   } catch { return undefined; } // Written as RTF, so there's no HTML in it. The text is still there.
 }
 
-/** Pictures in the message itself, up to 1 MB each. Not SVG, which can contain more than a picture. */
+/** The largest picture in a message that's shown in it. */
+export const LARGEST = 1 << 20;
+
+/** Pictures in the message itself. Not SVG, which can contain more than a picture. */
 function inline(reader: InstanceType<typeof MsgReader>, a: FieldsData): string | undefined {
   const name = (a.fileName ?? a.fileNameShort ?? '').toLowerCase();
   const type = /\.(png|gif|webp|bmp)$/.exec(name)?.[1] ?? (/\.jpe?g$/.test(name) ? 'jpeg' : /^image\/(png|gif|webp|bmp|jpeg)$/.exec(a.attachMimeTag ?? '')?.[1]);
-  if (!type || (a.contentLength ?? 0) > 1 << 20) return undefined;
+  if (!type || (a.contentLength ?? 0) > LARGEST) return undefined;
   return `data:image/${type};base64,${Buffer.from(reader.getAttachment(a).content).toString('base64')}`;
-}
-
-/**
- * Only what's needed to look right: no scripts, forms, frames or event handlers. Pictures and styles can still point to
- * the internet, and loading those tells the sender that the message was read. The page that shows it has to block that:
- * see `show` in app.ts.
- */
-function clean(html: string, picture: (id: string) => string | undefined): string {
-  return sanitize(html, {
-    allowedTags: ['a', 'b', 'big', 'blockquote', 'br', 'caption', 'center', 'code', 'col', 'colgroup', 'dd', 'del', 'div', 'dl', 'dt', 'em', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'li', 'ol', 'p', 'pre', 's', 'small', 'span', 'strike', 'strong', 'style', 'sub', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'ul'],
-    allowVulnerableTags: true, // For <style>, which Outlook puts the fonts and margins in.
-    allowedAttributes: { '*': ['align', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'class', 'color', 'colspan', 'dir', 'face', 'height', 'lang', 'nowrap', 'rowspan', 'size', 'start', 'style', 'title', 'type', 'valign', 'width'], a: ['href', 'target', 'rel'], img: ['src', 'alt'] },
-    parseStyleAttributes: false,
-    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
-    allowedSchemesByTag: { img: ['data', 'http', 'https'] },
-    nonTextTags: ['script', 'title', 'textarea', 'option', 'noscript', 'xml'],
-    transformTags: {
-      a: (tagName, attribs) => ({ tagName, attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer' } }),
-      img: (tagName, { src = '', ...attribs }) => {
-        const found = /^(https?:|data:image\/(png|gif|webp|bmp|jpeg);)/i.test(src) ? src : picture(src.replace(/^cid:/i, ''));
-        return { tagName, attribs: { ...attribs, ...(found && { src: found }) } };
-      },
-    },
-  }).trim();
-}
-
-/** The words of an HTML message, for the few that come without a plain text version. */
-function words(html: string): string {
-  let text = '';
-  let hidden = 0;
-  const isHidden = (tag: string) => ['style', 'script', 'title', 'head'].includes(tag);
-  const parser = new Parser({
-    onopentag: (tag) => { if (isHidden(tag)) hidden++; else if (tag === 'br') text += '\n'; },
-    ontext: (t) => { if (!hidden) text += t.replace(/\s+/g, ' '); },
-    onclosetag: (tag) => { if (isHidden(tag)) hidden--; else if (/^(p|div|tr|li|h\d|table|blockquote)$/.test(tag)) text += '\n'; else if (tag === 'td' || tag === 'th') text += ' '; },
-  });
-  parser.end(html);
-  return text.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n');
 }

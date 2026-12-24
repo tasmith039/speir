@@ -53,7 +53,13 @@ export interface LinkOptions {
   /** How long to wait for one file, in milliseconds: 30,000 unless you say. */
   timeout?: number;
 }
-export interface Linked { data: Buffer; /** What the server says it is, such as `application/pdf`. */ type: string }
+export interface Linked {
+  data: Buffer;
+  /** What the server says it is, such as `application/pdf`. */
+  type: string;
+  /** What the server calls the file, or else the last part of the address. */
+  name: string;
+}
 
 /** Files to fetch at the same time. The rest of a batch waits, so a big import doesn't flood the server they come from. */
 const AT_ONCE = 8;
@@ -106,7 +112,7 @@ export function links(folders: Record<string, Headers | (() => Headers | Promise
           parts.push(part);
         }
       } catch (e) { throw e instanceof RangeError ? e : failed(link, e); }
-      return { data: Buffer.concat(parts), type: (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase() };
+      return { data: Buffer.concat(parts), type: (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase(), name: called(response.headers.get('content-disposition') ?? '', url) };
     }
   };
 
@@ -124,6 +130,15 @@ export function links(folders: Record<string, Headers | (() => Headers | Promise
 function address(text: unknown, from?: URL): URL | undefined {
   const url = typeof text === 'string' && URL.canParse(text, from) ? new URL(text, from) : undefined;
   return url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url : undefined;
+}
+
+/** `attachment; filename="plan.pdf"; filename*=UTF-8''pl%C3%A5n.pdf`: the second one is for names that aren't plain English. */
+function called(disposition: string, url: URL): string {
+  const plain = /(?:^|[;\s])filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^";\s]+))/i.exec(disposition);
+  const encoded = /(?:^|[;\s])filename\*\s*=\s*utf-8'[^']*'([^;\s]+)/i.exec(disposition)?.[1] ?? (plain ? undefined : url.pathname);
+  let name = plain?.[1]?.replace(/\\(.)/g, '$1') ?? plain?.[2] ?? '';
+  if (encoded) try { name = decodeURIComponent(encoded); } catch { name ||= encoded; }
+  return name.replace(/^.*[/\\]/s, '');
 }
 
 const failed = (link: string, e: any) => new Error(`Can't open ${link}: ${e.name === 'TimeoutError' ? 'it took too long' : e.cause?.message || e.message}`);

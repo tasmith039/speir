@@ -1,8 +1,8 @@
 {
-  "name": "speir-outlook",
+  "name": "speir-files",
   "private": true,
   "type": "module",
-  "description": "Search Outlook .msg files with Speir, and read them in the browser",
+  "description": "Search files of every kind with Speir, and look at them in the browser",
   "engines": {
     "node": ">=22.18"
   },
@@ -14,13 +14,23 @@
   "dependencies": {
     "@kenjiuno/decompressrtf": "^0.1.4",
     "@kenjiuno/msgreader": "^1.29.0",
+    "fflate": "^0.8.4",
+    "file-type": "^22.4.0",
     "htmlparser2": "^12.0.0",
+    "ical.js": "^2.2.1",
     "iconv-lite": "^0.7.3",
+    "libheif-js": "^1.23.7",
+    "marked": "^18.4.4",
+    "officeparser": "^8.9.1",
+    "papaparse": "^5.7.2",
+    "postal-mime": "^4.3.0",
     "rtf-stream-parser": "^4.0.0",
-    "sanitize-html": "^2.19.0"
+    "sanitize-html": "^2.19.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
     "@types/sanitize-html": "^2.16.2",
     "cfb": "^1.2.2",
     "typescript": "^7.1.2"
