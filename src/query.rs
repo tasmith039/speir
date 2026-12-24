@@ -8,6 +8,7 @@ use crate::intervals::{Intervals, Rule};
 use crate::marks::{Find, Mark};
 use crate::nested::{Nested, Place, Test};
 use crate::phrase::Phrase;
+use crate::regexp::{ANY, Flags, translate};
 use crate::spans::SPANS;
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder, SINK_STATE};
 use serde_json::{Map, Value, json};
@@ -195,7 +196,7 @@ pub fn min_should_match(v: &Value, clauses: usize) -> Res<usize> {
 }
 
 /// Add text to a regular expression, to be matched as it is or in either case.
-fn regex_literal(s: &str, any_case: bool, out: &mut String) {
+pub fn regex_literal(s: &str, any_case: bool, out: &mut String) {
     for c in s.chars() {
         let mut forms = vec![c];
         if any_case { forms.extend(c.to_lowercase().chain(c.to_uppercase())); forms.sort(); forms.dedup() }
@@ -206,6 +207,16 @@ fn regex_literal(s: &str, any_case: bool, out: &mut String) {
 }
 /// A mistake in a field's part of a query, when mistakes are to be left out. What Speir can't do stays an error.
 pub fn lenient(q: Res<Q>, on: bool) -> Res<Q> { match q { Err(e) if on && e.status < 500 && !e.reason.contains("Speir") => Ok(none()), q => q } }
+/// What a `prefix`, `wildcard` or `regexp` may have besides its text.
+pub fn check_like(o: &Opts, kind: &str) -> Res<()> {
+    check(o, kind, if kind == "regexp" { &["value", "case_insensitive", "rewrite", "flags", "max_determinized_states"] } else { &["value", "case_insensitive", "rewrite"] })?;
+    for (k, v) in o {
+        // The rest changes scores, or which patterns are too much for Elasticsearch.
+        let fine = match k.as_str() { "rewrite" => v == "constant_score" || v == "constant_score_blended", "flags" => v.as_str().is_some_and(|f| f.eq_ignore_ascii_case("ALL")), "max_determinized_states" => v.as_u64().is_some_and(|n| n >= 10_000), _ => true };
+        if !fine { return Err(EsError::unsupported(format!("[{k}: {v}] in [{kind}]"))) }
+    }
+    Ok(())
+}
 pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
@@ -318,7 +329,7 @@ impl<'a> Ctx<'a> {
             "prefix" | "wildcard" | "regexp" => {
                 let (field, mut o) = field_body(body, name, "value")?;
                 if name == "wildcard" && let Some(w) = o.remove("wildcard") { o.insert("value".into(), w); }
-                check(&o, name, if name == "regexp" { &["value"] } else { &["value", "case_insensitive"] })?;
+                check_like(&o, name)?;
                 let any_case = any_case(&o)?;
                 let pattern = text(o.get("value").unwrap_or(&Value::Null), name)?;
                 let Some(f) = self.lookup(&field, name)? else { return Ok(none()) };
@@ -358,24 +369,24 @@ impl<'a> Ctx<'a> {
     pub fn like(&self, f: &FieldDef, query: &str, pattern: &str, any_case: bool) -> Res<Q> {
         self.need_words(f, query)?;
         if f.key.is_some() && query != "prefix" { return Err(cant(format!("[{query}] queries are not currently supported on keyed [flattened] fields."))) }
-        let re = self.like_pattern(f, query, pattern, any_case);
-        let word = match query { "wildcard" => !any_case && !pattern.contains(['*', '?', '\\']), "regexp" => !pattern.contains(|c: char| c.is_ascii_punctuation()), _ => false };
+        let re = self.like_pattern(f, query, pattern, any_case)?;
+        let word = match query { "wildcard" => !any_case && !pattern.contains(['*', '?', '\\']), "regexp" => !any_case && !pattern.contains(|c: char| c.is_ascii_punctuation()), _ => false };
         Ok(constant(self.pattern(f, &re, query, word.then_some(pattern))?, 1.0))
     }
     /// A `prefix`, `wildcard` or `regexp` as a regular expression.
-    pub fn like_pattern(&self, f: &FieldDef, query: &str, pattern: &str, any_case: bool) -> String {
+    pub fn like_pattern(&self, f: &FieldDef, query: &str, pattern: &str, any_case: bool) -> Res<String> {
         let mut re = String::new();
         match query {
-            "prefix" => { self.literal(f, pattern, any_case, &mut re); re.push_str(".*") }
+            "prefix" => { self.literal(f, pattern, any_case, &mut re); re.push_str(ANY); re.push('*') }
             "wildcard" => {
                 let mut chars = pattern.chars();
                 while let Some(c) = chars.next() {
-                    match c { '*' => re.push_str(".*"), '?' => re.push('.'), '\\' => regex_literal(&chars.next().unwrap_or('\\').to_string(), any_case, &mut re), c => regex_literal(&c.to_string(), any_case, &mut re) }
+                    match c { '*' => { re.push_str(ANY); re.push('*') } '?' => re.push_str(ANY), '\\' => regex_literal(&chars.next().unwrap_or('\\').to_string(), any_case, &mut re), c => regex_literal(&c.to_string(), any_case, &mut re) }
                 }
             }
-            _ => re = pattern.into(),
+            _ => re = translate(pattern, Flags::ALL, any_case)?,
         }
-        re
+        Ok(re)
     }
 
     /// A field by name. An unmapped field matches nothing, as in Elasticsearch; an object is an error.
@@ -923,7 +934,8 @@ impl<'a> Ctx<'a> {
         if self.ends_open(f, o)? { qs.push(self.taking(|| self.word(f, last))?); return self.combine(qs, o) }
         let mut re = String::new();
         regex_literal(last, false, &mut re);
-        re.push_str(".*");
+        re.push_str(ANY);
+        re.push('*');
         qs.push(self.taking(|| Ok(constant(self.pattern(f, &re, "match_bool_prefix", None)?, 1.0)))?);
         self.combine(qs, o)
     }

@@ -25,6 +25,7 @@ mod nested;
 mod phrase;
 mod porter;
 mod query;
+mod regexp;
 mod score;
 mod search;
 mod spans;

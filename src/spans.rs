@@ -374,10 +374,11 @@ impl Ctx<'_> {
             }
             _ => {
                 if kind == "wildcard" && let Some(w) = o.remove("wildcard") { o.insert("value".into(), w); }
-                check(&o, kind, if kind == "regexp" { &["value"] } else { &["value", "case_insensitive"] })?;
+                check_like(&o, kind)?;
+                if o.contains_key("rewrite") { return Err(EsError::unsupported("[rewrite] in [span_multi]")) }
                 // Elasticsearch forgets about [case_insensitive] in a [prefix] here.
                 let any_case = kind != "prefix" && any_case(&o)?;
-                self.words_like(slot, &self.like_pattern(&f, kind, &text(o.get("value").unwrap_or(&Value::Null), kind)?, any_case), kind)?
+                self.words_like(slot, &self.like_pattern(&f, kind, &text(o.get("value").unwrap_or(&Value::Null), kind)?, any_case)?, kind)?
             }
         };
         if words.len() > MAX_CLAUSES { return Err(too_many()) }
