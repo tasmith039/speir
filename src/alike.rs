@@ -5,6 +5,7 @@
 use crate::analysis::tokens;
 use crate::error::{EsError, Res};
 use crate::fields::collect;
+use crate::heap::Heap;
 use crate::mapping::{FieldDef, IGNORED, ROUTING, Type, plain_text};
 use crate::query::*;
 use crate::score::java_hash;
@@ -32,34 +33,6 @@ impl Words {
     }
 }
 
-/// Lucene's queue of the best few, worst first. Between equals, its way of keeping them decides.
-struct Best { heap: Vec<(f32, (usize, String))>, most: usize }
-impl Best {
-    fn offer(&mut self, score: f32, w: (usize, String)) {
-        if self.heap.len() < self.most {
-            self.heap.push((score, w));
-            let mut i = self.heap.len();
-            while i > 1 && self.heap[i - 1].0 < self.heap[i / 2 - 1].0 { self.heap.swap(i - 1, i / 2 - 1); i /= 2 }
-        } else if self.heap.first().is_some_and(|worst| worst.0 < score) { self.heap[0] = (score, w); self.sink() }
-    }
-    fn sink(&mut self) {
-        let (mut i, n) = (1, self.heap.len());
-        loop {
-            let mut j = i * 2;
-            if j < n && self.heap[j].0 < self.heap[j - 1].0 { j += 1 }
-            if j > n || self.heap[j - 1].0 >= self.heap[i - 1].0 { return }
-            self.heap.swap(i - 1, j - 1);
-            i = j;
-        }
-    }
-    fn pop(&mut self) -> Option<(f32, (usize, String))> {
-        if self.heap.is_empty() { return None }
-        let worst = self.heap.swap_remove(0);
-        self.sink();
-        Some(worst)
-    }
-}
-
 /// Which words count, and for how much.
 struct Rules { most: usize, seen: i64, least: i64, common: i64, shortest: i64, longest: i64, stop: HashSet<String>, skip: HashSet<(String, String)>, boost: f32, records: u64 }
 impl Rules {
@@ -69,18 +42,20 @@ impl Rules {
     }
     /// A query for the best words. Each is looked for in the field where the most records have it.
     fn pick(&self, ctx: &Ctx, fields: &[Arc<FieldDef>], words: Words, out: &mut Vec<Q>) -> Res<()> {
-        let mut best = Best { heap: vec![], most: self.most.min(words.count.len()) };
+        let most = self.most.min(words.count.len());
+        let mut best = Heap::new(|a: &(f32, usize, String), b: &(f32, usize, String)| a.0 < b.0);
         for (w, n) in words.hashed() {
             if self.seen > 0 && (n as i64) < self.seen { continue }
             let (mut records, mut field) = (0, 0);
             for (i, f) in fields.iter().enumerate().filter(|(_, f)| f.indexed && f.slot.is_some()) { let n = ctx.word_count(f, &w)?; if n > records { (records, field) = (n, i) } }
             if records == 0 || self.least > 0 && (records as i64) < self.least || records as i64 > self.common { continue }
             let rare = (((self.records + 1) as f64 / (records + 1) as f64).ln() + 1.0) as f32;
-            best.offer(n as f32 * rare, (field, w));
+            let score = n as f32 * rare;
+            if best.items.len() < most { best.push((score, field, w)) } else if best.first().is_some_and(|worst| worst.0 < score) { best.items[0] = (score, field, w); best.sink() }
         }
         let mut first = None;
-        while let Some((score, w)) = best.pop() {
-            let q = ctx.word(&fields[w.0], &w.1)?;
+        while let Some((score, field, w)) = best.pop() {
+            let q = ctx.word(&fields[field], &w)?;
             out.push(if self.boost > 0.0 { boosted(q, self.boost * score / *first.get_or_insert(score)) } else { q });
         }
         Ok(())

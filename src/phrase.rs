@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use tantivy::fieldnorm::FieldNormReader;
 use tantivy::postings::{Postings, SegmentPostings};
-use tantivy::query::{EmptyScorer, EnableScoring, Explanation, Query, Scorer, Weight};
+use tantivy::query::{Bm25StatisticsProvider, EmptyScorer, EnableScoring, Explanation, Query, Scorer, Weight};
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError, Term};
 
@@ -15,23 +15,30 @@ pub struct Phrase { pub field: Field, pub parts: Vec<(usize, Vec<Term>)>, pub sl
 impl Query for Phrase {
     fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
         let bm25 = match scoring {
-            EnableScoring::Enabled { statistics_provider: stats, .. } => {
-                let docs = stats.total_num_docs()?;
-                let mut idf = 0f64;
-                for t in self.parts.iter().flat_map(|(_, terms)| terms) {
-                    let n = stats.doc_freq(t)?;
-                    if n > 0 { idf += (1.0 + ((docs - n) as f64 + 0.5) / (n as f64 + 0.5)).ln() as f32 as f64 }
-                }
-                Some(Bm25 { weight: idf as f32 * 2.2, average: stats.total_num_tokens(self.field)? as f32 / docs as f32 })
-            }
+            EnableScoring::Enabled { statistics_provider: stats, .. } => Some(Bm25::new(stats, self.field, self.parts.iter().flat_map(|(_, terms)| terms))?),
             _ => None,
         };
         Ok(Box::new(PhraseWeight { phrase: self.clone(), bm25 }))
     }
 }
 
+/// The score of something made of several words: as rare as all of them together.
 #[derive(Clone, Copy)]
-struct Bm25 { weight: f32, average: f32 }
+pub struct Bm25 { weight: f32, average: f32 }
+impl Bm25 {
+    pub fn new<'t>(stats: &dyn Bm25StatisticsProvider, field: Field, words: impl Iterator<Item = &'t Term>) -> tantivy::Result<Self> {
+        let docs = stats.total_num_docs()?;
+        let mut idf = 0f64;
+        for t in words {
+            let n = stats.doc_freq(t)?;
+            if n > 0 { idf += (1.0 + ((docs - n) as f64 + 0.5) / (n as f64 + 0.5)).ln() as f32 as f64 }
+        }
+        Ok(Bm25 { weight: idf as f32 * 2.2, average: stats.total_num_tokens(field)? as f32 / docs as f32 })
+    }
+    pub fn boosted(self, boost: f32) -> Self { Bm25 { weight: self.weight * boost, ..self } }
+    /// In this form to round like Lucene.
+    pub fn score(self, often: f32, length: u32) -> f32 { self.weight - self.weight / (1.0 + often * (1.0 / (1.2 * (0.25 + 0.75 * length as f32 / self.average)))) }
+}
 struct PhraseWeight { phrase: Phrase, bm25: Option<Bm25> }
 
 impl Weight for PhraseWeight {
@@ -44,7 +51,7 @@ impl Weight for PhraseWeight {
             if postings.is_empty() { return Ok(Box::new(EmptyScorer)) }
             parts.push(Part { offset: *offset as i64, postings, positions: vec![] });
         }
-        let bm25 = self.bm25.map(|b| Bm25 { weight: b.weight * boost, ..b });
+        let bm25 = self.bm25.map(|b| b.boosted(boost));
         let mut scorer = PhraseScorer { parts, slop: self.phrase.slop as i64, norms: reader.get_fieldnorms_reader(self.phrase.field)?, bm25, doc: 0, frequency: 0.0, buffer: vec![] };
         scorer.find(0);
         Ok(Box::new(scorer))
@@ -119,9 +126,7 @@ impl DocSet for PhraseScorer {
 
 impl Scorer for PhraseScorer {
     fn score(&mut self) -> Score {
-        let Some(Bm25 { weight, average }) = self.bm25 else { return 1.0 };
-        // In this form to round like Lucene.
-        weight - weight / (1.0 + self.frequency * (1.0 / (1.2 * (0.25 + 0.75 * self.norms.fieldnorm(self.doc) as f32 / average))))
+        self.bm25.map_or(1.0, |b| b.score(self.frequency, self.norms.fieldnorm(self.doc)))
     }
 }
 

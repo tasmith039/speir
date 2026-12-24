@@ -18,6 +18,7 @@ mod ingest;
 mod intervals;
 mod keys;
 mod mapping;
+mod heap;
 mod highlight;
 mod marks;
 mod nested;
@@ -26,6 +27,7 @@ mod porter;
 mod query;
 mod score;
 mod search;
+mod spans;
 mod strings;
 mod suggest;
 

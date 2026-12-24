@@ -8,6 +8,7 @@ use crate::intervals::{Intervals, Rule};
 use crate::marks::{Find, Mark};
 use crate::nested::{Nested, Place, Test};
 use crate::phrase::Phrase;
+use crate::spans::SPANS;
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder, SINK_STATE};
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
@@ -19,7 +20,7 @@ use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{Searcher, Term};
 
 pub type Q = Box<dyn Query>;
-const MAX_CLAUSES: usize = 4096;
+pub const MAX_CLAUSES: usize = 4096;
 
 pub struct Ctx<'a> {
     pub index: &'a Index,
@@ -136,9 +137,11 @@ impl Fuzzy {
 pub type Opts<'v> = Map<String, Value>;
 
 /// Queries that Elasticsearch has and Speir doesn't.
-const ELSEWHERE: [&str; 34] = ["combined_fields", "common", "distance_feature", "geo_bounding_box", "geo_distance", "geo_grid", "geo_polygon", "geo_shape", "has_child", "has_parent", "knn", "parent_id", "percolate", "pinned", "rank_feature", "rule", "script", "script_score", "semantic", "shape", "span_containing", "span_field_masking", "span_first", "span_multi", "span_near", "span_not", "span_or", "span_term", "span_within", "sparse_vector", "terms_set", "text_expansion", "weighted_tokens", "wrapper"];
+const ELSEWHERE: [&str; 25] = ["combined_fields", "common", "distance_feature", "geo_bounding_box", "geo_distance", "geo_grid", "geo_polygon", "geo_shape", "has_child", "has_parent", "knn", "parent_id", "percolate", "pinned", "rank_feature", "rule", "script", "script_score", "semantic", "shape", "sparse_vector", "terms_set", "text_expansion", "weighted_tokens", "wrapper"];
 /// A query that can't work on this index, though there's nothing wrong with how it's written.
 pub fn cant(why: String) -> EsError { EsError::new(400, "query_shard_exception", format!("failed to create query: {why}")) }
+
+pub fn too_many() -> EsError { EsError::new(400, "too_many_clauses", format!("maxClauseCount is set to {MAX_CLAUSES}")) }
 
 /// How many [should] clauses of a [bool] must match. At least one when nothing else has to, even if asked for 0.
 fn at_least(o: &Opts, should: usize, required: bool) -> Res<usize> {
@@ -161,7 +164,7 @@ pub fn text(v: &Value, query: &str) -> Res<String> {
 }
 
 /// `{"field": {opts}}` or the short form `{"field": value}`, which becomes `{key: value}`.
-fn field_body(v: &Value, query: &str, key: &str) -> Res<(String, Opts<'static>)> {
+pub fn field_body(v: &Value, query: &str, key: &str) -> Res<(String, Opts<'static>)> {
     let o = object(v, query)?;
     let mut entries = o.iter().filter(|(k, _)| !["boost", "_name"].contains(&k.as_str()));
     let (Some((field, body)), None) = (entries.next(), entries.next()) else { return Err(EsError::parse(format!("[{query}] query needs exactly one field"))) };
@@ -203,7 +206,7 @@ fn regex_literal(s: &str, any_case: bool, out: &mut String) {
 }
 /// A mistake in a field's part of a query, when mistakes are to be left out. What Speir can't do stays an error.
 pub fn lenient(q: Res<Q>, on: bool) -> Res<Q> { match q { Err(e) if on && e.status < 500 && !e.reason.contains("Speir") => Ok(none()), q => q } }
-fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
+pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
     pub fn new(index: &'a Index, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), filter: Cell::new(false), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None } }
@@ -240,7 +243,7 @@ impl<'a> Ctx<'a> {
         });
         if let Some(b) = body.as_object() && self.nested.is_none() {
             // Queries on a field have it beside their other options.
-            for n in b.get("_name").into_iter().chain(b.values().filter(|_| !["bool", "nested", "constant_score", "dis_max", "function_score", "boosting", "span_near", "span_or"].contains(&name.as_str())).filter_map(|v| v.get("_name"))) {
+            for n in b.get("_name").into_iter().chain(b.values().filter(|_| !["bool", "nested", "constant_score", "dis_max", "function_score", "boosting"].contains(&name.as_str()) && (!name.starts_with("span_") || name == "span_term")).filter_map(|v| v.get("_name"))) {
                 self.names.borrow_mut().push((text(n, "_name")?, q.box_clone()));
             }
         }
@@ -344,6 +347,7 @@ impl<'a> Ctx<'a> {
                 Ok(boosted(best_of(qs.iter().map(|q| self.query(q)).collect::<Res<_>>()?, o.get("tie_breaker").and_then(Value::as_f64).unwrap_or(0.0) as f32), boost(o)?))
             }
             "intervals" => self.intervals(body),
+            span if SPANS.contains(&span) => self.spans(span, body),
             "nested" => self.nested(body),
             other if ELSEWHERE.contains(&other) => Err(EsError::parse(format!("Speir doesn't support the [{other}] query"))),
             other => Err(EsError::parse(format!("unknown query [{other}]"))),
@@ -354,6 +358,12 @@ impl<'a> Ctx<'a> {
     pub fn like(&self, f: &FieldDef, query: &str, pattern: &str, any_case: bool) -> Res<Q> {
         self.need_words(f, query)?;
         if f.key.is_some() && query != "prefix" { return Err(cant(format!("[{query}] queries are not currently supported on keyed [flattened] fields."))) }
+        let re = self.like_pattern(f, query, pattern, any_case);
+        let word = match query { "wildcard" => !any_case && !pattern.contains(['*', '?', '\\']), "regexp" => !pattern.contains(|c: char| c.is_ascii_punctuation()), _ => false };
+        Ok(constant(self.pattern(f, &re, query, word.then_some(pattern))?, 1.0))
+    }
+    /// A `prefix`, `wildcard` or `regexp` as a regular expression.
+    pub fn like_pattern(&self, f: &FieldDef, query: &str, pattern: &str, any_case: bool) -> String {
         let mut re = String::new();
         match query {
             "prefix" => { self.literal(f, pattern, any_case, &mut re); re.push_str(".*") }
@@ -365,8 +375,7 @@ impl<'a> Ctx<'a> {
             }
             _ => re = pattern.into(),
         }
-        let word = match query { "wildcard" => !any_case && !pattern.contains(['*', '?', '\\']), "regexp" => !pattern.contains(|c: char| c.is_ascii_punctuation()), _ => false };
-        Ok(constant(self.pattern(f, &re, query, word.then_some(pattern))?, 1.0))
+        re
     }
 
     /// A field by name. An unmapped field matches nothing, as in Elasticsearch; an object is an error.
@@ -426,7 +435,7 @@ impl<'a> Ctx<'a> {
         if self.outside(f) { return Ok(none()) }
         Ok(Box::new(RegexQuery::from_pattern(re, self.slot(f)?).map_err(|e| EsError::parse(format!("[{query}] can't use this pattern: {e}")))?))
     }
-    fn slot(&self, f: &FieldDef) -> Res<Field> { Ok(self.searcher.schema().get_field(f.slot()?)?) }
+    pub fn slot(&self, f: &FieldDef) -> Res<Field> { Ok(self.searcher.schema().get_field(f.slot()?)?) }
     fn need_words(&self, f: &FieldDef, query: &str) -> Res<()> {
         if matches!(f.kind(), Kind::Text | Kind::Keyword) { return Ok(()) }
         Err(EsError::new(400, "query_shard_exception", format!("failed to create query: Can only use {query} queries on keyword, text and wildcard fields - not on [{}] which is of type [{}]", f.path, f.type_name())))
@@ -434,7 +443,7 @@ impl<'a> Ctx<'a> {
     fn raw_term(&self, field: &str, v: &str) -> Res<Q> {
         Ok(Box::new(TermQuery::new(Term::from_field_text(self.searcher.schema().get_field(field)?, v), IndexRecordOption::Basic)))
     }
-    fn scored(&self, f: &FieldDef, shared: Option<u64>, q: Q) -> Res<Q> {
+    pub fn scored(&self, f: &FieldDef, shared: Option<u64>, q: Q) -> Res<Q> {
         let names = self.searcher.schema().get_field(mapping::FIELDS)?;
         let count = |name: &str| self.searcher.doc_freq(&Term::from_field_text(names, name));
         let path = f.parent.as_ref().filter(|_| f.key.is_some()).unwrap_or(&f.path);
@@ -516,7 +525,7 @@ impl<'a> Ctx<'a> {
             }
         }, 1.0))
     }
-    fn range_bounds(&self, f: &FieldDef, o: &Opts) -> Res<(Bound<Term>, Bound<Term>)> {
+    pub fn range_bounds(&self, f: &FieldDef, o: &Opts) -> Res<(Bound<Term>, Bound<Term>)> {
         let field = self.slot(f)?;
         if o.contains_key("gt") && o.contains_key("gte") || o.contains_key("lt") && o.contains_key("lte") { return Err(EsError::parse("[range] can't have both [gt] and [gte], or both [lt] and [lte]")) }
         let formats = match (f.date(), o.get("format")) { (Some(_), Some(s)) => dates::parse_formats(s.as_str())?, (Some((d, _)), None) => d.to_vec(), (_, Some(_)) => return Err(EsError::parse("[format] only works on date fields")), _ => vec![] };
@@ -768,7 +777,7 @@ impl<'a> Ctx<'a> {
         let name = o.get("analyzer").and_then(Value::as_str).unwrap_or(search_analyzer);
         let q = text(o.get("query").unwrap_or(&Value::Null), "match")?;
         let out: Vec<_> = tokens(&self.mapping.analyzers.get(name)?, &q).into_iter().map(|t| (t.position, t.text)).collect();
-        if out.len() > MAX_CLAUSES { return Err(EsError::new(400, "too_many_clauses", format!("maxClauseCount is set to {MAX_CLAUSES}"))) }
+        if out.len() > MAX_CLAUSES { return Err(too_many()) }
         Ok(out)
     }
     /// Whether the text goes on after its last word, with a space or something else that isn't part of a word.
@@ -813,16 +822,21 @@ impl<'a> Ctx<'a> {
         self.mark(f, || Find::Near { word: word.into(), edits, prefix: fz.prefix, transpositions: fz.transpositions });
         if self.outside(f) { return Ok(none()) }
         if edits == 0 { return self.unmarked(|| self.word(f, word)) }
-        let len = word.chars().count();
-        let mut ranked: Vec<(f32, String, u64)> = self.near(f, word, edits, fz.prefix, fz.transpositions)?.into_iter().map(|(t, (d, df))| (1.0 - d as f32 / len.min(t.chars().count()).max(1) as f32, t, df)).collect();
-        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        ranked.truncate(fz.max_expansions);
+        let ranked = self.fuzzy_words(f, word, fz)?;
         if ranked.is_empty() { return Ok(none()) }
         if f.unranked() { return Ok(constant(any(ranked.into_iter().map(|(_, t, _)| Box::new(TermQuery::new(Term::from_field_text(field, &t), IndexRecordOption::Basic)) as Q).collect()), 1.0)) }
         let df = ranked.iter().map(|r| r.2).max().unwrap();
         self.scored(f, Some(df), any(ranked.into_iter().map(|(b, t, _)| boosted(Box::new(TermQuery::new(Term::from_field_text(field, &t), IndexRecordOption::WithFreqs)), b.max(0.0))).collect()))
     }
 
+    /// The words that a fuzzy one stands for, the closest ones first: how close, and how many records have them.
+    pub fn fuzzy_words(&self, f: &FieldDef, word: &str, fz: &Fuzzy) -> Res<Vec<(f32, String, u64)>> {
+        let len = word.chars().count();
+        let mut ranked: Vec<(f32, String, u64)> = self.near(f, word, fz.edits_for(word), fz.prefix, fz.transpositions)?.into_iter().map(|(t, (d, df))| (1.0 - d as f32 / len.min(t.chars().count()).max(1) as f32, t, df)).collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        ranked.truncate(fz.max_expansions);
+        Ok(ranked)
+    }
     /// Indexed words that are a few letters off from this one: how many, and how many records have them.
     pub fn near(&self, f: &FieldDef, word: &str, edits: u8, prefix: usize, transpositions: bool) -> Res<BTreeMap<String, (u8, u64)>> {
         let field = self.slot(f)?;
