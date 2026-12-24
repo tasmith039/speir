@@ -87,10 +87,16 @@ impl DocSet for NestedScorer {
 }
 impl Scorer for NestedScorer {
     fn score(&mut self) -> Score {
-        let doc = self.doc();
-        // Each part of the query gets the boost, as that's where Lucene rounds.
-        let each = |f: fn(f64, f64) -> f64| self.objects.all(doc).filter_map(|o| Some(self.objects.check.score(doc, o, self.boost)? as f32 as f64)).reduce(f).unwrap_or(0.0);
-        (match self.join { Join::None => return 1.0, Join::Sum => each(|a, b| a + b), Join::Avg => each(|a, b| a + b) / self.objects.of(self.doc()).count().max(1) as f64, Join::Max => each(f64::max), Join::Min => each(f64::min) }) as f32
+        if self.join == Join::None { return 1.0 }
+        let (doc, mut n, mut all) = (self.doc(), 0u32, 0.0f64);
+        for object in self.objects.all(doc) {
+            // Each part of the query gets the boost, as that's where Lucene rounds.
+            let Some(s) = self.objects.check.score(doc, object, self.boost) else { continue };
+            let s = s as f32 as f64;
+            all = match self.join { _ if n == 0 => s, Join::Max => all.max(s), Join::Min => all.min(s), _ => all + s };
+            n += 1;
+        }
+        (if self.join == Join::Avg { all / n.max(1) as f64 } else { all }) as f32
     }
 }
 
