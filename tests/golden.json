@@ -69709,8 +69709,35 @@ true
 ]
 },
 "index: default_search": {
-"status": 400,
-"error": "resource_already_exists_exception"
+"status": 200,
+"answer": true
+},
+"doc: default_search": {
+"status": 201,
+"answer": {
+"_id": "1",
+"_version": 1,
+"result": "created"
+}
+},
+"doc: default_search, running": {
+"status": 200,
+"answer": {
+"total": 1,
+"ranked": [
+[
+"1",
+0.2876821
+]
+]
+}
+},
+"doc: default_search, foxes": {
+"status": 200,
+"answer": {
+"total": 0,
+"ranked": []
+}
 },
 "index: search_quote_analyzer": {
 "status": 400,
@@ -77816,6 +77843,8492 @@ null
 }
 }
 ]
+},
+"analyze: arabic": {
+"status": 200,
+"answer": [
+[
+"كتب",
+0,
+0,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"طلاب",
+1,
+5,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"كتاباتهم",
+2,
+12,
+20,
+"<ALPHANUM>",
+1
+],
+[
+"مدارس",
+4,
+24,
+31,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: armenian": {
+"status": 200,
+"answer": [
+[
+"գրքերը",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"սեղ",
+1,
+7,
+16,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: basque": {
+"status": 200,
+"answer": [
+[
+"liburu",
+0,
+0,
+8,
+"<ALPHANUM>",
+1
+],
+[
+"etxe",
+1,
+9,
+17,
+"<ALPHANUM>",
+1
+],
+[
+"daude",
+2,
+18,
+23,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: bengali": {
+"status": 200,
+"answer": [
+[
+"ছেল",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"বই",
+1,
+7,
+13,
+"<ALPHANUM>",
+1
+],
+[
+"পর",
+2,
+14,
+19,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: brazilian": {
+"status": 200,
+"answer": [
+[
+"crianc",
+1,
+3,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"estav",
+2,
+12,
+19,
+"<ALPHANUM>",
+1
+],
+[
+"corr",
+3,
+20,
+28,
+"<ALPHANUM>",
+1
+],
+[
+"rapid",
+4,
+29,
+40,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: bulgarian": {
+"status": 200,
+"answer": [
+[
+"дец",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"играех",
+1,
+7,
+14,
+"<ALPHANUM>",
+1
+],
+[
+"градин",
+3,
+17,
+26,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: catalan": {
+"status": 200,
+"answer": [
+[
+"hom",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"camin",
+1,
+7,
+15,
+"<ALPHANUM>",
+1
+],
+[
+"carr",
+3,
+21,
+28,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: cjk": {
+"status": 200,
+"answer": [
+[
+"東京",
+0,
+0,
+2,
+"<DOUBLE>",
+1
+],
+[
+"京都",
+1,
+1,
+3,
+"<DOUBLE>",
+1
+],
+[
+"都の",
+2,
+2,
+4,
+"<DOUBLE>",
+1
+],
+[
+"のカ",
+3,
+3,
+5,
+"<DOUBLE>",
+1
+],
+[
+"カタ",
+4,
+4,
+6,
+"<DOUBLE>",
+1
+],
+[
+"タカ",
+5,
+5,
+7,
+"<DOUBLE>",
+1
+],
+[
+"カナ",
+6,
+6,
+8,
+"<DOUBLE>",
+1
+],
+[
+"ハン",
+8,
+13,
+15,
+"<DOUBLE>",
+1
+],
+[
+"ンカ",
+9,
+14,
+16,
+"<DOUBLE>",
+1
+],
+[
+"カク",
+10,
+15,
+17,
+"<DOUBLE>",
+1
+],
+[
+"한국",
+11,
+18,
+20,
+"<DOUBLE>",
+1
+],
+[
+"국어",
+12,
+19,
+21,
+"<DOUBLE>",
+1
+],
+[
+"text",
+13,
+22,
+26,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: czech": {
+"status": 200,
+"answer": [
+[
+"dět",
+0,
+0,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"hrál",
+2,
+8,
+13,
+"<ALPHANUM>",
+1
+],
+[
+"zahrad",
+4,
+16,
+25,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: danish": {
+"status": 200,
+"answer": [
+[
+"børn",
+0,
+0,
+7,
+"<ALPHANUM>",
+1
+],
+[
+"leged",
+1,
+8,
+14,
+"<ALPHANUM>",
+1
+],
+[
+"hav",
+3,
+17,
+24,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: dutch": {
+"status": 200,
+"answer": [
+[
+"kinder",
+1,
+3,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"speeld",
+2,
+12,
+20,
+"<ALPHANUM>",
+1
+],
+[
+"tuin",
+5,
+27,
+33,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: estonian": {
+"status": 200,
+"answer": [
+[
+"lapse",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"mängi",
+1,
+7,
+15,
+"<ALPHANUM>",
+1
+],
+[
+"aeda",
+2,
+16,
+23,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: finnish": {
+"status": 200,
+"answer": [
+[
+"laps",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"leikkiv",
+1,
+7,
+16,
+"<ALPHANUM>",
+1
+],
+[
+"puutarho",
+2,
+17,
+29,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: french": {
+"status": 200,
+"answer": [
+[
+"été",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"enfant",
+2,
+11,
+18,
+"<ALPHANUM>",
+1
+],
+[
+"jouaient",
+3,
+19,
+27,
+"<ALPHANUM>",
+1
+],
+[
+"ecol",
+5,
+30,
+37,
+"<ALPHANUM>",
+1
+],
+[
+"garcon",
+7,
+42,
+49,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: galician": {
+"status": 200,
+"answer": [
+[
+"nen",
+1,
+3,
+8,
+"<ALPHANUM>",
+1
+],
+[
+"xog",
+2,
+9,
+16,
+"<ALPHANUM>",
+1
+],
+[
+"xardin",
+4,
+21,
+28,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: german": {
+"status": 200,
+"answer": [
+[
+"kind",
+1,
+4,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"spielt",
+2,
+11,
+19,
+"<ALPHANUM>",
+1
+],
+[
+"gross",
+5,
+27,
+33,
+"<ALPHANUM>",
+1
+],
+[
+"gart",
+6,
+34,
+40,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: greek": {
+"status": 200,
+"answer": [
+[
+"παιδ",
+1,
+3,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"επαιζ",
+2,
+10,
+17,
+"<ALPHANUM>",
+1
+],
+[
+"στ",
+3,
+18,
+23,
+"<ALPHANUM>",
+1
+],
+[
+"κηπ",
+4,
+24,
+30,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: hindi": {
+"status": 200,
+"answer": [
+[
+"बचच",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"किताब",
+1,
+6,
+13,
+"<ALPHANUM>",
+1
+],
+[
+"पढ",
+2,
+14,
+17,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: hungarian": {
+"status": 200,
+"answer": [
+[
+"gyerek",
+1,
+2,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"kert",
+3,
+13,
+22,
+"<ALPHANUM>",
+1
+],
+[
+"játszott",
+4,
+23,
+33,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: indonesian": {
+"status": 200,
+"answer": [
+[
+"anak",
+0,
+0,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"anak",
+1,
+5,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"main",
+2,
+10,
+17,
+"<ALPHANUM>",
+1
+],
+[
+"taman",
+4,
+21,
+26,
+"<ALPHANUM>",
+1
+],
+[
+"taman",
+5,
+27,
+32,
+"<ALPHANUM>",
+1
+],
+[
+"bahagia",
+6,
+33,
+44,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: irish": {
+"status": 200,
+"answer": [
+[
+"bí",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"páistí",
+2,
+7,
+13,
+"<ALPHANUM>",
+1
+],
+[
+"súgr",
+4,
+17,
+24,
+"<ALPHANUM>",
+1
+],
+[
+"gairdíní",
+6,
+29,
+37,
+"<ALPHANUM>",
+1
+],
+[
+"fear",
+7,
+39,
+46,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: italian": {
+"status": 200,
+"answer": [
+[
+"bambin",
+1,
+2,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"giocavan",
+2,
+10,
+19,
+"<ALPHANUM>",
+1
+],
+[
+"giardin",
+4,
+24,
+32,
+"<ALPHANUM>",
+1
+],
+[
+"universit",
+5,
+33,
+48,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: latvian": {
+"status": 200,
+"answer": [
+[
+"bērn",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"spēlēj",
+1,
+6,
+14,
+"<ALPHANUM>",
+1
+],
+[
+"dārz",
+2,
+15,
+21,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: lithuanian": {
+"status": 200,
+"answer": [
+[
+"vaik",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"žaid",
+1,
+7,
+12,
+"<ALPHANUM>",
+1
+],
+[
+"sod",
+2,
+13,
+20,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: norwegian": {
+"status": 200,
+"answer": [
+[
+"barn",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"lekt",
+1,
+6,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"hag",
+3,
+14,
+20,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: persian": {
+"status": 200,
+"answer": [
+[
+"بچه",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"باغ",
+3,
+10,
+13,
+"<ALPHANUM>",
+1
+],
+[
+"باز",
+5,
+17,
+21,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: portuguese": {
+"status": 200,
+"answer": [
+[
+"crianc",
+1,
+3,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"brincavam",
+2,
+12,
+21,
+"<ALPHANUM>",
+1
+],
+[
+"jardim",
+4,
+26,
+33,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: romanian": {
+"status": 200,
+"answer": [
+[
+"copii",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"jucau",
+2,
+10,
+15,
+"<ALPHANUM>",
+1
+],
+[
+"grădin",
+4,
+19,
+28,
+"<ALPHANUM>",
+1
+],
+[
+"școl",
+5,
+29,
+37,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: russian": {
+"status": 200,
+"answer": [
+[
+"дет",
+0,
+0,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"игра",
+1,
+5,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"красив",
+3,
+14,
+22,
+"<ALPHANUM>",
+1
+],
+[
+"сад",
+4,
+23,
+28,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: sorani": {
+"status": 200,
+"answer": [
+[
+"منداڵ",
+0,
+0,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"باخچ",
+2,
+13,
+21,
+"<ALPHANUM>",
+1
+],
+[
+"یاری",
+3,
+22,
+29,
+"<ALPHANUM>",
+1
+],
+[
+"دەکرد",
+4,
+30,
+35,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: spanish": {
+"status": 200,
+"answer": [
+[
+"niñ",
+1,
+4,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"jugaban",
+2,
+10,
+17,
+"<ALPHANUM>",
+1
+],
+[
+"jardin",
+5,
+25,
+33,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: swedish": {
+"status": 200,
+"answer": [
+[
+"barn",
+0,
+0,
+6,
+"<ALPHANUM>",
+1
+],
+[
+"lekt",
+1,
+7,
+12,
+"<ALPHANUM>",
+1
+],
+[
+"trädgård",
+3,
+15,
+27,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: turkish": {
+"status": 200,
+"answer": [
+[
+"çocuk",
+0,
+0,
+8,
+"<ALPHANUM>",
+1
+],
+[
+"istanbul",
+1,
+9,
+20,
+"<ALPHANUM>",
+1
+],
+[
+"bahçe",
+2,
+21,
+33,
+"<ALPHANUM>",
+1
+],
+[
+"oynuyor",
+3,
+34,
+46,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: serbian": {
+"status": 200,
+"answer": [
+[
+"dec",
+0,
+0,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"se",
+2,
+8,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"igra",
+3,
+11,
+17,
+"<ALPHANUM>",
+1
+],
+[
+"u",
+4,
+18,
+19,
+"<ALPHANUM>",
+1
+],
+[
+"bast",
+5,
+20,
+27,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: fingerprint": {
+"status": 200,
+"answer": [
+[
+"alpha echo yes zoe",
+0,
+0,
+23,
+"fingerprint",
+1
+]
+]
+},
+"analyze: pattern": {
+"status": 200,
+"answer": [
+[
+"one",
+0,
+0,
+3,
+"word",
+1
+],
+[
+"two",
+1,
+4,
+7,
+"word",
+1
+],
+[
+"three",
+2,
+9,
+14,
+"word",
+1
+],
+[
+"four",
+3,
+15,
+19,
+"word",
+1
+]
+]
+},
+"analyze: simple": {
+"status": 200,
+"answer": [
+[
+"the",
+0,
+0,
+3,
+"word",
+1
+],
+[
+"quick",
+1,
+6,
+11,
+"word",
+1
+],
+[
+"brown",
+2,
+12,
+17,
+"word",
+1
+],
+[
+"foxes",
+3,
+18,
+23,
+"word",
+1
+],
+[
+"dog",
+4,
+24,
+27,
+"word",
+1
+],
+[
+"s",
+5,
+28,
+29,
+"word",
+1
+]
+]
+},
+"analyze: stop": {
+"status": 200,
+"answer": [
+[
+"quick",
+1,
+4,
+9,
+"word",
+1
+],
+[
+"dead",
+4,
+18,
+22,
+"word",
+1
+]
+]
+},
+"analyze: keyword": {
+"status": 200,
+"answer": [
+[
+"New York",
+0,
+0,
+8,
+"word",
+1
+]
+]
+},
+"analyze: snowball": {
+"status": 200,
+"answer": [
+[
+"run",
+1,
+4,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"fox",
+2,
+12,
+17,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: tokenizer ngram": {
+"status": 200,
+"answer": [
+[
+"Qu",
+0,
+0,
+2,
+"word",
+1
+],
+[
+"Qui",
+1,
+0,
+3,
+"word",
+1
+],
+[
+"ui",
+2,
+1,
+3,
+"word",
+1
+],
+[
+"uic",
+3,
+1,
+4,
+"word",
+1
+],
+[
+"ic",
+4,
+2,
+4,
+"word",
+1
+],
+[
+"ick",
+5,
+2,
+5,
+"word",
+1
+],
+[
+"ck",
+6,
+3,
+5,
+"word",
+1
+],
+[
+"ck ",
+7,
+3,
+6,
+"word",
+1
+],
+[
+"k ",
+8,
+4,
+6,
+"word",
+1
+],
+[
+"k F",
+9,
+4,
+7,
+"word",
+1
+],
+[
+" F",
+10,
+5,
+7,
+"word",
+1
+],
+[
+" Fo",
+11,
+5,
+8,
+"word",
+1
+],
+[
+"Fo",
+12,
+6,
+8,
+"word",
+1
+],
+[
+"Fox",
+13,
+6,
+9,
+"word",
+1
+],
+[
+"ox",
+14,
+7,
+9,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer edge_ngram": {
+"status": 200,
+"answer": [
+[
+"Q",
+0,
+2,
+3,
+"word",
+1
+],
+[
+"Qu",
+1,
+2,
+4,
+"word",
+1
+],
+[
+"Qui",
+2,
+2,
+5,
+"word",
+1
+],
+[
+"Quic",
+3,
+2,
+6,
+"word",
+1
+],
+[
+"F",
+4,
+8,
+9,
+"word",
+1
+],
+[
+"Fo",
+5,
+8,
+10,
+"word",
+1
+],
+[
+"Fox",
+6,
+8,
+11,
+"word",
+1
+],
+[
+"Foxe",
+7,
+8,
+12,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer path_hierarchy": {
+"status": 200,
+"answer": [
+[
+"/one",
+0,
+0,
+4,
+"word",
+1
+],
+[
+"/one/two",
+1,
+0,
+8,
+"word",
+1
+],
+[
+"/one/two/three",
+2,
+0,
+14,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer path_hierarchy, reversed": {
+"status": 200,
+"answer": [
+[
+"a.b.example.",
+0,
+0,
+12,
+"word",
+1
+],
+[
+"b.example.",
+1,
+2,
+12,
+"word",
+1
+],
+[
+"example.",
+2,
+4,
+12,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer pattern": {
+"status": 200,
+"answer": [
+[
+"a",
+0,
+0,
+1,
+"word",
+1
+],
+[
+"b",
+1,
+3,
+4,
+"word",
+1
+],
+[
+"c",
+2,
+5,
+6,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer pattern, a group": {
+"status": 200,
+"answer": [
+[
+"a",
+0,
+1,
+2,
+"word",
+1
+],
+[
+"b c",
+1,
+5,
+8,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer simple_pattern": {
+"status": 200,
+"answer": [
+[
+"786",
+0,
+3,
+6,
+"word",
+1
+],
+[
+"335",
+1,
+7,
+10,
+"word",
+1
+],
+[
+"514",
+2,
+11,
+14,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer simple_pattern_split": {
+"status": 200,
+"answer": [
+[
+"an",
+0,
+0,
+2,
+"word",
+1
+],
+[
+"underscored",
+1,
+3,
+14,
+"word",
+1
+],
+[
+"phrase",
+2,
+15,
+21,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer char_group": {
+"status": 200,
+"answer": [
+[
+"The",
+0,
+0,
+3,
+"word",
+1
+],
+[
+"QUICK",
+1,
+4,
+9,
+"word",
+1
+],
+[
+"brown",
+2,
+10,
+15,
+"word",
+1
+],
+[
+"fox",
+3,
+16,
+19,
+"word",
+1
+],
+[
+"2",
+4,
+21,
+22,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer letter": {
+"status": 200,
+"answer": [
+[
+"You",
+0,
+0,
+3,
+"word",
+1
+],
+[
+"re",
+1,
+4,
+6,
+"word",
+1
+],
+[
+"the",
+2,
+7,
+10,
+"word",
+1
+],
+[
+"st",
+3,
+12,
+14,
+"word",
+1
+],
+[
+"dog",
+4,
+16,
+19,
+"word",
+1
+],
+[
+"s",
+5,
+20,
+21,
+"word",
+1
+]
+]
+},
+"analyze: tokenizer lowercase": {
+"status": 200,
+"answer": [
+[
+"you",
+0,
+0,
+3,
+"word",
+1
+],
+[
+"re",
+1,
+4,
+6,
+"word",
+1
+],
+[
+"the",
+2,
+7,
+10,
+"word",
+1
+],
+[
+"st",
+3,
+12,
+14,
+"word",
+1
+]
+]
+},
+"analyze: char filter html_strip": {
+"status": 200,
+"answer": [
+[
+"I'm",
+0,
+3,
+11,
+"<ALPHANUM>",
+1
+],
+[
+"so",
+1,
+12,
+14,
+"<ALPHANUM>",
+1
+],
+[
+"happy",
+2,
+28,
+37,
+"<ALPHANUM>",
+1
+],
+[
+"a",
+3,
+64,
+65,
+"<ALPHANUM>",
+1
+],
+[
+"b",
+4,
+70,
+71,
+"<ALPHANUM>",
+1
+],
+[
+"é",
+5,
+72,
+78,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: char filter mapping": {
+"status": 200,
+"answer": [
+[
+"My",
+0,
+0,
+2,
+"<ALPHANUM>",
+1
+],
+[
+"license",
+1,
+3,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"plate",
+2,
+11,
+16,
+"<ALPHANUM>",
+1
+],
+[
+"is",
+3,
+17,
+19,
+"<ALPHANUM>",
+1
+],
+[
+"25015",
+4,
+20,
+25,
+"<NUM>",
+1
+],
+[
+"_happy_",
+5,
+26,
+28,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: char filter pattern_replace": {
+"status": 200,
+"answer": [
+[
+"My",
+0,
+0,
+2,
+"<ALPHANUM>",
+1
+],
+[
+"card",
+1,
+3,
+7,
+"<ALPHANUM>",
+1
+],
+[
+"is",
+2,
+8,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"123_456_789",
+3,
+11,
+22,
+"<NUM>",
+1
+]
+]
+},
+"analyze: filter synonym_graph": {
+"status": 200,
+"answer": [
+[
+"cheap",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"new",
+1,
+6,
+8,
+"SYNONYM",
+1
+],
+[
+"ny",
+1,
+6,
+8,
+"<ALPHANUM>",
+3
+],
+[
+"york",
+2,
+6,
+8,
+"SYNONYM",
+1
+],
+[
+"city",
+3,
+6,
+8,
+"SYNONYM",
+1
+],
+[
+"television",
+4,
+9,
+11,
+"SYNONYM",
+2
+],
+[
+"telly",
+4,
+9,
+11,
+"SYNONYM",
+1
+],
+[
+"set",
+5,
+9,
+11,
+"SYNONYM",
+1
+],
+[
+"sets",
+6,
+12,
+16,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter synonym": {
+"status": 200,
+"answer": [
+[
+"cheap",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"ny",
+1,
+6,
+8,
+"<ALPHANUM>",
+1
+],
+[
+"new",
+1,
+6,
+8,
+"SYNONYM",
+1
+],
+[
+"york",
+2,
+9,
+11,
+"SYNONYM",
+1
+],
+[
+"television",
+2,
+9,
+11,
+"SYNONYM",
+1
+],
+[
+"telly",
+2,
+9,
+11,
+"SYNONYM",
+1
+],
+[
+"sets",
+3,
+12,
+16,
+"<ALPHANUM>",
+1
+],
+[
+"city",
+3,
+12,
+16,
+"SYNONYM",
+1
+],
+[
+"set",
+3,
+12,
+16,
+"SYNONYM",
+1
+]
+]
+},
+"analyze: filter word_delimiter_graph": {
+"status": 200,
+"answer": [
+[
+"PowerShot500",
+0,
+0,
+12,
+"<ALPHANUM>",
+3
+],
+[
+"PowerShot500",
+0,
+0,
+12,
+"<ALPHANUM>",
+3
+],
+[
+"Power",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"Shot",
+1,
+5,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"500",
+2,
+9,
+12,
+"<ALPHANUM>",
+1
+],
+[
+"wi",
+3,
+13,
+15,
+"<ALPHANUM>",
+1
+],
+[
+"fi",
+4,
+16,
+18,
+"<ALPHANUM>",
+1
+],
+[
+"O'Neil's",
+5,
+19,
+27,
+"<ALPHANUM>",
+2
+],
+[
+"ONeil",
+5,
+19,
+25,
+"<ALPHANUM>",
+2
+],
+[
+"O",
+5,
+19,
+20,
+"<ALPHANUM>",
+1
+],
+[
+"Neil",
+6,
+21,
+25,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter shingle": {
+"status": 200,
+"answer": [
+[
+"the",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"the quick",
+0,
+0,
+9,
+"shingle",
+2
+],
+[
+"the quick brown",
+0,
+0,
+15,
+"shingle",
+3
+],
+[
+"quick",
+1,
+4,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"quick brown",
+1,
+4,
+15,
+"shingle",
+2
+],
+[
+"quick brown fox",
+1,
+4,
+19,
+"shingle",
+3
+],
+[
+"brown",
+2,
+10,
+15,
+"<ALPHANUM>",
+1
+],
+[
+"brown fox",
+2,
+10,
+19,
+"shingle",
+2
+],
+[
+"fox",
+3,
+16,
+19,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter ngram": {
+"status": 200,
+"answer": [
+[
+"qu",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"qui",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"ui",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"uic",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"ic",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"ick",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"ck",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter edge_ngram": {
+"status": 200,
+"answer": [
+[
+"q",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"qu",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"qui",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"quick",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"f",
+1,
+6,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"fo",
+1,
+6,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"fox",
+1,
+6,
+9,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter stemmer, light_german": {
+"status": 200,
+"answer": [
+[
+"die",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"gart",
+1,
+4,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"der",
+2,
+11,
+14,
+"<ALPHANUM>",
+1
+],
+[
+"haus",
+3,
+15,
+21,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter snowball": {
+"status": 200,
+"answer": [
+[
+"cheval",
+0,
+0,
+7,
+"<ALPHANUM>",
+1
+],
+[
+"national",
+1,
+8,
+17,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter elision": {
+"status": 200,
+"answer": [
+[
+"avion",
+0,
+0,
+7,
+"<ALPHANUM>",
+1
+],
+[
+"ai",
+1,
+8,
+12,
+"<ALPHANUM>",
+1
+],
+[
+"d'or",
+2,
+13,
+17,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter keyword_marker, stemmer_override": {
+"status": 200,
+"answer": [
+[
+"jumping",
+0,
+0,
+7,
+"<ALPHANUM>",
+1
+],
+[
+"run",
+1,
+8,
+15,
+"<ALPHANUM>",
+1
+],
+[
+"sky",
+2,
+16,
+21,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter multiplexer": {
+"status": 200,
+"answer": [
+[
+"Going",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"going",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"go",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"HOME",
+1,
+6,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"home",
+1,
+6,
+10,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter common_grams": {
+"status": 200,
+"answer": [
+[
+"the",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"the_quick",
+0,
+0,
+9,
+"gram",
+2
+],
+[
+"quick",
+1,
+4,
+9,
+"<ALPHANUM>",
+1
+],
+[
+"fox",
+2,
+10,
+13,
+"<ALPHANUM>",
+1
+],
+[
+"fox_is",
+2,
+10,
+16,
+"gram",
+2
+],
+[
+"is",
+3,
+14,
+16,
+"<ALPHANUM>",
+1
+],
+[
+"is_brown",
+3,
+14,
+22,
+"gram",
+2
+],
+[
+"brown",
+4,
+17,
+22,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter cjk_width, cjk_bigram": {
+"status": 200,
+"answer": [
+[
+"東京",
+0,
+0,
+2,
+"<DOUBLE>",
+1
+],
+[
+"カタ",
+1,
+3,
+5,
+"<DOUBLE>",
+1
+],
+[
+"タカ",
+2,
+4,
+6,
+"<DOUBLE>",
+1
+],
+[
+"カナ",
+3,
+5,
+7,
+"<DOUBLE>",
+1
+],
+[
+"ABC",
+4,
+8,
+11,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter pattern_capture": {
+"status": 200,
+"answer": [
+[
+"john",
+0,
+0,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"example.com",
+1,
+5,
+16,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter length, truncate, reverse, unique": {
+"status": 200,
+"answer": [
+[
+"bb",
+1,
+2,
+4,
+"<ALPHANUM>",
+1
+],
+[
+"ccc",
+2,
+5,
+10,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter limit": {
+"status": 200,
+"answer": [
+[
+"one",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"two",
+1,
+4,
+7,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter keep, keep_types": {
+"status": 200,
+"answer": [
+[
+"one",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter fingerprint": {
+"status": 200,
+"answer": [
+[
+"apple zebra",
+0,
+0,
+17,
+"fingerprint",
+1
+]
+]
+},
+"analyze: filter apostrophe, trim, uppercase": {
+"status": 200,
+"answer": [
+[
+"ISTANBUL",
+0,
+0,
+10,
+"<ALPHANUM>",
+1
+],
+[
+"VEYA",
+1,
+11,
+15,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter scandinavian_folding, asciifolding": {
+"status": 200,
+"answer": [
+[
+"blabarsyltetoj",
+0,
+0,
+14,
+"<ALPHANUM>",
+1
+],
+[
+"Unicode",
+1,
+15,
+22,
+"<ALPHANUM>",
+1
+],
+[
+"Ünïcodé",
+1,
+15,
+22,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: filter decimal_digit": {
+"status": 200,
+"answer": [
+[
+"123",
+0,
+0,
+3,
+"<NUM>",
+1
+],
+[
+"4",
+1,
+4,
+5,
+"<NUM>",
+1
+]
+]
+},
+"analyze: filter remove_duplicates, keyword_repeat": {
+"status": 200,
+"answer": [
+[
+"foxes",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"fox",
+0,
+0,
+5,
+"<ALPHANUM>",
+1
+],
+[
+"run",
+1,
+6,
+9,
+"<ALPHANUM>",
+1
+]
+]
+},
+"synonym set: PUT": {
+"status": 201,
+"answer": [
+"created",
+0,
+[]
+]
+},
+"index: synonyms and n-grams": {
+"status": 200,
+"answer": true
+},
+"doc: synonyms and n-grams": {
+"status": 200,
+"answer": {
+"errors": false,
+"items": [
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+}
+]
+}
+},
+"words: synonyms when searching, match": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 149,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "11",
+"_score": 4.9484835,
+"sort": [
+4.9484835,
+11
+]
+},
+{
+"_id": "218",
+"_score": 4.4583645,
+"sort": [
+4.4583645,
+218
+]
+},
+{
+"_id": "158",
+"_score": 4.2651153,
+"sort": [
+4.2651153,
+158
+]
+},
+{
+"_id": "190",
+"_score": 4.2479033,
+"sort": [
+4.2479033,
+190
+]
+},
+{
+"_id": "216",
+"_score": 4.0423093,
+"sort": [
+4.0423093,
+216
+]
+},
+{
+"_id": "73",
+"_score": 3.9767375,
+"sort": [
+3.9767375,
+73
+]
+},
+{
+"_id": "173",
+"_score": 3.8689613,
+"sort": [
+3.8689613,
+173
+]
+},
+{
+"_id": "204",
+"_score": 3.778411,
+"sort": [
+3.778411,
+204
+]
+},
+{
+"_id": "184",
+"_score": 3.695737,
+"sort": [
+3.695737,
+184
+]
+},
+{
+"_id": "114",
+"_score": 3.5195708,
+"sort": [
+3.5195708,
+114
+]
+},
+{
+"_id": "60",
+"_score": 3.463776,
+"sort": [
+3.463776,
+60
+]
+},
+{
+"_id": "225",
+"_score": 3.463776,
+"sort": [
+3.463776,
+225
+]
+},
+{
+"_id": "90",
+"_score": 3.4132166,
+"sort": [
+3.4132166,
+90
+]
+},
+{
+"_id": "97",
+"_score": 3.3794956,
+"sort": [
+3.3794956,
+97
+]
+},
+{
+"_id": "70",
+"_score": 3.3594353,
+"sort": [
+3.3594353,
+70
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match, and": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 13,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "6",
+"_score": 5.095767,
+"sort": [
+5.095767,
+6
+]
+},
+{
+"_id": "59",
+"_score": 3.4139752,
+"sort": [
+3.4139752,
+59
+]
+},
+{
+"_id": "202",
+"_score": 3.318006,
+"sort": [
+3.318006,
+202
+]
+},
+{
+"_id": "190",
+"_score": 3.273233,
+"sort": [
+3.273233,
+190
+]
+},
+{
+"_id": "97",
+"_score": 3.0268564,
+"sort": [
+3.0268564,
+97
+]
+},
+{
+"_id": "186",
+"_score": 3.0268564,
+"sort": [
+3.0268564,
+186
+]
+},
+{
+"_id": "169",
+"_score": 2.7680054,
+"sort": [
+2.7680054,
+169
+]
+},
+{
+"_id": "16",
+"_score": 2.6294575,
+"sort": [
+2.6294575,
+16
+]
+},
+{
+"_id": "114",
+"_score": 2.504118,
+"sort": [
+2.504118,
+114
+]
+},
+{
+"_id": "188",
+"_score": 2.504118,
+"sort": [
+2.504118,
+188
+]
+},
+{
+"_id": "203",
+"_score": 2.504118,
+"sort": [
+2.504118,
+203
+]
+},
+{
+"_id": "153",
+"_score": 2.3901842,
+"sort": [
+2.3901842,
+153
+]
+},
+{
+"_id": "199",
+"_score": 2.3901842,
+"sort": [
+2.3901842,
+199
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match, no phrases": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 139,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "8",
+"_score": 5.4683146,
+"sort": [
+5.4683146,
+8
+]
+},
+{
+"_id": "11",
+"_score": 4.9484835,
+"sort": [
+4.9484835,
+11
+]
+},
+{
+"_id": "181",
+"_score": 4.4912934,
+"sort": [
+4.4912934,
+181
+]
+},
+{
+"_id": "179",
+"_score": 4.443233,
+"sort": [
+4.443233,
+179
+]
+},
+{
+"_id": "1",
+"_score": 4.321249,
+"sort": [
+4.321249,
+1
+]
+},
+{
+"_id": "73",
+"_score": 3.9767375,
+"sort": [
+3.9767375,
+73
+]
+},
+{
+"_id": "46",
+"_score": 3.9371276,
+"sort": [
+3.9371276,
+46
+]
+},
+{
+"_id": "115",
+"_score": 3.9340029,
+"sort": [
+3.9340029,
+115
+]
+},
+{
+"_id": "65",
+"_score": 3.8811076,
+"sort": [
+3.8811076,
+65
+]
+},
+{
+"_id": "94",
+"_score": 3.797155,
+"sort": [
+3.797155,
+94
+]
+},
+{
+"_id": "201",
+"_score": 3.7531364,
+"sort": [
+3.7531364,
+201
+]
+},
+{
+"_id": "60",
+"_score": 3.463776,
+"sort": [
+3.463776,
+60
+]
+},
+{
+"_id": "225",
+"_score": 3.463776,
+"sort": [
+3.463776,
+225
+]
+},
+{
+"_id": "161",
+"_score": 3.397028,
+"sort": [
+3.397028,
+161
+]
+},
+{
+"_id": "97",
+"_score": 3.3794956,
+"sort": [
+3.3794956,
+97
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match, minimum_should_match": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 32,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "204",
+"_score": 3.778411,
+"sort": [
+3.778411,
+204
+]
+},
+{
+"_id": "114",
+"_score": 3.6448655,
+"sort": [
+3.6448655,
+114
+]
+},
+{
+"_id": "96",
+"_score": 3.4519534,
+"sort": [
+3.4519534,
+96
+]
+},
+{
+"_id": "90",
+"_score": 3.4132166,
+"sort": [
+3.4132166,
+90
+]
+},
+{
+"_id": "145",
+"_score": 3.39709,
+"sort": [
+3.39709,
+145
+]
+},
+{
+"_id": "218",
+"_score": 3.151786,
+"sort": [
+3.151786,
+218
+]
+},
+{
+"_id": "163",
+"_score": 2.9805546,
+"sort": [
+2.9805546,
+163
+]
+},
+{
+"_id": "101",
+"_score": 2.9000154,
+"sort": [
+2.9000154,
+101
+]
+},
+{
+"_id": "216",
+"_score": 2.8602934,
+"sort": [
+2.8602934,
+216
+]
+},
+{
+"_id": "83",
+"_score": 2.7843113,
+"sort": [
+2.7843113,
+83
+]
+},
+{
+"_id": "170",
+"_score": 2.7843113,
+"sort": [
+2.7843113,
+170
+]
+},
+{
+"_id": "179",
+"_score": 2.7843113,
+"sort": [
+2.7843113,
+179
+]
+},
+{
+"_id": "93",
+"_score": 2.7495713,
+"sort": [
+2.7495713,
+93
+]
+},
+{
+"_id": "209",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+209
+]
+},
+{
+"_id": "158",
+"_score": 2.6472743,
+"sort": [
+2.6472743,
+158
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match_phrase": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 3,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "36",
+"_score": 3.9596124,
+"sort": [
+3.9596124,
+36
+]
+},
+{
+"_id": "207",
+"_score": 3.9596124,
+"sort": [
+3.9596124,
+207
+]
+},
+{
+"_id": "55",
+"_score": 3.4191422,
+"sort": [
+3.4191422,
+55
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match_phrase, several words": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 2,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "163",
+"_score": 7.2879305,
+"sort": [
+7.2879305,
+163
+]
+},
+{
+"_id": "158",
+"_score": 6.3364496,
+"sort": [
+6.3364496,
+158
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match_phrase, slop": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 10,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "22",
+"_score": 6.0832005,
+"sort": [
+6.0832005,
+22
+]
+},
+{
+"_id": "96",
+"_score": 4.3914213,
+"sort": [
+4.3914213,
+96
+]
+},
+{
+"_id": "1",
+"_score": 4.160034,
+"sort": [
+4.160034,
+1
+]
+},
+{
+"_id": "36",
+"_score": 4.160034,
+"sort": [
+4.160034,
+36
+]
+},
+{
+"_id": "115",
+"_score": 4.160034,
+"sort": [
+4.160034,
+115
+]
+},
+{
+"_id": "145",
+"_score": 4.160034,
+"sort": [
+4.160034,
+145
+]
+},
+{
+"_id": "86",
+"_score": 3.9398694,
+"sort": [
+3.9398694,
+86
+]
+},
+{
+"_id": "179",
+"_score": 2.6072721,
+"sort": [
+2.6072721,
+179
+]
+},
+{
+"_id": "176",
+"_score": 2.1760979,
+"sort": [
+2.1760979,
+176
+]
+},
+{
+"_id": "160",
+"_score": 1.5608034,
+"sort": [
+1.5608034,
+160
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match_phrase_prefix": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 10,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "94",
+"_score": 6.739253,
+"sort": [
+6.739253,
+94
+]
+},
+{
+"_id": "59",
+"_score": 5.2651134,
+"sort": [
+5.2651134,
+59
+]
+},
+{
+"_id": "84",
+"_score": 5.2651134,
+"sort": [
+5.2651134,
+84
+]
+},
+{
+"_id": "210",
+"_score": 5.2651134,
+"sort": [
+5.2651134,
+210
+]
+},
+{
+"_id": "97",
+"_score": 4.7631645,
+"sort": [
+4.7631645,
+97
+]
+},
+{
+"_id": "25",
+"_score": 4.5464478,
+"sort": [
+4.5464478,
+25
+]
+},
+{
+"_id": "70",
+"_score": 4.5464478,
+"sort": [
+4.5464478,
+70
+]
+},
+{
+"_id": "149",
+"_score": 4.5464478,
+"sort": [
+4.5464478,
+149
+]
+},
+{
+"_id": "160",
+"_score": 4.5464478,
+"sort": [
+4.5464478,
+160
+]
+},
+{
+"_id": "228",
+"_score": 4.3485928,
+"sort": [
+4.3485928,
+228
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, match_bool_prefix": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 149,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "30",
+"_score": 3.2038746,
+"sort": [
+3.2038746,
+30
+]
+},
+{
+"_id": "160",
+"_score": 3.2038746,
+"sort": [
+3.2038746,
+160
+]
+},
+{
+"_id": "25",
+"_score": 2.9927773,
+"sort": [
+2.9927773,
+25
+]
+},
+{
+"_id": "228",
+"_score": 2.940788,
+"sort": [
+2.940788,
+228
+]
+},
+{
+"_id": "1",
+"_score": 2.860627,
+"sort": [
+2.860627,
+1
+]
+},
+{
+"_id": "36",
+"_score": 2.860627,
+"sort": [
+2.860627,
+36
+]
+},
+{
+"_id": "58",
+"_score": 2.860627,
+"sort": [
+2.860627,
+58
+]
+},
+{
+"_id": "59",
+"_score": 2.860627,
+"sort": [
+2.860627,
+59
+]
+},
+{
+"_id": "97",
+"_score": 2.730761,
+"sort": [
+2.730761,
+97
+]
+},
+{
+"_id": "94",
+"_score": 2.6723971,
+"sort": [
+2.6723971,
+94
+]
+},
+{
+"_id": "199",
+"_score": 2.6723971,
+"sort": [
+2.6723971,
+199
+]
+},
+{
+"_id": "151",
+"_score": 2.551888,
+"sort": [
+2.551888,
+151
+]
+},
+{
+"_id": "159",
+"_score": 2.551888,
+"sort": [
+2.551888,
+159
+]
+},
+{
+"_id": "196",
+"_score": 2.551888,
+"sort": [
+2.551888,
+196
+]
+},
+{
+"_id": "235",
+"_score": 2.551888,
+"sort": [
+2.551888,
+235
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, query_string": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 68,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "207",
+"_score": 5.2661905,
+"sort": [
+5.2661905,
+207
+]
+},
+{
+"_id": "36",
+"_score": 3.9596124,
+"sort": [
+3.9596124,
+36
+]
+},
+{
+"_id": "55",
+"_score": 3.4191422,
+"sort": [
+3.4191422,
+55
+]
+},
+{
+"_id": "180",
+"_score": 2.4011238,
+"sort": [
+2.4011238,
+180
+]
+},
+{
+"_id": "124",
+"_score": 2.3744068,
+"sort": [
+2.3744068,
+124
+]
+},
+{
+"_id": "99",
+"_score": 2.290241,
+"sort": [
+2.290241,
+99
+]
+},
+{
+"_id": "194",
+"_score": 2.290241,
+"sort": [
+2.290241,
+194
+]
+},
+{
+"_id": "44",
+"_score": 2.070104,
+"sort": [
+2.070104,
+44
+]
+},
+{
+"_id": "50",
+"_score": 2.070104,
+"sort": [
+2.070104,
+50
+]
+},
+{
+"_id": "92",
+"_score": 2.070104,
+"sort": [
+2.070104,
+92
+]
+},
+{
+"_id": "217",
+"_score": 2.070104,
+"sort": [
+2.070104,
+217
+]
+},
+{
+"_id": "229",
+"_score": 2.070104,
+"sort": [
+2.070104,
+229
+]
+},
+{
+"_id": "11",
+"_score": 2.0115623,
+"sort": [
+2.0115623,
+11
+]
+},
+{
+"_id": "25",
+"_score": 1.9927772,
+"sort": [
+1.9927772,
+25
+]
+},
+{
+"_id": "228",
+"_score": 1.940788,
+"sort": [
+1.940788,
+228
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, multi_match": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 139,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "229",
+"_score": 6.880106,
+"sort": [
+6.880106,
+229
+]
+},
+{
+"_id": "96",
+"_score": 6.694822,
+"sort": [
+6.694822,
+96
+]
+},
+{
+"_id": "30",
+"_score": 6.6874113,
+"sort": [
+6.6874113,
+30
+]
+},
+{
+"_id": "124",
+"_score": 6.6612606,
+"sort": [
+6.6612606,
+124
+]
+},
+{
+"_id": "33",
+"_score": 6.6121655,
+"sort": [
+6.6121655,
+33
+]
+},
+{
+"_id": "22",
+"_score": 6.5926476,
+"sort": [
+6.5926476,
+22
+]
+},
+{
+"_id": "1",
+"_score": 6.555746,
+"sort": [
+6.555746,
+1
+]
+},
+{
+"_id": "88",
+"_score": 6.422331,
+"sort": [
+6.422331,
+88
+]
+},
+{
+"_id": "212",
+"_score": 6.328246,
+"sort": [
+6.328246,
+212
+]
+},
+{
+"_id": "11",
+"_score": 6.2409153,
+"sort": [
+6.2409153,
+11
+]
+},
+{
+"_id": "94",
+"_score": 6.1711545,
+"sort": [
+6.1711545,
+94
+]
+},
+{
+"_id": "86",
+"_score": 6.0776124,
+"sort": [
+6.0776124,
+86
+]
+},
+{
+"_id": "160",
+"_score": 5.993474,
+"sort": [
+5.993474,
+160
+]
+},
+{
+"_id": "145",
+"_score": 5.9171066,
+"sort": [
+5.9171066,
+145
+]
+},
+{
+"_id": "36",
+"_score": 5.9098616,
+"sort": [
+5.9098616,
+36
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, multi_match, cross_fields": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 113,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "22",
+"_score": 4.172597,
+"sort": [
+4.172597,
+22
+]
+},
+{
+"_id": "96",
+"_score": 4.0712223,
+"sort": [
+4.0712223,
+96
+]
+},
+{
+"_id": "33",
+"_score": 3.6449847,
+"sort": [
+3.6449847,
+33
+]
+},
+{
+"_id": "86",
+"_score": 3.517321,
+"sort": [
+3.517321,
+86
+]
+},
+{
+"_id": "30",
+"_score": 3.4517045,
+"sort": [
+3.4517045,
+30
+]
+},
+{
+"_id": "160",
+"_score": 3.4517045,
+"sort": [
+3.4517045,
+160
+]
+},
+{
+"_id": "145",
+"_score": 3.3644333,
+"sort": [
+3.3644333,
+145
+]
+},
+{
+"_id": "1",
+"_score": 3.3057036,
+"sort": [
+3.3057036,
+1
+]
+},
+{
+"_id": "36",
+"_score": 3.3057036,
+"sort": [
+3.3057036,
+36
+]
+},
+{
+"_id": "176",
+"_score": 3.2406073,
+"sort": [
+3.2406073,
+176
+]
+},
+{
+"_id": "88",
+"_score": 3.166092,
+"sort": [
+3.166092,
+88
+]
+},
+{
+"_id": "10",
+"_score": 3.0757852,
+"sort": [
+3.0757852,
+10
+]
+},
+{
+"_id": "126",
+"_score": 3.0757852,
+"sort": [
+3.0757852,
+126
+]
+},
+{
+"_id": "94",
+"_score": 2.920227,
+"sort": [
+2.920227,
+94
+]
+},
+{
+"_id": "67",
+"_score": 2.853456,
+"sort": [
+2.853456,
+67
+]
+}
+]
+}
+}
+},
+"words: synonyms when searching, a word on its own": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 49,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "99",
+"_score": 2.4686832,
+"sort": [
+2.4686832,
+99
+]
+},
+{
+"_id": "124",
+"_score": 2.2599561,
+"sort": [
+2.2599561,
+124
+]
+},
+{
+"_id": "92",
+"_score": 2.2313945,
+"sort": [
+2.2313945,
+92
+]
+},
+{
+"_id": "217",
+"_score": 2.2313945,
+"sort": [
+2.2313945,
+217
+]
+},
+{
+"_id": "229",
+"_score": 2.2313945,
+"sort": [
+2.2313945,
+229
+]
+},
+{
+"_id": "11",
+"_score": 2.1682916,
+"sort": [
+2.1682916,
+11
+]
+},
+{
+"_id": "25",
+"_score": 2.1480432,
+"sort": [
+2.1480432,
+25
+]
+},
+{
+"_id": "22",
+"_score": 2.059467,
+"sort": [
+2.059467,
+22
+]
+},
+{
+"_id": "51",
+"_score": 2.059467,
+"sort": [
+2.059467,
+51
+]
+},
+{
+"_id": "173",
+"_score": 2.059467,
+"sort": [
+2.059467,
+173
+]
+},
+{
+"_id": "180",
+"_score": 2.059467,
+"sort": [
+2.059467,
+180
+]
+},
+{
+"_id": "23",
+"_score": 2.0055962,
+"sort": [
+2.0055962,
+23
+]
+},
+{
+"_id": "117",
+"_score": 1.9121382,
+"sort": [
+1.9121382,
+117
+]
+},
+{
+"_id": "155",
+"_score": 1.9121382,
+"sort": [
+1.9121382,
+155
+]
+},
+{
+"_id": "160",
+"_score": 1.8027009,
+"sort": [
+1.8027009,
+160
+]
+}
+]
+}
+}
+},
+"words: synonyms when storing, match": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 139,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "229",
+"_score": 3.440053,
+"highlight": {
+"b": [
+"<em>laptop</em> <em>foxes</em>"
+]
+},
+"sort": [
+3.440053,
+229
+]
+},
+{
+"_id": "96",
+"_score": 3.347411,
+"highlight": {
+"b": [
+"<em>notebook</em> tv PowerShot500 <em>notebook</em> <em>fox</em> <em>fox</em> ny set"
+]
+},
+"sort": [
+3.347411,
+96
+]
+},
+{
+"_id": "30",
+"_score": 3.3437057,
+"highlight": {
+"b": [
+"running <em>fox</em> cheval set café PowerShot500 <em>laptop</em> <em>notebook</em> tv <em>notebook</em> <em>foxes</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.3437057,
+30
+]
+},
+{
+"_id": "124",
+"_score": 3.3306303,
+"highlight": {
+"b": [
+"<em>laptop</em> telly big <em>laptop</em> <em>notebook</em> <em>foxes</em>"
+]
+},
+"sort": [
+3.3306303,
+124
+]
+},
+{
+"_id": "33",
+"_score": 3.3060827,
+"highlight": {
+"b": [
+"WiFi6 <em>fox</em> television red <em>fox</em> power-shot york <em>foxes</em> <em>notebook</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.3060827,
+33
+]
+},
+{
+"_id": "22",
+"_score": 3.2963238,
+"highlight": {
+"b": [
+"television <em>laptop</em> <em>fox</em>"
+]
+},
+"sort": [
+3.2963238,
+22
+]
+},
+{
+"_id": "1",
+"_score": 3.277873,
+"highlight": {
+"b": [
+"<em>laptop</em> york set <em>notebook</em> <em>fox</em> new <em>foxes</em> cheval run"
+]
+},
+"sort": [
+3.277873,
+1
+]
+},
+{
+"_id": "88",
+"_score": 3.2111654,
+"highlight": {
+"b": [
+"<em>laptop</em> <em>notebook</em> WiFi6 red <em>foxes</em> telly cheap <em>fox</em> power-shot"
+]
+},
+"sort": [
+3.2111654,
+88
+]
+},
+{
+"_id": "212",
+"_score": 3.164123,
+"highlight": {
+"b": [
+"power-shot <em>foxes</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.164123,
+212
+]
+},
+{
+"_id": "11",
+"_score": 3.1204576,
+"highlight": {
+"b": [
+"cheval big apple <em>laptop</em> <em>laptop</em> red <em>foxes</em>"
+]
+},
+"sort": [
+3.1204576,
+11
+]
+},
+{
+"_id": "94",
+"_score": 3.0855772,
+"highlight": {
+"b": [
+"tv big <em>notebook</em> run cheap york new <em>fox</em> <em>foxes</em> telly <em>laptop</em> run"
+]
+},
+"sort": [
+3.0855772,
+94
+]
+},
+{
+"_id": "86",
+"_score": 3.0388062,
+"highlight": {
+"b": [
+"set <em>fox</em> <em>notebook</em> apple <em>fox</em> tv telly PowerShot500"
+]
+},
+"sort": [
+3.0388062,
+86
+]
+},
+{
+"_id": "160",
+"_score": 2.996737,
+"highlight": {
+"b": [
+"set power-shot <em>fox</em> <em>notebook</em> running nationaux <em>laptop</em> chevaux ny <em>notebook</em> <em>laptop</em>"
+]
+},
+"sort": [
+2.996737,
+160
+]
+},
+{
+"_id": "145",
+"_score": 2.9585533,
+"highlight": {
+"b": [
+"new café nationaux the <em>fox</em> cheap chevaux <em>notebook</em> <em>fox</em>"
+]
+},
+"sort": [
+2.9585533,
+145
+]
+},
+{
+"_id": "36",
+"_score": 2.9549308,
+"highlight": {
+"b": [
+"run apple <em>notebook</em> red PowerShot500 red <em>notebook</em> <em>fox</em> café"
+]
+},
+"sort": [
+2.9549308,
+36
+]
+}
+]
+}
+}
+},
+"words: synonyms when storing, match_phrase": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 3,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "36",
+"_score": 3.2274294,
+"highlight": {
+"b": [
+"run apple notebook red PowerShot500 <em>red notebook</em> fox café"
+]
+},
+"sort": [
+3.2274294,
+36
+]
+},
+{
+"_id": "207",
+"_score": 3.2274294,
+"highlight": {
+"b": [
+"set <em>red notebook</em> red nationaux running power-shot television"
+]
+},
+"sort": [
+3.2274294,
+207
+]
+},
+{
+"_id": "55",
+"_score": 2.8211637,
+"highlight": {
+"b": [
+"red nationaux <em>red notebook</em> the running running running fox chevaux nationaux tv"
+]
+},
+"sort": [
+2.8211637,
+55
+]
+}
+]
+}
+}
+},
+"words: synonyms when storing, term": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 57,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "133",
+"_score": 2.3016315,
+"highlight": {
+"b": [
+"<em>run</em> <em>run</em> apple the"
+]
+},
+"sort": [
+2.3016315,
+133
+]
+},
+{
+"_id": "47",
+"_score": 2.236115,
+"highlight": {
+"b": [
+"<em>run</em>"
+]
+},
+"sort": [
+2.236115,
+47
+]
+},
+{
+"_id": "156",
+"_score": 2.236115,
+"highlight": {
+"b": [
+"<em>run</em>"
+]
+},
+"sort": [
+2.236115,
+156
+]
+},
+{
+"_id": "100",
+"_score": 2.212883,
+"highlight": {
+"b": [
+"york <em>run</em> <em>run</em> chevaux red"
+]
+},
+"sort": [
+2.212883,
+100
+]
+},
+{
+"_id": "210",
+"_score": 2.2052457,
+"highlight": {
+"b": [
+"chevaux <em>run</em> <em>run</em> <em>run</em> cheap foxes cheap laptop running"
+]
+},
+"sort": [
+2.2052457,
+210
+]
+},
+{
+"_id": "203",
+"_score": 2.0977674,
+"highlight": {
+"b": [
+"new <em>run</em> <em>run</em> ny <em>run</em> cheap cheval television nationaux red red"
+]
+},
+"sort": [
+2.0977674,
+203
+]
+},
+{
+"_id": "35",
+"_score": 2.0744574,
+"highlight": {
+"b": [
+"the <em>run</em>"
+]
+},
+"sort": [
+2.0744574,
+35
+]
+},
+{
+"_id": "122",
+"_score": 2.0744574,
+"highlight": {
+"b": [
+"new <em>run</em>"
+]
+},
+"sort": [
+2.0744574,
+122
+]
+},
+{
+"_id": "132",
+"_score": 1.9834439,
+"highlight": {
+"b": [
+"tv <em>run</em> <em>run</em> york cheap cheap chevaux running"
+]
+},
+"sort": [
+1.9834439,
+132
+]
+},
+{
+"_id": "13",
+"_score": 1.9345975,
+"highlight": {
+"b": [
+"cheap red <em>run</em>"
+]
+},
+"sort": [
+1.9345975,
+13
+]
+},
+{
+"_id": "164",
+"_score": 1.9345975,
+"highlight": {
+"b": [
+"cheap <em>run</em> cheap"
+]
+},
+"sort": [
+1.9345975,
+164
+]
+},
+{
+"_id": "204",
+"_score": 1.9345975,
+"highlight": {
+"b": [
+"ny cheap <em>run</em>"
+]
+},
+"sort": [
+1.9345975,
+204
+]
+},
+{
+"_id": "219",
+"_score": 1.9345975,
+"highlight": {
+"b": [
+"WiFi6 york <em>run</em>"
+]
+},
+"sort": [
+1.9345975,
+219
+]
+},
+{
+"_id": "143",
+"_score": 1.9171839,
+"highlight": {
+"b": [
+"nationaux red foxes <em>run</em> laptop telly apple set <em>run</em>"
+]
+},
+"sort": [
+1.9171839,
+143
+]
+},
+{
+"_id": "15",
+"_score": 1.8124053,
+"highlight": {
+"b": [
+"the york <em>run</em> york"
+]
+},
+"sort": [
+1.8124053,
+15
+]
+}
+]
+}
+}
+},
+"words: n-grams, one word": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 49,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "99",
+"_score": 2.8366346,
+"highlight": {
+"c": [
+"tv PowerShot500 <em>laptop</em> <em>laptop</em>"
+]
+},
+"sort": [
+2.8366346,
+99
+]
+},
+{
+"_id": "25",
+"_score": 2.774291,
+"highlight": {
+"c": [
+"nationaux cheval telly <em>laptop</em> <em>laptop</em> apple <em>laptop</em> run chevaux café the running"
+]
+},
+"sort": [
+2.774291,
+25
+]
+},
+{
+"_id": "124",
+"_score": 2.7497396,
+"highlight": {
+"c": [
+"<em>laptop</em> telly big <em>laptop</em> notebook foxes"
+]
+},
+"sort": [
+2.7497396,
+124
+]
+},
+{
+"_id": "11",
+"_score": 2.7082586,
+"highlight": {
+"c": [
+"cheval big apple <em>laptop</em> <em>laptop</em> red foxes"
+]
+},
+"sort": [
+2.7082586,
+11
+]
+},
+{
+"_id": "23",
+"_score": 2.6289408,
+"highlight": {
+"c": [
+"television <em>laptop</em> PowerShot500 nationaux café PowerShot500 PowerShot500 WiFi6 <em>laptop</em>"
+]
+},
+"sort": [
+2.6289408,
+23
+]
+},
+{
+"_id": "92",
+"_score": 2.5277643,
+"highlight": {
+"c": [
+"<em>laptop</em> big"
+]
+},
+"sort": [
+2.5277643,
+92
+]
+},
+{
+"_id": "217",
+"_score": 2.5277643,
+"highlight": {
+"c": [
+"<em>laptop</em> big"
+]
+},
+"sort": [
+2.5277643,
+217
+]
+},
+{
+"_id": "229",
+"_score": 2.5277643,
+"highlight": {
+"c": [
+"<em>laptop</em> foxes"
+]
+},
+"sort": [
+2.5277643,
+229
+]
+},
+{
+"_id": "160",
+"_score": 2.518309,
+"highlight": {
+"c": [
+"set power-shot fox notebook running nationaux <em>laptop</em> chevaux ny notebook <em>laptop</em>"
+]
+},
+"sort": [
+2.518309,
+160
+]
+},
+{
+"_id": "176",
+"_score": 2.518309,
+"highlight": {
+"c": [
+"york chevaux ny <em>laptop</em> notebook chevaux red telly chevaux <em>laptop</em> the fox"
+]
+},
+"sort": [
+2.518309,
+176
+]
+},
+{
+"_id": "158",
+"_score": 2.4834723,
+"highlight": {
+"c": [
+"power-shot cheap ny café WiFi6 the WiFi6 the <em>laptop</em> york <em>laptop</em> ny"
+]
+},
+"sort": [
+2.4834723,
+158
+]
+},
+{
+"_id": "228",
+"_score": 2.4834723,
+"highlight": {
+"c": [
+"cheval <em>laptop</em> run running the <em>laptop</em> notebook WiFi6 power-shot the york PowerShot500"
+]
+},
+"sort": [
+2.4834723,
+228
+]
+},
+{
+"_id": "22",
+"_score": 2.4585319,
+"highlight": {
+"c": [
+"television <em>laptop</em> fox"
+]
+},
+"sort": [
+2.4585319,
+22
+]
+},
+{
+"_id": "51",
+"_score": 2.4585319,
+"highlight": {
+"c": [
+"<em>laptop</em> tv tv"
+]
+},
+"sort": [
+2.4585319,
+51
+]
+},
+{
+"_id": "173",
+"_score": 2.4585319,
+"highlight": {
+"c": [
+"tv <em>laptop</em> cheap"
+]
+},
+"sort": [
+2.4585319,
+173
+]
+}
+]
+}
+}
+},
+"words: n-grams, two": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 26,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "30",
+"_score": 4.1497593,
+"highlight": {
+"c": [
+"running <em>fox</em> cheval set café PowerShot500 laptop <em>notebook</em> tv <em>notebook</em> <em>foxes</em> <em>notebook</em>"
+]
+},
+"sort": [
+4.1497593,
+30
+]
+},
+{
+"_id": "96",
+"_score": 4.1448464,
+"highlight": {
+"c": [
+"<em>notebook</em> tv PowerShot500 <em>notebook</em> <em>fox</em> <em>fox</em> ny set"
+]
+},
+"sort": [
+4.1448464,
+96
+]
+},
+{
+"_id": "33",
+"_score": 4.123789,
+"highlight": {
+"c": [
+"WiFi6 <em>fox</em> television red <em>fox</em> power-shot york <em>foxes</em> <em>notebook</em> <em>notebook</em>"
+]
+},
+"sort": [
+4.123789,
+33
+]
+},
+{
+"_id": "36",
+"_score": 3.7603493,
+"highlight": {
+"c": [
+"run apple <em>notebook</em> red PowerShot500 red <em>notebook</em> <em>fox</em> café"
+]
+},
+"sort": [
+3.7603493,
+36
+]
+},
+{
+"_id": "212",
+"_score": 3.7175932,
+"highlight": {
+"c": [
+"power-shot <em>foxes</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.7175932,
+212
+]
+},
+{
+"_id": "86",
+"_score": 3.675785,
+"highlight": {
+"c": [
+"set <em>fox</em> <em>notebook</em> apple <em>fox</em> tv telly PowerShot500"
+]
+},
+"sort": [
+3.675785,
+86
+]
+},
+{
+"_id": "1",
+"_score": 3.6041446,
+"highlight": {
+"c": [
+"laptop york set <em>notebook</em> <em>fox</em> new <em>foxes</em> cheval run"
+]
+},
+"sort": [
+3.6041446,
+1
+]
+},
+{
+"_id": "145",
+"_score": 3.6041446,
+"highlight": {
+"c": [
+"new café nationaux the <em>fox</em> cheap chevaux <em>notebook</em> <em>fox</em>"
+]
+},
+"sort": [
+3.6041446,
+145
+]
+},
+{
+"_id": "160",
+"_score": 3.5706081,
+"highlight": {
+"c": [
+"set power-shot <em>fox</em> <em>notebook</em> running nationaux laptop chevaux ny <em>notebook</em> laptop"
+]
+},
+"sort": [
+3.5706081,
+160
+]
+},
+{
+"_id": "236",
+"_score": 3.5706081,
+"highlight": {
+"c": [
+"<em>foxes</em> <em>notebook</em> power-shot set cheval power-shot PowerShot500 nationaux <em>notebook</em> ny"
+]
+},
+"sort": [
+3.5706081,
+236
+]
+},
+{
+"_id": "88",
+"_score": 3.535379,
+"highlight": {
+"c": [
+"laptop <em>notebook</em> WiFi6 red <em>foxes</em> telly cheap <em>fox</em> power-shot"
+]
+},
+"sort": [
+3.535379,
+88
+]
+},
+{
+"_id": "124",
+"_score": 3.5294137,
+"highlight": {
+"c": [
+"laptop telly big laptop <em>notebook</em> <em>foxes</em>"
+]
+},
+"sort": [
+3.5294137,
+124
+]
+},
+{
+"_id": "10",
+"_score": 3.4422913,
+"highlight": {
+"c": [
+"<em>fox</em> chevaux PowerShot500 café <em>notebook</em> set television"
+]
+},
+"sort": [
+3.4422913,
+10
+]
+},
+{
+"_id": "126",
+"_score": 3.4422913,
+"highlight": {
+"c": [
+"running big <em>fox</em> running telly <em>notebook</em> nationaux"
+]
+},
+"sort": [
+3.4422913,
+126
+]
+},
+{
+"_id": "94",
+"_score": 3.405782,
+"highlight": {
+"c": [
+"tv big <em>notebook</em> run cheap york new <em>fox</em> <em>foxes</em> telly laptop run"
+]
+},
+"sort": [
+3.405782,
+94
+]
+}
+]
+}
+}
+},
+"words: word parts, a part": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 96,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "195",
+"_score": 1.4044366,
+"sort": [
+1.4044366,
+195
+]
+},
+{
+"_id": "104",
+"_score": 1.3595955,
+"sort": [
+1.3595955,
+104
+]
+},
+{
+"_id": "107",
+"_score": 1.3595955,
+"sort": [
+1.3595955,
+107
+]
+},
+{
+"_id": "29",
+"_score": 1.3521605,
+"sort": [
+1.3521605,
+29
+]
+},
+{
+"_id": "200",
+"_score": 1.3336527,
+"sort": [
+1.3336527,
+200
+]
+},
+{
+"_id": "82",
+"_score": 1.3175292,
+"sort": [
+1.3175292,
+82
+]
+},
+{
+"_id": "236",
+"_score": 1.3063765,
+"sort": [
+1.3063765,
+236
+]
+},
+{
+"_id": "141",
+"_score": 1.2801938,
+"sort": [
+1.2801938,
+141
+]
+},
+{
+"_id": "222",
+"_score": 1.2779881,
+"sort": [
+1.2779881,
+222
+]
+},
+{
+"_id": "226",
+"_score": 1.2779881,
+"sort": [
+1.2779881,
+226
+]
+},
+{
+"_id": "80",
+"_score": 1.2714165,
+"sort": [
+1.2714165,
+80
+]
+},
+{
+"_id": "64",
+"_score": 1.2623082,
+"sort": [
+1.2623082,
+64
+]
+},
+{
+"_id": "23",
+"_score": 1.2308552,
+"sort": [
+1.2308552,
+23
+]
+},
+{
+"_id": "26",
+"_score": 1.2308552,
+"sort": [
+1.2308552,
+26
+]
+},
+{
+"_id": "193",
+"_score": 1.2075853,
+"sort": [
+1.2075853,
+193
+]
+}
+]
+}
+}
+},
+"words: word parts, joined": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 52,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "29",
+"_score": 2.2514741,
+"sort": [
+2.2514741,
+29
+]
+},
+{
+"_id": "82",
+"_score": 2.19381,
+"sort": [
+2.19381,
+82
+]
+},
+{
+"_id": "226",
+"_score": 2.1279702,
+"sort": [
+2.1279702,
+226
+]
+},
+{
+"_id": "32",
+"_score": 2.007475,
+"sort": [
+2.007475,
+32
+]
+},
+{
+"_id": "155",
+"_score": 1.997734,
+"sort": [
+1.997734,
+155
+]
+},
+{
+"_id": "189",
+"_score": 1.997734,
+"sort": [
+1.997734,
+189
+]
+},
+{
+"_id": "212",
+"_score": 1.997734,
+"sort": [
+1.997734,
+212
+]
+},
+{
+"_id": "227",
+"_score": 1.9522035,
+"sort": [
+1.9522035,
+227
+]
+},
+{
+"_id": "200",
+"_score": 1.8998942,
+"sort": [
+1.8998942,
+200
+]
+},
+{
+"_id": "111",
+"_score": 1.891167,
+"sort": [
+1.891167,
+111
+]
+},
+{
+"_id": "236",
+"_score": 1.850315,
+"sort": [
+1.850315,
+236
+]
+},
+{
+"_id": "144",
+"_score": 1.795394,
+"sort": [
+1.795394,
+144
+]
+},
+{
+"_id": "195",
+"_score": 1.795394,
+"sort": [
+1.795394,
+195
+]
+},
+{
+"_id": "223",
+"_score": 1.795394,
+"sort": [
+1.795394,
+223
+]
+},
+{
+"_id": "26",
+"_score": 1.7159758,
+"sort": [
+1.7159758,
+26
+]
+}
+]
+}
+}
+},
+"words: word parts, phrase": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 96,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "195",
+"_score": 2.8088732,
+"sort": [
+2.8088732,
+195
+]
+},
+{
+"_id": "104",
+"_score": 2.719191,
+"sort": [
+2.719191,
+104
+]
+},
+{
+"_id": "107",
+"_score": 2.719191,
+"sort": [
+2.719191,
+107
+]
+},
+{
+"_id": "29",
+"_score": 2.704321,
+"sort": [
+2.704321,
+29
+]
+},
+{
+"_id": "200",
+"_score": 2.6673055,
+"sort": [
+2.6673055,
+200
+]
+},
+{
+"_id": "82",
+"_score": 2.6350584,
+"sort": [
+2.6350584,
+82
+]
+},
+{
+"_id": "236",
+"_score": 2.612753,
+"sort": [
+2.612753,
+236
+]
+},
+{
+"_id": "141",
+"_score": 2.5603876,
+"sort": [
+2.5603876,
+141
+]
+},
+{
+"_id": "222",
+"_score": 2.5559762,
+"sort": [
+2.5559762,
+222
+]
+},
+{
+"_id": "226",
+"_score": 2.5559762,
+"sort": [
+2.5559762,
+226
+]
+},
+{
+"_id": "80",
+"_score": 2.542833,
+"sort": [
+2.542833,
+80
+]
+},
+{
+"_id": "64",
+"_score": 2.5246165,
+"sort": [
+2.5246165,
+64
+]
+},
+{
+"_id": "23",
+"_score": 2.4617105,
+"sort": [
+2.4617105,
+23
+]
+},
+{
+"_id": "26",
+"_score": 2.4617105,
+"sort": [
+2.4617105,
+26
+]
+},
+{
+"_id": "193",
+"_score": 2.4151707,
+"sort": [
+2.4151707,
+193
+]
+}
+]
+}
+}
+},
+"words: html_strip": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 49,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "99",
+"_score": 2.4686832,
+"highlight": {
+"e": [
+"<p class=\"x\">tv</p> <b>PowerShot500 <em>laptop</em> <em>laptop</b></em>"
+]
+},
+"sort": [
+2.4686832,
+99
+]
+},
+{
+"_id": "124",
+"_score": 2.2599561,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>telly big <em>laptop</em> notebook foxes</b>"
+]
+},
+"sort": [
+2.2599561,
+124
+]
+},
+{
+"_id": "92",
+"_score": 2.2313945,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>big</b>"
+]
+},
+"sort": [
+2.2313945,
+92
+]
+},
+{
+"_id": "217",
+"_score": 2.2313945,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>big</b>"
+]
+},
+"sort": [
+2.2313945,
+217
+]
+},
+{
+"_id": "229",
+"_score": 2.2313945,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>foxes</b>"
+]
+},
+"sort": [
+2.2313945,
+229
+]
+},
+{
+"_id": "11",
+"_score": 2.1682916,
+"highlight": {
+"e": [
+"<p class=\"x\">cheval</p> <b>big apple <em>laptop</em> <em>laptop</em> red foxes</b>"
+]
+},
+"sort": [
+2.1682916,
+11
+]
+},
+{
+"_id": "25",
+"_score": 2.1480432,
+"highlight": {
+"e": [
+"<p class=\"x\">nationaux</p> <b>cheval telly <em>laptop</em> <em>laptop</em> apple <em>laptop</em> run chevaux café the running</b>"
+]
+},
+"sort": [
+2.1480432,
+25
+]
+},
+{
+"_id": "22",
+"_score": 2.059467,
+"highlight": {
+"e": [
+"<p class=\"x\">television</p> <b><em>laptop</em> fox</b>"
+]
+},
+"sort": [
+2.059467,
+22
+]
+},
+{
+"_id": "51",
+"_score": 2.059467,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>tv tv</b>"
+]
+},
+"sort": [
+2.059467,
+51
+]
+},
+{
+"_id": "173",
+"_score": 2.059467,
+"highlight": {
+"e": [
+"<p class=\"x\">tv</p> <b><em>laptop</em> cheap</b>"
+]
+},
+"sort": [
+2.059467,
+173
+]
+},
+{
+"_id": "180",
+"_score": 2.059467,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>cheval notebook</b>"
+]
+},
+"sort": [
+2.059467,
+180
+]
+},
+{
+"_id": "23",
+"_score": 2.0055962,
+"highlight": {
+"e": [
+"<p class=\"x\">television</p> <b><em>laptop</em> PowerShot500 nationaux café PowerShot500 PowerShot500 WiFi6 <em>laptop</b></em>"
+]
+},
+"sort": [
+2.0055962,
+23
+]
+},
+{
+"_id": "117",
+"_score": 1.9121382,
+"highlight": {
+"e": [
+"<p class=\"x\">apple</p> <b><em>laptop</em> tv chevaux</b>"
+]
+},
+"sort": [
+1.9121382,
+117
+]
+},
+{
+"_id": "155",
+"_score": 1.9121382,
+"highlight": {
+"e": [
+"<p class=\"x\"><em>laptop</em></p> <b>new power-shot</b>"
+]
+},
+"sort": [
+1.9121382,
+155
+]
+},
+{
+"_id": "160",
+"_score": 1.8027009,
+"highlight": {
+"e": [
+"<p class=\"x\">set</p> <b>power-shot fox notebook running nationaux <em>laptop</em> chevaux ny notebook <em>laptop</b></em>"
+]
+},
+"sort": [
+1.8027009,
+160
+]
+}
+]
+}
+}
+},
+"words: html_strip, a tag": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 0,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"words: french": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 131,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "40",
+"_score": 2.9149854,
+"highlight": {
+"f": [
+"<em>chevaux</em> <em>nationaux</em> laptop <em>cheval</em> telly"
+]
+},
+"sort": [
+2.9149854,
+40
+]
+},
+{
+"_id": "148",
+"_score": 2.9149854,
+"highlight": {
+"f": [
+"tv <em>nationaux</em> café <em>cheval</em> <em>chevaux</em>"
+]
+},
+"sort": [
+2.9149854,
+148
+]
+},
+{
+"_id": "191",
+"_score": 2.7790203,
+"highlight": {
+"f": [
+"tv set <em>cheval</em> <em>nationaux</em>"
+]
+},
+"sort": [
+2.7790203,
+191
+]
+},
+{
+"_id": "102",
+"_score": 2.7593393,
+"highlight": {
+"f": [
+"WiFi6 <em>nationaux</em> <em>cheval</em> television apple <em>cheval</em>"
+]
+},
+"sort": [
+2.7593393,
+102
+]
+},
+{
+"_id": "72",
+"_score": 2.5934887,
+"highlight": {
+"f": [
+"<em>nationaux</em> <em>cheval</em> ny the PowerShot500"
+]
+},
+"sort": [
+2.5934887,
+72
+]
+},
+{
+"_id": "73",
+"_score": 2.4944239,
+"highlight": {
+"f": [
+"<em>nationaux</em> telly <em>chevaux</em> <em>cheval</em> new york WiFi6 notebook"
+]
+},
+"sort": [
+2.4944239,
+73
+]
+},
+{
+"_id": "91",
+"_score": 2.4944239,
+"highlight": {
+"f": [
+"<em>nationaux</em> red new <em>cheval</em> <em>cheval</em> fox the the"
+]
+},
+"sort": [
+2.4944239,
+91
+]
+},
+{
+"_id": "49",
+"_score": 2.4311795,
+"highlight": {
+"f": [
+"<em>nationaux</em> set <em>chevaux</em> run new cheap"
+]
+},
+"sort": [
+2.4311795,
+49
+]
+},
+{
+"_id": "114",
+"_score": 2.3808122,
+"highlight": {
+"f": [
+"ny fox television <em>nationaux</em> <em>chevaux</em> <em>nationaux</em> notebook york york red cheap"
+]
+},
+"sort": [
+2.3808122,
+114
+]
+},
+{
+"_id": "55",
+"_score": 2.292141,
+"highlight": {
+"f": [
+"red <em>nationaux</em> red notebook the running running running fox <em>chevaux</em> <em>nationaux</em> tv"
+]
+},
+"sort": [
+2.292141,
+55
+]
+},
+{
+"_id": "140",
+"_score": 2.292141,
+"highlight": {
+"f": [
+"red new red telly <em>cheval</em> big café <em>nationaux</em> WiFi6 PowerShot500 apple <em>nationaux</em>"
+]
+},
+"sort": [
+2.292141,
+140
+]
+},
+{
+"_id": "53",
+"_score": 2.1776855,
+"highlight": {
+"f": [
+"<em>nationaux</em>"
+]
+},
+"sort": [
+2.1776855,
+53
+]
+},
+{
+"_id": "172",
+"_score": 2.1607287,
+"highlight": {
+"f": [
+"york cheap PowerShot500 <em>nationaux</em> foxes <em>cheval</em> red foxes"
+]
+},
+"sort": [
+2.1607287,
+172
+]
+},
+{
+"_id": "25",
+"_score": 2.0953157,
+"highlight": {
+"f": [
+"<em>nationaux</em> <em>cheval</em> telly laptop laptop apple laptop run <em>chevaux</em> café the running"
+]
+},
+"sort": [
+2.0953157,
+25
+]
+},
+{
+"_id": "131",
+"_score": 2.0953157,
+"highlight": {
+"f": [
+"red big tv fox <em>cheval</em> york red PowerShot500 <em>nationaux</em> apple big <em>cheval</em>"
+]
+},
+"sort": [
+2.0953157,
+131
+]
+}
+]
+}
+}
+},
+"words: highlight synonyms": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 113,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "22",
+"_score": 4.1381927,
+"highlight": {
+"a": [
+"<em>television</em> <em>laptop</em> fox"
+]
+},
+"sort": [
+4.1381927,
+22
+]
+},
+{
+"_id": "59",
+"_score": 4.0299473,
+"highlight": {
+"a": [
+"<em>television</em> ny chevaux <em>laptop</em> apple <em>television</em> york <em>notebook</em> running"
+]
+},
+"sort": [
+4.0299473,
+59
+]
+},
+{
+"_id": "190",
+"_score": 3.884223,
+"highlight": {
+"a": [
+"<em>television</em> new <em>notebook</em> telly ny set set cheap <em>television</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.884223,
+190
+]
+},
+{
+"_id": "109",
+"_score": 3.8421574,
+"highlight": {
+"a": [
+"WiFi6 chevaux <em>television</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.8421574,
+109
+]
+},
+{
+"_id": "187",
+"_score": 3.5412345,
+"highlight": {
+"a": [
+"chevaux york <em>notebook</em> <em>laptop</em> cheap cheval apple <em>television</em>"
+]
+},
+"sort": [
+3.5412345,
+187
+]
+},
+{
+"_id": "23",
+"_score": 3.3839774,
+"highlight": {
+"a": [
+"<em>television</em> <em>laptop</em> PowerShot500 nationaux café PowerShot500 PowerShot500 WiFi6 <em>laptop</em>"
+]
+},
+"sort": [
+3.3839774,
+23
+]
+},
+{
+"_id": "10",
+"_score": 3.163279,
+"highlight": {
+"a": [
+"fox chevaux PowerShot500 café <em>notebook</em> set <em>television</em>"
+]
+},
+"sort": [
+3.163279,
+10
+]
+},
+{
+"_id": "33",
+"_score": 3.1088834,
+"highlight": {
+"a": [
+"WiFi6 fox <em>television</em> red fox power-shot york foxes <em>notebook</em> <em>notebook</em>"
+]
+},
+"sort": [
+3.1088834,
+33
+]
+},
+{
+"_id": "97",
+"_score": 3.1088834,
+"highlight": {
+"a": [
+"tv ny red running set <em>notebook</em> running cheval <em>laptop</em> ny <em>television</em>"
+]
+},
+"sort": [
+3.1088834,
+97
+]
+},
+{
+"_id": "167",
+"_score": 3.0780978,
+"highlight": {
+"a": [
+"york WiFi6 run the big power-shot running tv <em>television</em> <em>notebook</em> <em>television</em>"
+]
+},
+"sort": [
+3.0780978,
+167
+]
+},
+{
+"_id": "193",
+"_score": 3.0780978,
+"highlight": {
+"a": [
+"<em>laptop</em> nationaux <em>television</em> run PowerShot500 PowerShot500 the tv fox big PowerShot500 <em>television</em>"
+]
+},
+"sort": [
+3.0780978,
+193
+]
+},
+{
+"_id": "199",
+"_score": 2.9878168,
+"highlight": {
+"a": [
+"ny cheval running <em>notebook</em> york big <em>laptop</em> power-shot <em>television</em> big chevaux"
+]
+},
+"sort": [
+2.9878168,
+199
+]
+},
+{
+"_id": "41",
+"_score": 2.9873333,
+"highlight": {
+"a": [
+"apple running <em>laptop</em> cheap nationaux set set <em>television</em>"
+]
+},
+"sort": [
+2.9873333,
+41
+]
+},
+{
+"_id": "84",
+"_score": 2.8299286,
+"highlight": {
+"a": [
+"big the <em>television</em> tv WiFi6 nationaux <em>notebook</em> running tv"
+]
+},
+"sort": [
+2.8299286,
+84
+]
+},
+{
+"_id": "179",
+"_score": 2.8299286,
+"highlight": {
+"a": [
+"apple tv cheap café big big <em>notebook</em> <em>television</em> fox"
+]
+},
+"sort": [
+2.8299286,
+179
+]
+}
+]
+}
+}
+},
+"synonym set: PUT a rule": {
+"status": 200,
+"answer": [
+"updated",
+0,
+[
+[
+"words",
+[
+"asked"
+]
+]
+]
+]
+},
+"synonym set: PUT a new rule": {
+"status": 201,
+"answer": [
+"created",
+0,
+[
+[
+"words",
+[
+"asked"
+]
+]
+]
+]
+},
+"words: a changed set": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 125,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "227",
+"_score": 3.7971501,
+"sort": [
+3.7971501,
+227
+]
+},
+{
+"_id": "145",
+"_score": 3.30251,
+"sort": [
+3.30251,
+145
+]
+},
+{
+"_id": "36",
+"_score": 3.217522,
+"sort": [
+3.217522,
+36
+]
+},
+{
+"_id": "88",
+"_score": 3.0810988,
+"sort": [
+3.0810988,
+88
+]
+},
+{
+"_id": "33",
+"_score": 3.0402193,
+"sort": [
+3.0402193,
+33
+]
+},
+{
+"_id": "14",
+"_score": 2.956045,
+"sort": [
+2.956045,
+14
+]
+},
+{
+"_id": "114",
+"_score": 2.956045,
+"sort": [
+2.956045,
+114
+]
+},
+{
+"_id": "55",
+"_score": 2.8409662,
+"sort": [
+2.8409662,
+55
+]
+},
+{
+"_id": "131",
+"_score": 2.8409662,
+"sort": [
+2.8409662,
+131
+]
+},
+{
+"_id": "202",
+"_score": 2.8409662,
+"sort": [
+2.8409662,
+202
+]
+},
+{
+"_id": "91",
+"_score": 2.8393383,
+"sort": [
+2.8393383,
+91
+]
+},
+{
+"_id": "83",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+83
+]
+},
+{
+"_id": "85",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+85
+]
+},
+{
+"_id": "170",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+170
+]
+},
+{
+"_id": "179",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+179
+]
+}
+]
+}
+}
+},
+"synonym set: a rule, without a refresh": {
+"status": 200,
+"answer": {
+"result": "updated"
+}
+},
+"words: a set that is not read yet": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 125,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "227",
+"_score": 3.7971501,
+"sort": [
+3.7971501,
+227
+]
+},
+{
+"_id": "145",
+"_score": 3.30251,
+"sort": [
+3.30251,
+145
+]
+},
+{
+"_id": "36",
+"_score": 3.217522,
+"sort": [
+3.217522,
+36
+]
+},
+{
+"_id": "88",
+"_score": 3.0810988,
+"sort": [
+3.0810988,
+88
+]
+},
+{
+"_id": "33",
+"_score": 3.0402193,
+"sort": [
+3.0402193,
+33
+]
+},
+{
+"_id": "14",
+"_score": 2.956045,
+"sort": [
+2.956045,
+14
+]
+},
+{
+"_id": "114",
+"_score": 2.956045,
+"sort": [
+2.956045,
+114
+]
+},
+{
+"_id": "55",
+"_score": 2.8409662,
+"sort": [
+2.8409662,
+55
+]
+},
+{
+"_id": "131",
+"_score": 2.8409662,
+"sort": [
+2.8409662,
+131
+]
+},
+{
+"_id": "202",
+"_score": 2.8409662,
+"sort": [
+2.8409662,
+202
+]
+},
+{
+"_id": "91",
+"_score": 2.8393383,
+"sort": [
+2.8393383,
+91
+]
+},
+{
+"_id": "83",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+83
+]
+},
+{
+"_id": "85",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+85
+]
+},
+{
+"_id": "170",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+170
+]
+},
+{
+"_id": "179",
+"_score": 2.6897316,
+"sort": [
+2.6897316,
+179
+]
+}
+]
+}
+}
+},
+"synonym set: _reload_search_analyzers": {
+"status": 200,
+"answer": [
+null,
+0,
+[
+[
+"words",
+[
+"asked"
+]
+]
+]
+]
+},
+"words: a set that is read again": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 126,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "19",
+"_score": 4.163436,
+"sort": [
+4.163436,
+19
+]
+},
+{
+"_id": "227",
+"_score": 4.03559,
+"sort": [
+4.03559,
+227
+]
+},
+{
+"_id": "150",
+"_score": 3.745195,
+"sort": [
+3.745195,
+150
+]
+},
+{
+"_id": "12",
+"_score": 3.3525558,
+"sort": [
+3.3525558,
+12
+]
+},
+{
+"_id": "28",
+"_score": 3.3022294,
+"sort": [
+3.3022294,
+28
+]
+},
+{
+"_id": "131",
+"_score": 3.2734277,
+"sort": [
+3.2734277,
+131
+]
+},
+{
+"_id": "36",
+"_score": 3.1551929,
+"sort": [
+3.1551929,
+36
+]
+},
+{
+"_id": "179",
+"_score": 3.1551929,
+"sort": [
+3.1551929,
+179
+]
+},
+{
+"_id": "33",
+"_score": 3.0006232,
+"sort": [
+3.0006232,
+33
+]
+},
+{
+"_id": "126",
+"_score": 2.9576428,
+"sort": [
+2.9576428,
+126
+]
+},
+{
+"_id": "91",
+"_score": 2.793135,
+"sort": [
+2.793135,
+91
+]
+},
+{
+"_id": "55",
+"_score": 2.7849429,
+"sort": [
+2.7849429,
+55
+]
+},
+{
+"_id": "64",
+"_score": 2.7849429,
+"sort": [
+2.7849429,
+64
+]
+},
+{
+"_id": "202",
+"_score": 2.7849429,
+"sort": [
+2.7849429,
+202
+]
+},
+{
+"_id": "85",
+"_score": 2.6459627,
+"sort": [
+2.6459627,
+85
+]
+}
+]
+}
+}
+},
+"synonym set: _reload_search_analyzers, another set": {
+"status": 200,
+"answer": [
+null,
+0,
+[]
+]
+},
+"synonym set: GET": {
+"status": 200,
+"answer": {
+"count": 4,
+"synonyms_set": [
+{
+"id": "nb",
+"synonyms": "laptop => fox"
+},
+{
+"id": "ny",
+"synonyms": "ny, new york, big apple"
+},
+{
+"id": "r",
+"synonyms": "red, big"
+},
+{
+"id": "tv",
+"synonyms": "tv => television, telly set"
+}
+]
+}
+},
+"synonym set: GET, a page": {
+"status": 200,
+"answer": {
+"count": 4,
+"synonyms_set": [
+{
+"id": "ny",
+"synonyms": "ny, new york, big apple"
+},
+{
+"id": "r",
+"synonyms": "red, big"
+}
+]
+}
+},
+"synonym set: GET a rule": {
+"status": 200,
+"answer": {
+"id": "nb",
+"synonyms": "laptop => fox"
+}
+},
+"synonym set: GET a rule that is not there": {
+"status": 404,
+"error": "resource_not_found_exception"
+},
+"synonym set: GET all": {
+"status": 200,
+"answer": [
+{
+"synonyms_set": "things",
+"count": 4
+}
+]
+},
+"synonym set: a wrong rule, empty": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"synonym set: a wrong rule, two arrows": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"synonym set: a wrong rule, nothing after the arrow": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"synonym set: PUT, not a set": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"synonym set: DELETE a rule": {
+"status": 200,
+"answer": [
+"deleted",
+0,
+[
+[
+"words",
+[
+"asked"
+]
+]
+]
+]
+},
+"synonym set: DELETE a rule that is not there": {
+"status": 404,
+"error": "resource_not_found_exception"
+},
+"words: a set without that rule": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 132,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "92",
+"_score": 4.1340427,
+"sort": [
+4.1340427,
+92
+]
+},
+{
+"_id": "217",
+"_score": 4.1340427,
+"sort": [
+4.1340427,
+217
+]
+},
+{
+"_id": "11",
+"_score": 4.0171337,
+"sort": [
+4.0171337,
+11
+]
+},
+{
+"_id": "124",
+"_score": 3.6863084,
+"sort": [
+3.6863084,
+124
+]
+},
+{
+"_id": "74",
+"_score": 3.5998042,
+"sort": [
+3.5998042,
+74
+]
+},
+{
+"_id": "149",
+"_score": 3.047718,
+"sort": [
+3.047718,
+149
+]
+},
+{
+"_id": "134",
+"_score": 2.9861631,
+"sort": [
+2.9861631,
+134
+]
+},
+{
+"_id": "113",
+"_score": 2.9470096,
+"sort": [
+2.9470096,
+113
+]
+},
+{
+"_id": "216",
+"_score": 2.8648672,
+"sort": [
+2.8648672,
+216
+]
+},
+{
+"_id": "176",
+"_score": 2.839671,
+"sort": [
+2.839671,
+176
+]
+},
+{
+"_id": "199",
+"_score": 2.7532544,
+"sort": [
+2.7532544,
+199
+]
+},
+{
+"_id": "43",
+"_score": 2.6092653,
+"sort": [
+2.6092653,
+43
+]
+},
+{
+"_id": "115",
+"_score": 2.6092653,
+"sort": [
+2.6092653,
+115
+]
+},
+{
+"_id": "143",
+"_score": 2.6092653,
+"sort": [
+2.6092653,
+143
+]
+},
+{
+"_id": "88",
+"_score": 2.4786627,
+"sort": [
+2.4786627,
+88
+]
+}
+]
+}
+}
+},
+"synonym set: DELETE while in use": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"index: DELETE with synonyms": {
+"status": 200,
+"answer": true
+},
+"synonym set: DELETE": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"synonym set: GET missing": {
+"status": 404,
+"error": "resource_not_found_exception"
+},
+"index: a set when storing": {
+"status": 400,
+"error": "mapper_parsing_exception"
 },
 "index: DELETE": {
 "status": 200,

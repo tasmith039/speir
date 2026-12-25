@@ -16,7 +16,7 @@ struct Node { next: HashMap<String, Node>, found: Option<Found> }
 pub struct Map(Node);
 
 /// Cuts at a separator, but not after a backslash. Empty parts don't count.
-fn split(s: &str, by: &str) -> Vec<String> {
+pub fn split(s: &str, by: &str) -> Vec<String> {
     let (mut out, mut part, mut rest) = (vec![], String::new(), s);
     while let Some(c) = rest.chars().next() {
         if let Some(after) = rest.strip_prefix(by) {

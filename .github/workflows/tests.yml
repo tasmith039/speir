@@ -20,6 +20,7 @@ jobs:
       - run: tests/access.py
       - run: tests/upgrade.py
       - run: tests/process.py
+      - run: tests/sets.py
       - run: tests/crash.py
       - run: npm ci && npm test
         working-directory: node

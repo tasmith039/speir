@@ -513,7 +513,9 @@ case('index: a default analyzer', 'PUT', '/usual', {'settings': {'analysis': {'a
 case('doc: a default analyzer', 'PUT', '/usual/_doc/1?refresh=true', {'a': 'running foxes', 'b': 'running foxes', 'c': 'running foxes'}, written)
 for f in 'abc': case(f'doc: a default analyzer, {f}', 'POST', '/usual/_search', {'query': {'match': {f: 'run'}}}, ranked)
 case('api: _analyze, a default analyzer', 'POST', '/usual/_analyze', {'text': 'Running foxes'}, lambda r: [t['token'] for t in r['tokens']])
-case('index: default_search', 'PUT', '/strict', {'settings': {'analysis': {'analyzer': {'default_search': {'type': 'english'}}}}}, supported=False)
+case('index: default_search', 'PUT', '/usual_search', {'settings': {'analysis': {'analyzer': {'default_search': {'type': 'english'}}}}})
+case('doc: default_search', 'PUT', '/usual_search/_doc/1?refresh=true', {'a': 'run foxes'}, written)
+for q in ('running', 'foxes'): case(f'doc: default_search, {q}', 'POST', '/usual_search/_search', {'query': {'match': {'a': q}}}, ranked)
 case('index: search_quote_analyzer', 'PUT', '/strict', {'mappings': {'properties': {'a': {'type': 'text', 'analyzer': 'english', 'search_quote_analyzer': 'standard'}}}}, supported=False)
 case('gear: _field_caps', 'GET', f'{G}/_field_caps?fields=*', None, lambda r: {k: {t: [v['searchable'], v['aggregatable']] for t, v in x.items()} for k, x in r['fields'].items() if k[0] != '_'})
 case('gear: _explain', 'POST', f'{G}/_explain/3', {'query': {'match': {'all': 'fox oak'}}}, lambda r: [r['matched'], (r.get('explanation') or {}).get('value')])
@@ -613,15 +615,86 @@ case('doc: examples', 'POST', f'{E}/_bulk?refresh=true', lines(*examples.records
 for name in examples.SEARCHES:
     body = json.loads((ROOT / f'examples/{name}.json').read_text().replace('"now-', '"2026-12-22T12:00:00Z||-'))
     case(f'example: {name}', 'POST', f'{E}/_search', body, lambda r: [total(r), [[h['_id'], h['_score'], h.get('sort')] for h in r['hits']['hits']], r.get('aggregations')])
+
+# ---- analyzers, synonyms and languages ------------------------------------------------------------------------------
+W = '/words'
+def analyzed(r): return [[t[k] for k in ('token', 'position', 'start_offset', 'end_offset', 'type')] + [t.get('positionLength', 1)] for t in r['tokens']]
+def reloaded(r):
+    """Without the names of servers and the number of copies."""
+    d = r.get('reload_analyzers_details', r)
+    return [r.get('result'), d['_shards']['failed'], [[i['index'], sorted(i['reloaded_analyzers'])] for i in d['reload_details']]]
+def split(name, text, **how): case(f'analyze: {name}', 'POST', '/_analyze', {'text': text, **how}, analyzed)
+
+TEXTS = {'arabic': 'وكتب الطلاب كتاباتهم في المدارس', 'armenian': 'գրքերը սեղանների վրա են', 'basque': 'liburuak etxeetan daude', 'bengali': 'ছেলেরা বইগুলো পড়ছে', 'brazilian': 'As crianças estavam correndo rapidamente', 'bulgarian': 'Децата играеха в градините',
+         'catalan': "L'home caminava pels carrers", 'cjk': '東京都のカタカナ and ﾊﾝｶｸ 한국어 text', 'czech': 'Děti si hrály v zahradách', 'danish': 'Børnene legede i haverne', 'dutch': 'De kinderen speelden in de tuinen', 'estonian': 'Lapsed mängisid aedades', 'finnish': 'Lapset leikkivät puutarhoissa',
+         'french': "L'été, les enfants jouaient à l'école des garçons", 'galician': 'Os nenos xogaban nos xardíns', 'german': 'Die Kinder spielten in den großen Gärten', 'greek': 'Τα παιδιά έπαιζαν στους κήπους', 'hindi': 'बच्चे किताबें पढ़ रहे थे', 'hungarian': 'A gyerekek a kertekben játszottak',
+         'indonesian': 'Anak-anak bermain di taman-taman kebahagiaan', 'irish': "Bhí na páistí ag súgradh sna gairdíní, d'fhear", 'italian': "I bambini giocavano nei giardini dell'università", 'latvian': 'Bērni spēlējās dārzos', 'lithuanian': 'Vaikai žaidė soduose', 'norwegian': 'Barna lekte i hagene',
+         'persian': 'بچه‌ها در باغ‌ها بازی می‌کردند', 'portuguese': 'As crianças brincavam nos jardins', 'romanian': 'Copiii se jucau în grădinile școlilor', 'russian': 'Дети играли в красивых садах', 'sorani': 'منداڵەکان لە باخچەکان یارییان دەکرد', 'spanish': 'Los niños jugaban en los jardines',
+         'swedish': 'Barnen lekte i trädgårdarna', 'turkish': "Çocuklar İstanbul'un bahçelerinde oynuyorlardı", 'serbian': 'Деца су се играла у баштама', 'fingerprint': 'Zoë yes yes, Écho alpha', 'pattern': 'one,two  Three-four', 'simple': "The 2 QUICK Brown-Foxes dog's", 'stop': 'The quick and the dead', 'keyword': 'New York', 'snowball': 'The running foxes'}
+for name, text in TEXTS.items(): split(name, text, analyzer=name)
+for name, text, t in [('ngram', 'Quick Fox', {'type': 'ngram', 'min_gram': 2, 'max_gram': 3}), ('edge_ngram', '2 Quick Foxes.', {'type': 'edge_ngram', 'min_gram': 1, 'max_gram': 4, 'token_chars': ['letter']}), ('path_hierarchy', '/one/two/three', 'path_hierarchy'), ('path_hierarchy, reversed', 'a.b.example.com', {'type': 'path_hierarchy', 'delimiter': '.', 'reverse': True, 'skip': 1}),
+                      ('pattern', 'a, b;c', {'type': 'pattern', 'pattern': '[,;]\\s*'}), ('pattern, a group', '"a","b c"', {'type': 'pattern', 'pattern': '"([^"]+)"', 'group': 1}), ('simple_pattern', 'fd-786-335-514-x', {'type': 'simple_pattern', 'pattern': '[0-9]{3}'}), ('simple_pattern_split', 'an_underscored_phrase', {'type': 'simple_pattern_split', 'pattern': '_'}),
+                      ('char_group', 'The QUICK-brown fox, 2', {'type': 'char_group', 'tokenize_on_chars': ['whitespace', '-', 'punctuation']}), ('letter', "You're the 1st, dog's", 'letter'), ('lowercase', "You're the 1st", 'lowercase')]:
+    split(f'tokenizer {name}', text, tokenizer=t)
+for name, text, f in [('html_strip', '<p>I&apos;m so <b class="x">happy</b>!</p><script>no()</script> a&amp;b &#233;', ['html_strip']), ('mapping', 'My license plate is ٢٥٠١٥ :)', [{'type': 'mapping', 'mappings': ['٠ => 0', '١ => 1', '٢ => 2', '٥ => 5', ':) => _happy_']}]), ('pattern_replace', 'My card is 123-456-789', [{'type': 'pattern_replace', 'pattern': '(\\d+)-(?=\\d)', 'replacement': '$1_'}])]:
+    split(f'char filter {name}', text, tokenizer='standard', char_filter=f)
+for name, text, f in [('synonym_graph', 'cheap ny tv sets', [{'type': 'synonym_graph', 'synonyms': ['ny, new york city', 'tv => television, telly set']}]), ('synonym', 'cheap ny tv sets', [{'type': 'synonym', 'synonyms': ['ny, new york city', 'tv => television, telly set']}]), ('word_delimiter_graph', 'PowerShot500 wi-fi O\'Neil\'s', [{'type': 'word_delimiter_graph', 'catenate_all': True, 'preserve_original': True}]),
+                      ('shingle', 'the quick brown fox', [{'type': 'shingle', 'min_shingle_size': 2, 'max_shingle_size': 3}]), ('ngram', 'quick', [{'type': 'ngram', 'min_gram': 2, 'max_gram': 3}]), ('edge_ngram', 'quick fox', [{'type': 'edge_ngram', 'min_gram': 1, 'max_gram': 3, 'preserve_original': True}]), ('stemmer, light_german', 'Die Gärten der Häuser', ['lowercase', {'type': 'stemmer', 'language': 'light_german'}]),
+                      ('snowball', 'chevaux nationaux', [{'type': 'snowball', 'language': 'French'}]), ('elision', "l'avion j'ai d'or", [{'type': 'elision', 'articles_case': True, 'articles': ['l', 'j']}]), ('keyword_marker, stemmer_override', 'jumping running skies', [{'type': 'keyword_marker', 'keywords': ['jumping']}, {'type': 'stemmer_override', 'rules': ['skies => sky']}, 'porter_stem']),
+                      ('multiplexer', 'Going HOME', [{'type': 'multiplexer', 'filters': ['lowercase', 'lowercase, porter_stem']}]), ('common_grams', 'the quick fox is brown', [{'type': 'common_grams', 'common_words': ['the', 'is']}]), ('cjk_width, cjk_bigram', '東京 ｶﾀｶﾅ ＡＢＣ', ['cjk_width', 'cjk_bigram']), ('pattern_capture', 'john@example.com', [{'type': 'pattern_capture', 'patterns': ['(\\w+)@', '@(.+)']}]),
+                      ('length, truncate, reverse, unique', 'a bb ccccc bb', [{'type': 'length', 'min': 2}, {'type': 'truncate', 'length': 3}, 'reverse', 'unique']), ('limit', 'one two three', [{'type': 'limit', 'max_token_count': 2}]), ('keep, keep_types', 'one 2 three', [{'type': 'keep_types', 'types': ['<NUM>'], 'mode': 'exclude'}, {'type': 'keep', 'keep_words': ['one']}]), ('fingerprint', 'zebra apple zebra', ['fingerprint']),
+                      ('apostrophe, trim, uppercase', "Istanbul'a veya", ['apostrophe', 'trim', 'uppercase']), ('scandinavian_folding, asciifolding', 'blåbærsyltetøj Ünïcödé', ['scandinavian_folding', {'type': 'asciifolding', 'preserve_original': True}]), ('decimal_digit', '१२३ ٤', ['decimal_digit']), ('remove_duplicates, keyword_repeat', 'foxes run', ['keyword_repeat', 'porter_stem', 'remove_duplicates'])]:
+    split(f'filter {name}', text, tokenizer='standard', filter=f)
+
+case('synonym set: PUT', 'PUT', '/_synonyms/things', {'synonyms_set': [{'id': 'tv', 'synonyms': 'tv => television, telly set'}, {'id': 'ny', 'synonyms': 'ny, new york, big apple'}, {'id': 'nb', 'synonyms': 'laptop, notebook'}]}, reloaded)
+case('index: synonyms and n-grams', 'PUT', W, {
+    'settings': {'analysis': {
+        'filter': {'set': {'type': 'synonym_graph', 'synonyms_set': 'things', 'updateable': True}, 'pairs': {'type': 'synonym', 'synonyms': ['laptop, notebook', 'fox, foxes', 'run => running, jog']}, 'starts': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 6}, 'parts': {'type': 'word_delimiter_graph', 'preserve_original': True, 'catenate_all': True}},
+        'analyzer': {'asked': {'tokenizer': 'standard', 'filter': ['lowercase', 'set']}, 'kept': {'tokenizer': 'standard', 'filter': ['lowercase', 'pairs']}, 'starts': {'tokenizer': 'standard', 'filter': ['lowercase', 'starts']}, 'parts': {'tokenizer': 'whitespace', 'filter': ['parts', 'lowercase']}, 'page': {'tokenizer': 'standard', 'char_filter': ['html_strip'], 'filter': ['lowercase']}}}},
+    'mappings': {'properties': {'n': {'type': 'integer'}, 'a': {'type': 'text', 'search_analyzer': 'asked'}, 'b': {'type': 'text', 'analyzer': 'kept'}, 'c': {'type': 'text', 'analyzer': 'starts', 'search_analyzer': 'standard'}, 'd': {'type': 'text', 'analyzer': 'parts'}, 'e': {'type': 'text', 'analyzer': 'page'}, 'f': {'type': 'text', 'analyzer': 'french'}}}})
+def notes(n=240):
+    r = random.Random(7)
+    v = 'ny new york big apple laptop notebook tv television telly set the red fox foxes run running cheap WiFi6 power-shot PowerShot500 café chevaux cheval nationaux'.split()
+    for i in range(n): t = ' '.join(r.choices(v, k=r.randint(1, 12))); yield {'n': i, **{k: t for k in 'abcdf'}, 'e': f'<p class="x">{t.replace(" ", "</p> <b>", 1)}</b>'}
+case('doc: synonyms and n-grams', 'POST', f'{W}/_bulk?refresh=true', lines(*(x for d in notes() for x in ({'index': {'_id': str(d['n'])}}, d))), bulk, NDJSON)
+def word(name, q, show=None, **kw): case(f'words: {name}', 'POST', f'{W}/_search', {'query': q, 'size': 15, 'sort': ['_score', 'n'], '_source': False, **({'highlight': {'fields': show}} if show else {})}, whole, **kw)
+ASKED = [('match', {'match': {'a': 'cheap ny laptop'}}), ('match, and', {'match': {'a': {'query': 'ny tv', 'operator': 'and'}}}), ('match, no phrases', {'match': {'a': {'query': 'ny laptop', 'auto_generate_synonyms_phrase_query': False}}}), ('match, minimum_should_match', {'match': {'a': {'query': 'cheap ny fox', 'minimum_should_match': 2}}}),
+         ('match_phrase', {'match_phrase': {'a': 'red laptop'}}), ('match_phrase, several words', {'match_phrase': {'a': 'cheap ny'}}), ('match_phrase, slop', {'match_phrase': {'a': {'query': 'laptop fox', 'slop': 3}}}), ('match_phrase_prefix', {'match_phrase_prefix': {'a': 'laptop ru'}}), ('match_bool_prefix', {'match_bool_prefix': {'a': 'laptop ru'}}),
+         ('query_string', {'query_string': {'query': 'a:(laptop -fox) OR a:"red notebook"'}}), ('multi_match', {'multi_match': {'query': 'laptop fox', 'fields': ['a', 'b^2']}}), ('multi_match, cross_fields', {'multi_match': {'query': 'laptop fox', 'fields': ['a', 'e'], 'type': 'cross_fields'}}), ('a word on its own', {'term': {'a': 'laptop'}})]
+for name, q in ASKED: word(f'synonyms when searching, {name}', q, supported='cross_fields' not in name)
+for name, q in [('match', {'match': {'b': 'laptop fox'}}), ('match_phrase', {'match_phrase': {'b': 'red laptop'}}), ('term', {'term': {'b': 'jog'}})]: word(f'synonyms when storing, {name}', q, {'b': {}})
+for name, q in [('one word', {'match': {'c': 'lapt'}}), ('two', {'match': {'c': {'query': 'no fo', 'operator': 'and'}}})]: word(f'n-grams, {name}', q, {'c': {}})
+for name, q in [('a part', {'match': {'d': 'shot'}}), ('joined', {'match': {'d': 'powershot'}}), ('phrase', {'match_phrase': {'d': 'power shot'}})]: word(f'word parts, {name}', q)
+word('html_strip', {'match': {'e': 'laptop'}}, {'e': {'number_of_fragments': 0}}); word('html_strip, a tag', {'match': {'e': 'class'}}); word('french', {'match': {'f': 'cheval national'}}, {'f': {}})
+word('highlight synonyms', {'match': {'a': 'laptop tv'}}, {'a': {}})
+case('synonym set: PUT a rule', 'PUT', '/_synonyms/things/nb', {'synonyms': 'laptop => fox'}, reloaded)
+case('synonym set: PUT a new rule', 'PUT', '/_synonyms/things/r', {'synonyms': 'red, cheap'}, reloaded)
+word('a changed set', {'match': {'a': 'red laptop'}})
+case('synonym set: a rule, without a refresh', 'PUT', '/_synonyms/things/r?refresh=false', {'synonyms': 'red, big'}, lambda r: r)
+word('a set that is not read yet', {'match': {'a': 'red laptop'}})
+case('synonym set: _reload_search_analyzers', 'POST', f'{W}/_reload_search_analyzers', None, reloaded)
+word('a set that is read again', {'match': {'a': 'red laptop'}})
+case('synonym set: _reload_search_analyzers, another set', 'GET', f'{W}/_reload_search_analyzers?resource=nope', None, reloaded)
+case('synonym set: GET', 'GET', '/_synonyms/things', None, lambda r: r); case('synonym set: GET, a page', 'GET', '/_synonyms/things?from=1&size=2', None, lambda r: r)
+case('synonym set: GET a rule', 'GET', '/_synonyms/things/nb', None, lambda r: r); case('synonym set: GET a rule that is not there', 'GET', '/_synonyms/things/nope')
+case('synonym set: GET all', 'GET', '/_synonyms', None, lambda r: [x for x in r['results'] if x['synonyms_set'] == 'things'])
+for name, rule in [('empty', ''), ('two arrows', 'a => b => c'), ('nothing after the arrow', 'a => ')]: case(f'synonym set: a wrong rule, {name}', 'PUT', '/_synonyms/things/bad', {'synonyms': rule})
+case('synonym set: PUT, not a set', 'PUT', '/_synonyms/things', {'rules': []})
+case('synonym set: DELETE a rule', 'DELETE', '/_synonyms/things/nb', None, reloaded); case('synonym set: DELETE a rule that is not there', 'DELETE', '/_synonyms/things/nb')
+word('a set without that rule', {'match': {'a': 'red laptop'}})
+case('synonym set: DELETE while in use', 'DELETE', '/_synonyms/things'); case('index: DELETE with synonyms', 'DELETE', W)
+case('synonym set: DELETE', 'DELETE', '/_synonyms/things', None, lambda r: r); case('synonym set: GET missing', 'GET', '/_synonyms/things')
+case('index: a set when storing', 'PUT', W, {'settings': {'analysis': {'filter': {'f': {'type': 'synonym', 'synonyms_set': 'things', 'updateable': True}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['f']}}}}, 'mappings': {'properties': {'a': {'type': 'text', 'analyzer': 'a'}}}})
+
 case('index: DELETE', 'DELETE', I)
 case('index: DELETE missing', 'DELETE', I)
 
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search words'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
-    c('DELETE', '/_index_template/t1')
+    c('DELETE', '/_index_template/t1'); c('DELETE', '/_synonyms/things')
     assert c('PUT', P, MAPPING)[0] == 200
     body = ''.join(lines({'index': {'_id': d['id']}}, d) for d in products())
     s, r = c('POST', f'{P}/_bulk?refresh=true', body, NDJSON)

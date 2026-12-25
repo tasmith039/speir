@@ -183,6 +183,8 @@ impl Analyzers {
         Self::factory(settings).custom(&items(chars), tokenizer, &items(filters), None)
     }
 
+    /// The analyzers that read a synonym set, or without a name all that can change while an index is in use.
+    pub fn changing(&self, set: Option<&str>) -> Vec<&str> { self.own.iter().filter(|(_, a)| set.map_or(a.updateable(), |s| a.sets().iter().any(|n| n == s))).map(|(name, _)| name.as_str()).collect() }
     pub fn has_normalizer(&self, name: &str) -> bool { name == "lowercase" || self.normalizers.contains_key(name) }
     pub fn normalize(&self, name: &str, s: &str) -> String {
         match self.normalizers.get(name) {

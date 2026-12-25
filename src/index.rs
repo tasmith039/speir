@@ -3,6 +3,7 @@
 //! A write is acknowledged once it is in the log and fsynced. It becomes searchable at the next commit (`?refresh`,
 //! or within a second). A commit starts a new log file and records that file's number inside Tantivy's own atomic
 //! commit, so on startup exactly the writes after the last commit are replayed.
+use crate::analysis::Analyzers;
 use crate::error::{EsError, Res};
 use crate::mapping::{self, Mapping};
 use serde_json::{Value, json};
@@ -413,6 +414,17 @@ impl Index {
     pub fn refresh_record(&self, id: &str) -> Res<()> {
         let mut state = self.lock()?;
         if state.pending.contains_key(id) { self.commit(&mut state)? }
+        Ok(())
+    }
+
+    /// Makes the analyzers again, from the same settings and what's in the synonym sets now.
+    pub fn new_analyzers(&self) -> Res<Analyzers> { Analyzers::from_settings(&self.mapping().settings) }
+    pub fn reload_analyzers(&self) -> Res<()> {
+        // Even an index that takes no more writes can do this.
+        let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = (*self.mapping()).clone();
+        m.analyzers = self.new_analyzers()?;
+        *self.mapping.write().unwrap() = Arc::new(m);
         Ok(())
     }
 

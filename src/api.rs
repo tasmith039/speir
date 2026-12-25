@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 mod jobs;
+mod synonyms;
 
 /// Reported to clients that check it. The API follows Elasticsearch 9.
 const ES_VERSION: &str = "9.6.0";
@@ -178,6 +179,7 @@ impl View {
 impl Engine {
     pub fn open(root: PathBuf, locked: bool, processors: Processors) -> Res<Self> {
         std::fs::create_dir_all(&root)?;
+        synonyms::load(&root)?;
         let mut indexes = BTreeMap::new();
         for e in std::fs::read_dir(&root)? {
             let e = e?;
@@ -221,9 +223,9 @@ impl Engine {
     fn create(&self, name: &str, body: &Value) -> Res<Arc<Index>> {
         check_index_name(name)?;
         for k in body.as_object().ok_or_else(|| EsError::parse("the index definition must be a JSON object"))?.keys() { if !["mappings", "settings"].contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] when creating an index"))) } }
+        let _one_at_a_time = self.creating.lock().unwrap();
         let mapping = Mapping::create(body.get("mappings"), body.get("settings"))?;
         if let Some(p) = mapping.default_pipeline() { self.processors.check(p)? }
-        let _one_at_a_time = self.creating.lock().unwrap();
         if self.indexes.read().unwrap().contains_key(name) { let mut e = EsError::new(400, "resource_already_exists_exception", format!("index [{name}] already exists")); e.index = Some(name.into()); return Err(e) }
         let index = Arc::new(Index::create(&self.root, name, &self.new_id(), mapping)?);
         self.indexes.write().unwrap().insert(name.into(), index.clone());
@@ -363,7 +365,7 @@ impl Engine {
                 if was_open { ix.set_closed(true)?; self.contexts.forget(&ix) }
                 Response::ok(json!({"acknowledged": true, "shards_acknowledged": was_open, "indices": if was_open { json!({*i: {"closed": true}}) } else { json!({}) }}))
             }
-            ("POST", [i, "_open"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Manage)?; if ix.is_closed() { ix.set_closed(false)? } Response::ok(json!({"acknowledged": true, "shards_acknowledged": true})) }
+            ("POST", [i, "_open"]) => { p.check(path, &[])?; let ix = self.index(who, i, Need::Manage)?; if ix.is_closed() { self.open_again(&ix)? } Response::ok(json!({"acknowledged": true, "shards_acknowledged": true})) }
             ("POST", [i, "_delete_by_query" | "_update_by_query"]) => self.by_query(who, i, parts[1] == "_update_by_query", &r.body, &p, path),
             ("GET" | "HEAD", [i, "_mapping"]) => { p.check(path, &[])?; let ix = match self.index(who, i, Need::Metadata) { Err(e) if e.status == 404 && p.flag("ignore_unavailable")? && p.get("allow_no_indices") != Some("false") => return Response::ok(json!({})), ix => ix? }; Response::ok(json!({ix.name.clone(): {"mappings": ix.mapping().json}})) }
             ("PUT" | "POST", [i, "_mapping"]) => { p.check(path, &[])?; self.index(who, i, Need::Manage)?.put_mapping(&need_body(&r.body)?)?; Response::ok(json!({"acknowledged": true})) }
@@ -398,6 +400,8 @@ impl Engine {
             // There are none, but clients look before they copy.
             ("GET", ["_data_stream", name]) if !name.contains('*') => { p.check(path, &[])?; Err(EsError::no_index(name)) }
             ("GET", ["_data_stream", ..]) => { p.check(path, &[])?; Response::ok(json!({"data_streams": []})) }
+            (_, ["_synonyms", rest @ ..]) => self.synonyms(m, rest, r, &p, path),
+            ("GET" | "POST", [i, "_reload_search_analyzers"]) => self.reload(who, i, r, &p, path),
             (_, ["_security", rest @ ..]) => self.security(m, rest, r, &p, path),
             (_, ["_ingest", "pipeline", rest @ ..]) => self.pipelines(m, rest, r, &p, path),
             ("HEAD", [i]) if !i.starts_with('_') => match self.index(who, i, Need::Metadata) { Err(e) if e.status != 404 => Err(e), found => Response::head(found.is_ok()) },
