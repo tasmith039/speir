@@ -8,7 +8,10 @@ use crate::intervals::{Intervals, Rule};
 use crate::ip;
 use crate::marks::{Find, Mark};
 use crate::look::Scan;
+use crate::features::{WEIGHTS, Weighing};
+use crate::near::{Around, FOUND};
 use crate::nested::{Join, Nested, Place, Test};
+use crate::places::Found;
 use crate::places::PLACES;
 use crate::ranges;
 use crate::search::{Condition, Inner};
@@ -54,6 +57,7 @@ pub struct Ctx<'a> {
     pub tests: RefCell<Vec<Condition>>,
     /// The [inner_hits] asked for, when there are hits to show them with.
     pub inner: RefCell<Option<Vec<Inner>>>,
+    pub around: Around,
 }
 
 pub fn none() -> Q { Box::new(EmptyQuery) }
@@ -157,7 +161,7 @@ impl Fuzzy {
 pub type Opts<'v> = Map<String, Value>;
 
 /// Queries that Elasticsearch has and Speir doesn't.
-const ELSEWHERE: [&str; 19] = ["combined_fields", "common", "has_child", "has_parent", "knn", "parent_id", "percolate", "pinned", "rank_feature", "rule", "script", "script_score", "semantic", "shape", "sparse_vector", "terms_set", "text_expansion", "weighted_tokens", "wrapper"];
+const ELSEWHERE: [&str; 14] = ["combined_fields", "common", "has_child", "has_parent", "parent_id", "percolate", "rule", "script", "script_score", "semantic", "shape", "terms_set", "text_expansion", "wrapper"];
 /// The text of a word.
 fn word_of(t: &Term) -> String { t.value().as_str().unwrap_or_default().to_string() }
 /// A query that can't work on this index, though there's nothing wrong with how it's written.
@@ -165,8 +169,24 @@ pub fn cant(why: String) -> EsError { EsError::new(400, "query_shard_exception",
 
 pub fn too_many() -> EsError { EsError::new(400, "too_many_clauses", format!("maxClauseCount is set to {MAX_CLAUSES}")) }
 
+/// A query without its name, or without its boost, which is in the query or in what it says of its field.
+pub fn without(q: &mut Value, what: &str) {
+    let Some(body) = q.as_object_mut().and_then(|o| o.values_mut().next()?.as_object_mut()) else { return };
+    body.shift_remove(what);
+    if body.len() == 1 && let Some(field) = body.values_mut().next().and_then(Value::as_object_mut) { field.shift_remove(what); }
+}
+/// What's left of a query for a `pinned` one, which takes no notice of its boost. That of a single filter is 0.
+fn scored(mut q: Value) -> Value {
+    without(&mut q, "boost");
+    let Some(b) = q["bool"].as_object() else { return q };
+    let clauses = |k: &str| match b.get(k) { Some(Value::Array(a)) => a.iter().collect(), Some(one) if one.is_object() => vec![one], _ => vec![] };
+    let [must, should, mut filter, not] = ["must", "should", "filter", "must_not"].map(clauses);
+    filter.dedup();
+    let one = match (must.as_slice(), should.as_slice(), filter.as_slice(), not.as_slice()) { ([q], [], [], []) | ([], [q], [], []) => scored((*q).clone()), ([], [], [q], []) => json!({"constant_score": {"filter": q}}), _ => return q };
+    match b.get("_name") { Some(n) => json!({"bool": {"must": [one], "_name": n}}), None => one }
+}
 /// How many [should] clauses of a [bool] must match. At least one when nothing else has to, even if asked for 0.
-fn at_least(o: &Opts, should: usize, required: bool) -> Res<usize> {
+pub fn at_least(o: &Opts, should: usize, required: bool) -> Res<usize> {
     let min = o.get("minimum_should_match").map_or(Ok(0), |v| min_should_match(v, should))?;
     // With nothing but [must_not], there's nothing it could be about.
     Ok(match (should, required) { (0, false) => 0, (_, false) => min.max(1), _ => min })
@@ -241,7 +261,7 @@ pub fn check_like(o: &Opts, kind: &str) -> Res<()> {
 pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(index: &'a Arc<Index>, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default() } }
+    pub fn new(index: &'a Arc<Index>, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default(), around: Around::default() } }
     /// Build something whose score isn't used.
     pub fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
         let before = self.unscored.replace(!self.all_scores.get());
@@ -281,7 +301,9 @@ impl<'a> Ctx<'a> {
                 _ => marks,
             }
         });
-        if let Some(b) = body.as_object() && self.nested.is_none() {
+        // What was found by the objects of a nested field has no name in Elasticsearch's answer.
+        let nameless = name == FOUND && body["n"].as_u64().and_then(|n| self.around.near.get(n as usize)).is_some_and(|b| b.as_ref().is_ok_and(|b| b.nested()));
+        if let Some(b) = body.as_object().filter(|_| !nameless) && self.nested.is_none() {
             // Queries on a field have it beside their other options.
             for n in b.get("_name").into_iter().chain(b.values().filter(|_| !["bool", "nested", "constant_score", "dis_max", "function_score", "boosting"].contains(&name.as_str()) && (!name.starts_with("span_") || name == "span_term")).filter_map(|v| v.get("_name"))) {
                 self.names.borrow_mut().push((text(n, "_name")?, q.box_clone()));
@@ -392,6 +414,11 @@ impl<'a> Ctx<'a> {
             span if SPANS.contains(&span) => self.spans(span, body),
             "nested" => self.nested(body),
             place if PLACES.contains(&place) => Ok(self.place(name, body)?.map_or_else(never, |f| if self.outside(&f.field) { none() } else { f.query() })),
+            w if WEIGHTS.contains(&w) => Ok(self.weighing(name, body)?.map_or_else(none, Weighing::query)),
+            "knn" => Ok(self.knn(body)?.map_or_else(none, |f| if self.unscored.get() { f.candidates } else { boosted(f.candidates, f.score) })),
+            "dense_vector" => Ok(self.by_vector(body)?.map_or_else(none, Found::query)),
+            "pinned" => self.pinned(body),
+            FOUND => self.found_before(body),
             other if ELSEWHERE.contains(&other) => Err(EsError::parse(format!("Speir doesn't support the [{other}] query"))),
             other => Err(EsError::parse(format!("unknown query [{other}]"))),
         }
@@ -465,7 +492,14 @@ impl<'a> Ctx<'a> {
         self.put(|| vec![Mark::There(self.mapping.field(name).map_or_else(|| format!("{name}."), |f| f.path.clone()), q.box_clone().into())]);
         Ok(q)
     }
-    fn has(&self, name: &str) -> Res<Q> {
+    /// Whether there's something in a field can't be asked of all of them.
+    fn may_exist(&self, name: &str) -> Res<()> {
+        let inside = format!("{name}.");
+        if self.mapping.fields().any(|f| matches!(f.ty, Type::Features { sparse: false, .. }) && (f.path == name || f.path.starts_with(&inside))) || self.mapping.field(name).is_some_and(|f| matches!(f.ty, Type::Features { sparse: false, .. })) { return Err(cant("[rank_features] fields do not support [exists] queries".into())) }
+        Ok(())
+    }
+    pub fn has(&self, name: &str) -> Res<Q> {
+        self.may_exist(name)?;
         let Some(f) = self.mapping.field(name) else { return self.raw_term(mapping::FIELDS, name) };
         let Some(slot) = f.slot.as_deref().filter(|_| f.nested == self.nested) else { return Ok(none()) };
         if f.key.is_none() { return self.raw_term(mapping::FIELDS, &f.path) }
@@ -537,6 +571,9 @@ impl<'a> Ctx<'a> {
     pub fn term(&self, f: &FieldDef, v: &Value) -> Res<Q> {
         if let Type::Point { .. } | Type::Shape { .. } = f.ty { return Err(cant(format!("Geometry fields do not support exact searching, use dedicated geometry queries instead: [{}]", f.path))) }
         if let Type::Range(_) = f.ty { return Ok(self.around(f, v)?.map_or_else(none, |f| if self.outside(&f.field) { none() } else { f.query() })) }
+        if let Type::Vector(_) = f.ty { return Err(cant(format!("Field [{}] of type [dense_vector] doesn't support term queries", f.path))) }
+        if let Type::Feature { .. } = f.ty { return Err(cant("Queries on [rank_feature] fields are not supported".into())) }
+        if let Type::Features { .. } = f.ty { let word = text(v, "term")?; return Ok(if self.outside(f) { none() } else { self.weighed_word(f, &word)?.query() }) }
         if let Some((formats, nanos)) = f.date() {
             let ((low, high), field) = (self.moment(formats, nanos, v)?, self.slot(f)?);
             if self.outside(f) { return Ok(none()) }
@@ -587,7 +624,7 @@ impl<'a> Ctx<'a> {
     /// The range as a query, scoring 1.
     pub fn between(&self, f: &FieldDef, o: &Opts) -> Res<Q> {
         if let Type::Range(_) = f.ty { return Ok(self.ranging(f, o, ranges::Relation::Intersects)?.map_or_else(none, |f| if self.outside(&f.field) { none() } else { f.query() })) }
-        if let Type::Point { .. } | Type::Shape { .. } = f.ty { return Err(cant(format!("Field [{}] of type [{}] does not support range queries", f.path, f.type_name()))) }
+        if f.is_special() { return Err(cant(format!("Field [{}] of type [{}] does not support range queries", f.path, f.type_name()))) }
         Ok(constant(match self.range_bounds(f, o)? {
             (Bound::Unbounded, Bound::Unbounded) => self.exists(&f.path)?,
             (l, u) => {
@@ -629,7 +666,7 @@ impl<'a> Ctx<'a> {
             Ok(Some(match &f.ty {
                 Type::Text { .. } => wrap(Term::from_field_text(field, &text(v, "range")?)),
                 Type::Ip => wrap(Term::from_field_text(field, &ip::word(ip::parse(&text(v, "range")?).map_err(|e| cant(e.reason))?))),
-                Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Completion { .. } | Type::Point { .. } | Type::Range(_) | Type::Shape { .. } => wrap(Term::from_field_text(field, &f.word(&self.normal(f, &text(v, "range")?)))),
+                Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Completion { .. } | Type::Point { .. } | Type::Range(_) | Type::Shape { .. } | Type::Vector(_) | Type::Feature { .. } | Type::Features { .. } => wrap(Term::from_field_text(field, &f.word(&self.normal(f, &text(v, "range")?)))),
                 Type::Float(Precision::Scaled(factor)) => {
                     let scaled = number()? * factor;
                     let n = if lower { if open { scaled.next_up() } else { scaled }.ceil() } else { if open { scaled.next_down() } else { scaled }.floor() };
@@ -668,7 +705,7 @@ impl<'a> Ctx<'a> {
 
     /// The same for the objects of a nested field.
     fn inside(&self, path: &str, unscored: bool) -> Self {
-        Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(unscored), all_scores: self.all_scores.clone(), filter: Cell::new(true), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.into()), tests: RefCell::default(), inner: RefCell::default() }
+        Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(unscored), all_scores: self.all_scores.clone(), filter: Cell::new(true), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.into()), tests: RefCell::default(), inner: RefCell::default(), around: self.around.clone() }
     }
     /// A query as a test for the objects of a nested field.
     pub fn test(&self, path: &str, query: &Value) -> Res<Test> { Ok(self.inside(path, true).object_test(query, 1.0)?.1) }
@@ -688,11 +725,7 @@ impl<'a> Ctx<'a> {
         let inside = self.inside(&path, !scored && hits.is_none());
         let (candidates, test) = inside.object_test(query, 1.0)?;
         if let Some(h) = hits {
-            let inner = Inner::parse(h, &path, test.clone(), inside.tests.borrow().clone(), self)?;
-            if let Some(all) = self.inner.borrow_mut().as_mut() {
-                if all.iter().any(|i| i.name == inner.name) { return Err(EsError::bad(format!("[inner_hits] already contains an entry for key [{}]", inner.name))) }
-                all.push(inner);
-            }
+            self.show_inner(Inner::parse(h, &path, test.wide(), inside.tests.borrow().clone(), self)?)?;
         }
         self.tests.borrow_mut().extend(inside.tests.take());
         let Some(count) = self.mapping.count_slot(&path) else { return Ok(none()) };
@@ -701,6 +734,45 @@ impl<'a> Ctx<'a> {
         let q: Q = Box::new(Nested { candidates: candidates.into(), test, count: count.into(), join: if scored { join } else { Join::None } });
         // Alone in a [filter], leave it as it is, so that it can be narrowed down.
         Ok(if self.unscored.get() { q } else if scored { boosted(q, boost(o)?) } else { constant(q, 0.0) })
+    }
+
+    /// Have these objects shown with each hit, if there are any hits.
+    pub fn show_inner(&self, inner: Inner) -> Res<()> {
+        let Some(all) = &mut *self.inner.borrow_mut() else { return Ok(()) };
+        if all.iter().any(|i| i.name == inner.name) { return Err(EsError::bad(format!("[inner_hits] already contains an entry for key [{}]", inner.name))) }
+        all.push(inner);
+        Ok(())
+    }
+
+    /// The `pinned` query: some records first, in the order they're given, and then what a query finds.
+    fn pinned(&self, body: &Value) -> Res<Q> {
+        let o = object(body, "pinned")?;
+        check(o, "pinned", &["ids", "docs", "organic"])?;
+        let list = |k: &str| -> Res<Option<&Vec<Value>>> { o.get(k).map(|v| v.as_array().ok_or_else(|| EsError::parse(format!("[pinned] {k} must be a list")))).transpose() };
+        let named: Vec<(Option<&str>, String)> = match (list("ids")?, list("docs")?) {
+            (Some(_), Some(_)) => return Err(EsError::bad("[ids] and [docs] cannot be used together")),
+            (Some(ids), None) => ids.iter().map(|v| Ok((None, text(v, "pinned")?))).collect::<Res<_>>()?,
+            (None, Some(docs)) => docs.iter().map(|d| Ok((d["_index"].as_str(), text(d.get("_id").ok_or_else(|| EsError::bad("Required [_id]"))?, "pinned")?))).collect::<Res<_>>()?,
+            (None, None) => return Err(EsError::bad("[pinned] requires [ids] or [docs]")),
+        };
+        if named.len() > 100 { return Err(EsError::bad("Too many [ids] or [docs] in [pinned]: the most is 100")) }
+        if (1..named.len()).any(|i| named[..i].contains(&named[i])) { return Err(EsError::bad("duplicate [ids] or [docs] in [pinned]")) }
+        // The [inner_hits] in it aren't shown.
+        let shown = self.inner.take();
+        let mut organic = o.get("organic").ok_or_else(|| EsError::bad("[pinned] requires [organic]"))?.clone();
+        // Neither does its [boost] count.
+        organic = scored(organic);
+        let organic = self.query(&organic);
+        self.inner.replace(shown);
+        let organic = organic?;
+        let field = self.searcher.schema().get_field(mapping::ID)?;
+        // Higher than any other score can be, and each a little higher than the one after it.
+        let last = 0x7f00_0002u32 + named.len() as u32 - 1;
+        let mut all: Vec<Q> = named.iter().zip(0..).filter(|((index, _), _)| index.is_none_or(|i| self.index.is_called(|n| n == i))).map(|((_, id), i)| constant(Box::new(TermQuery::new(Term::from_field_text(field, id), IndexRecordOption::Basic)), f32::from_bits(last - i))).collect();
+        // Two of the highest scores there are can't be added up.
+        let organic = if o["organic"].get(FOUND).is_some() { let ids = named.iter().map(|(_, id)| Term::from_field_text(field, id)); Box::new(BooleanQuery::new(vec![(Occur::Must, organic), (Occur::MustNot, Box::new(TermSetQuery::new(ids)))])) } else { organic };
+        all.push(if is_never(&organic) { none() } else { organic });
+        Ok(boosted(best_of(all, 0.0), boost(o)?))
     }
 
     /// What an object scores for a word in one of its fields: more when fewer objects have it.
@@ -743,7 +815,7 @@ impl<'a> Ctx<'a> {
         let worth = |t: Test, o: &Opts| -> Res<Test> { Ok(if self.unscored.get() { t } else { Test::Worth(Box::new(t), times * boost(o)?) }) };
         let place = |f: &FieldDef| -> Res<Place> { Ok(Place { values: f.slot()?.into(), objects: self.mapping.objects_slot(f).unwrap_or_default().into() }) };
         let unsupported = |f: &FieldDef| Err(EsError::unsupported(format!("[{name}] on [{}] of type [{}] inside [nested]", f.path, f.type_name())));
-        let looking = |found: Option<crate::places::Found>, more: f32| -> (Q, Test) { match found { None => (none(), Test::Never), Some(f) => { let objects = self.mapping.objects_slot(&f.field).unwrap_or_default().into(); (f.candidates, Test::Look(f.look, objects, f.score * more * times)) } } };
+        let looking = |found: Option<Found>, more: f32| -> (Q, Test) { match found { None => (none(), Test::Never), Some(f) => { let objects = self.mapping.objects_slot(&f.field).unwrap_or_default().into(); (f.candidates, Test::Look(f.look, objects, f.score * more * times)) } } };
         let exactly = |f: &FieldDef, values: &[Value]| -> Res<Test> {
             if f.ty == Type::Ip { return Ok(Test::Between(place(f)?, values.iter().map(|v| { let (l, h) = self.addresses(f, v)?; Ok((Bound::Included(word_of(&l)), Bound::Included(word_of(&h)))) }).collect::<Res<_>>()?)) }
             if let Some((formats, nanos)) = f.date() { return Ok(Test::Ints(place(f)?, values.iter().map(|v| self.moment(formats, nanos, v)).collect::<Res<_>>()?)) }
@@ -772,6 +844,7 @@ impl<'a> Ctx<'a> {
                 let Some(f) = self.lookup(&field, name)? else { return never() };
                 if let Type::Text { .. } = f.ty { return unsupported(&f) }
                 if let Type::Range(_) = f.ty { return Ok(looking(self.around(&f, v)?, boost(&o)?)) }
+                if let Type::Features { .. } = f.ty { return Ok(looking(Some(self.weighed_word(&f, &text(v, name)?)?.found()), boost(&o)?)) }
                 if f.is_special() { self.term(&f, v)?; }
                 let test = exactly(&f, std::slice::from_ref(v))?;
                 let test = match self.value_term(&f, v) { Ok(Some(word)) if !self.unscored.get() && f.date().is_none() && !f.unranked() && (f.kind() == Kind::Keyword || f.ty == Type::Bool) => Test::Worth(Box::new(test), self.rarity(&f, &word)? * times * boost(&o)?), _ => worth(test, &o)? };
@@ -782,6 +855,7 @@ impl<'a> Ctx<'a> {
                 let (field, o) = field_body(body, name, "query")?;
                 let Some(f) = self.lookup(&field, name)? else { return never() };
                 if let Type::Text { .. } = f.ty { return unsupported(&f) }
+                self.no_places(&f, name)?;
                 check(&o, name, &["query"])?;
                 self.one_object_test(&json!({"term": {field: {"value": o.get("query").ok_or_else(|| EsError::parse("[match] requires a [query]"))?, "boost": boost(&o)?}}}), times)
             }
@@ -790,6 +864,7 @@ impl<'a> Ctx<'a> {
                 check(o, name, &["field"])?;
                 let path = text(o.get("field").unwrap_or(&Value::Null), name)?;
                 if path.contains('*') { return Err(EsError::unsupported("wildcards in [exists]")) }
+                self.may_exist(&path)?;
                 // An object exists when any field in it does.
                 let (mut tests, inside) = (vec![], format!("{path}."));
                 for f in self.mapping.fields().filter(|f| (f.path == path || f.path.starts_with(&inside)) && f.nested == self.nested) {
@@ -803,6 +878,7 @@ impl<'a> Ctx<'a> {
                 let Some(f) = self.lookup(field, name)? else { return never() };
                 if let Type::Text { .. } = f.ty { return unsupported(&f) }
                 if let Type::Range(_) = f.ty { let tests = values.as_array().into_iter().flatten().map(|v| Ok(looking(self.around(&f, v)?, 1.0).1)).collect::<Res<_>>()?; return Ok((q, worth(Test::AtLeast(1, tests), object(body, name)?)?)) }
+                if let Type::Features { .. } = f.ty { let tests = values.as_array().into_iter().flatten().map(|v| Ok(looking(Some(self.weighed_word(&f, &text(v, name)?)?.found()), 1.0).1)).collect::<Res<_>>()?; return Ok((q, worth(Test::AtLeast(1, tests), object(body, name)?)?)) }
                 Ok((q, worth(exactly(&f, values.as_array().map_or(&[], Vec::as_slice))?, object(body, name)?)?))
             }
             "range" => {
@@ -843,6 +919,9 @@ impl<'a> Ctx<'a> {
                 Ok((Box::new(BooleanQuery::new(clauses)), Test::Every(tests)))
             }
             place if PLACES.contains(&place) => Ok(looking(self.place(name, body)?, 1.0)),
+            w if WEIGHTS.contains(&w) => Ok(looking(self.weighing(name, body)?.map(Weighing::found), 1.0)),
+            "knn" => Ok(looking(self.knn(body)?, 1.0)),
+            "dense_vector" => Ok(looking(self.by_vector(body)?, 1.0)),
             other => Err(EsError::unsupported(format!("[{other}] inside [nested]"))),
         }
     }
@@ -1005,10 +1084,10 @@ impl<'a> Ctx<'a> {
         Ok(q)
     }
 
-    /// The queries that look for words can't be used on places.
-    fn no_places(&self, f: &FieldDef) -> Res<()> { if let Type::Point { .. } | Type::Shape { .. } = f.ty { Err(cant(format!("Field [{}] of type [{}] does not support match queries", f.path, f.type_name()))) } else { Ok(()) } }
+    /// The queries that look for words can't be used on places and vectors.
+    fn no_places(&self, f: &FieldDef, query: &str) -> Res<()> { if let Type::Point { .. } | Type::Shape { .. } | Type::Vector(_) | Type::Feature { .. } = f.ty { Err(cant(format!("Field [{}] of type [{}] does not support {query} queries", f.path, f.type_name()))) } else { Ok(()) } }
     pub fn match_field(&self, f: &FieldDef, o: &Opts) -> Res<Q> {
-        self.no_places(f)?;
+        self.no_places(f, "match")?;
         let v = o.get("query").ok_or_else(|| EsError::parse("[match] requires a [query]"))?;
         let fuzzy = Fuzzy::parse(o)?;
         if !matches!(f.ty, Type::Text { .. }) {
@@ -1094,7 +1173,7 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn phrase(&self, f: &FieldDef, o: &Opts, last_is_prefix: bool) -> Res<Q> {
-        self.no_places(f)?;
+        self.no_places(f, if last_is_prefix { "match_phrase_prefix" } else { "match_phrase" })?;
         if !matches!(f.ty, Type::Text { .. }) {
             if last_is_prefix { return Err(cant(format!("Can only use phrase prefix queries on text fields - not on [{}] which is of type [{}]", f.path, f.type_name()))) }
             return self.term(f, o.get("query").unwrap_or(&Value::Null));
@@ -1161,7 +1240,7 @@ impl<'a> Ctx<'a> {
 
     pub fn bool_prefix(&self, f: &FieldDef, o: &Opts) -> Res<Q> {
         let v = o.get("query").unwrap_or(&Value::Null);
-        self.no_places(f)?;
+        self.no_places(f, "match_bool_prefix")?;
         // A keyword is one word, and that's the last one.
         if let Type::Keyword { .. } = f.ty && f.key.is_none() { return self.like(f, "prefix", &self.normal(f, &text(v, "match_bool_prefix")?), false) }
         if !matches!(f.ty, Type::Text { .. }) { return self.term(f, v) }

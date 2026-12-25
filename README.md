@@ -99,6 +99,25 @@ Speir posts `{"pipeline": "outlook", "docs": [{"_index": "mail", "_id": "1", "_s
 - It runs before a record is saved. A search never finds one that's half done, and saving waits for it. Searches don't.
 - `_update` saves what you send, without a processor.
 
+## Vectors
+
+A vector is a list of numbers that says what a text or a picture is about. You make them with a model of your choice; Speir finds the ones that are closest to another one, alone or together with ordinary search.
+
+```bash
+curl -X PUT localhost:9200/notes -H 'content-type: application/json' -d '{"mappings": {"properties": {
+  "text": {"type": "text"}, "about": {"type": "dense_vector", "dims": 3, "similarity": "cosine"}}}}'
+curl -X PUT 'localhost:9200/notes/_doc/1?refresh=true' -H 'content-type: application/json' -d '{"text": "a red fox", "about": [0.9, 0.1, 0.3]}'
+
+# The closest ones, and with "rrf" the best of both lists: by meaning and by words.
+curl localhost:9200/notes/_search -H 'content-type: application/json' -d '{"retriever": {"rrf": {"retrievers": [
+  {"knn": {"field": "about", "query_vector": [1, 0, 0.2], "k": 10, "num_candidates": 100}},
+  {"standard": {"query": {"match": {"text": "fox"}}}}]}}}'
+```
+
+**It always finds the real closest ones.** Elasticsearch follows a graph that leads to most of them, and by default keeps the numbers in fewer bits and estimates the scores. Speir looks at every vector, first in a rough form of one byte per number that shows which can't be close enough. Out of a million vectors of 384 numbers it takes 8 ms to find the closest 10 on a laptop with 8 cores, and 5 ms among the tenth of them that a filter leaves. There's no graph to build, so loading them took a minute.
+
+That rough form has to fit in the memory that's free for the system's file cache to be that fast: 0.4 GB for this example, 0.8 GB for a million vectors of 768 numbers. An index without vectors needs none of it.
+
 ## Against the others
 
 1 million generated product records (506 MB), in Docker on an M2 MacBook Air, one engine at a time. Memory is what `docker stats` shows. Times are the median in milliseconds.
@@ -146,20 +165,21 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ## What works
 
-- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`; `bool_prefix` without fuzziness), match_phrase, match_phrase_prefix, match_bool_prefix, query_string, simple_query_string, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, boosting, function_score (field values, decays, random, weights), more_like_this, match_all, match_none, intervals (match, any_of, all_of, use_field), all the span queries, nested (bool, term, match on keywords, terms, range, exists, and places; all score modes), geo_distance, geo_bounding_box, geo_shape, geo_grid, distance_feature. `_name` works on every one.
+- **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`; `bool_prefix` without fuzziness), match_phrase, match_phrase_prefix, match_bool_prefix, query_string, simple_query_string, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, boosting, function_score (field values, decays, random, weights), more_like_this, match_all, match_none, intervals (match, any_of, all_of, use_field), all the span queries, nested (bool, term, match on keywords, terms, range, exists, places and vectors; all score modes), geo_distance, geo_bounding_box, geo_shape, geo_grid, distance_feature, rank_feature, knn, dense_vector, sparse_vector, pinned. `_name` works on every one.
 - **Searches:** sort (also by `_geo_distance`, and by the fields of `nested` objects with a `filter`), from/size, search_after, scroll, point in time (`pit`), slice, `_source`, `fields`, `docvalue_fields`, `stored_fields`, post_filter, min_score, highlight (the default highlighter), collapse, rescore, inner_hits (in `nested` and `collapse`), suggest (`term` for "did you mean", `completion` while typing), `?q=`, `filter_path`, routing. Hit counts are always exact.
+- **Vectors:** `knn` beside a query, several at once, as a query or on `nested` objects, with a `filter` and `similarity`, and `lookup` for the vector of another record. `retriever` puts searches together: `standard`, `knn`, `rrf`, `linear`, `rescorer` and `pinned`, also inside each other.
 - **Several indexes in one search**: a list (`a,b`), a pattern (`logs-*,-logs-old`) or all of them, also when a field has another type in each, and with `indices_boost`, scrolls and points in time. When one can't answer, the others do, and `_shards` says which failed and why.
 - **Aliases**: names for one or more indexes, with a `filter`, `routing` or an index to write to. A list of changes is made in one go, so an alias can move to a rebuilt index without a pause. **Templates**, made of components, give new indexes their mapping, settings and aliases.
 - **Aggregations**, nested as deep as you like:
   - Groups: terms, multi_terms, rare_terms, significant_terms, significant_text, composite (to page through all of them), range, date_range, histogram, date_histogram and auto_date_histogram (with time zones), filter, filters, adjacency_matrix, missing, global, nested, reverse_nested, sampler, diversified_sampler. By place or address: geo_distance, geohash_grid, geotile_grid, ip_range, ip_prefix.
   - Numbers: avg, min, max, sum, stats, extended_stats, value_count, cardinality, percentiles, percentile_ranks, boxplot, median_absolute_deviation, weighted_avg, string_stats, matrix_stats, rate, top_metrics, geo_bounds, geo_centroid. And top_hits, for the records themselves.
   - Worked out from other groups: derivative, cumulative_sum, serial_diff, normalize, bucket_sort, and avg, min, max, sum, stats, extended_stats and percentiles over buckets.
-- **Fields:** text, keyword, wildcard, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, geo_point, geo_shape, ranges (integer_range, long_range, float_range, double_range, date_range, ip_range), binary, completion, flattened, alias, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`, or your way, with `dynamic_templates`). `copy_to`, `null_value`, `normalizer`, `ignore_above` and `ignore_malformed` too.
+- **Fields:** text, keyword, wildcard, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, geo_point, geo_shape, ranges (integer_range, long_range, float_range, double_range, date_range, ip_range), dense_vector (decimals, bfloat16, bytes or bits), sparse_vector, rank_feature, rank_features, binary, completion, flattened, alias, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`, or your way, with `dynamic_templates`). `copy_to`, `null_value`, `normalizer`, `ignore_above` and `ignore_malformed` too.
 - **Analyzers:** one for each of 35 languages, from `arabic` to `turkish`, with `cjk` for Chinese, Japanese and Korean. Also standard, simple, stop, whitespace, keyword, pattern, fingerprint, and your own, made of Elasticsearch's character filters (`html_strip`, `mapping`, `pattern_replace`), 12 tokenizers (`ngram`, `edge_ngram`, `pattern`, `path_hierarchy` and so on) and most token filters: stemmers, stop words, `asciifolding`, `shingle`, `word_delimiter_graph`, `multiplexer`. One named `default` is for every text field that doesn't name another, and `default_search` for searching those.
 - **Synonyms**, also of several words ("ny, new york"), with `synonym` and `synonym_graph`. The rules are in the settings of an index, or in a set of their own (`/_synonyms`) that you can change at any time without saving the records again.
-- **Requests:** index create/get/delete/exists/open/close, `_aliases`, `_alias`, `_index_template`, `_component_template`, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_cluster/health`, `_cat/indices`, `_cat/aliases`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
+- **Requests:** index create/get/delete/exists/open/close, `_aliases`, `_alias`, `_index_template`, `_component_template`, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_forcemerge`, `_cluster/health`, `_cat/indices`, `_cat/aliases`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
 
-**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: vectors, scripts, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: scripts, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
 
 ## Where it differs from Elasticsearch
 
@@ -182,6 +202,10 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - Places: `indexed_shape`, the `geohex_grid` and `geo_line` aggregations (paid in Elasticsearch), vector tiles, and counting `geo_shape` fields other than with `geo_bounds` are errors. So are shapes over a pole, or wider than the world.
 - Elasticsearch misses a shape when a `geo_shape` circle only touches the middle of a side shorter than 1 degree. And `ip_prefix` with the length of an IPv4 address counts a record with several IPv6 ones more than once. Speir gives the right answer.
 - Ranges: a field with a range can't have `fields` or `copy_to`, and a range without an end can only be in a `histogram` with `hard_bounds` (errors).
+- Vectors: `knn` finds the closest records, not most of them, so it can find others than Elasticsearch, and scores differ where Elasticsearch estimates them (every kind of index but `hnsw` and `flat`). `num_candidates`, `index_options` and `rescore_vector` are checked and shown, but don't change what's found. In a `knn` on nested objects, a filter with an `exists` for a field of the record works; Elasticsearch then finds nothing.
+- `rrf` and `linear` are only in Elasticsearch's paid versions. They were written from its documentation and [checked against that](tests/ranks.py), not against its answers.
+- Vectors: there are no models, so `text_embedding`, `semantic_text` and `text_similarity_reranker` are errors. So are `rank_vectors`, `bbq_disk`, the retrievers `rule` and `diversify`, and `explain` with a retriever that makes a list. A `sparse_vector` shows its weights as they were sent; Elasticsearch rounds them.
+- `_forcemerge` answers when it's done (`wait_for_completion=false` is an error), and deleted records are gone then. Elasticsearch keeps them for a while.
 - In a `regexp`, the rare operators `~ & # <>` are errors, unless they're escaped or turned off with `flags`.
 - `_explain` and `explain` give the score of each part of a query, in other words than Elasticsearch's and without the statistics behind it. `_validate/query` words its explanation differently too.
 - `_update_by_query`, `_delete_by_query` and `_reindex` also see what was saved just before, without a `_refresh`. They can't run scripts (use a [processor](#processors)), read from another server or be slowed down. How a task that ran in the background went is forgotten when Speir stops.
@@ -193,7 +217,6 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - There's one shard, so `routing` is only checked and shown. `_stats` has the counts and sizes, not the timings.
 - When a search has parts that make no difference, such as a `match_all` in `must_not`, Elasticsearch forgets their `_name`. Speir still shows it.
 - Scores can differ in the last of their seven digits, and so can the order of records that are that close.
-- A new field with a list of 128 or more decimals becomes a `float`, not a `dense_vector`.
 - Thai, Lao, Khmer and Burmese text is split into letters instead of phrases, and some rare symbols are skipped.
 - The `filter` of an alias is for searches. As in Elasticsearch, reading a record by its id ignores it, so use the `query` of an API key to keep records from someone.
 - An API key with a `query` can't write at all. In Elasticsearch it can still overwrite records it doesn't see.
@@ -206,6 +229,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - Records with the same score or sort value come back in the order they were written, so paging doesn't shuffle them.
 - Objects in a `nested` field aren't records of their own, as they are in Elasticsearch. Each value also stores which object it came from. A search finds records with all the values, then checks that one object has them together.
 - Synonyms and n-grams put several words in one place. The score needs to know how long a text is without them, so such a field has a second, hidden one that only holds its length.
+- Vectors are kept twice, with all their digits and with one byte for each number. The bytes give a highest possible score, so only the few that could still be among the best are compared in full. The JSON of a record is kept without its vectors, and they're put back when a request asks for them.
 - The records a count works on are one bit each, 125 KB per million, and `filters` buckets are spread over the free processor cores.
 - Index files are read through the system's file cache with read-ahead off. With it on, searches under a tight memory limit took 80 ms instead of 1.
 
@@ -213,11 +237,12 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 1,017 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 1,311 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
-tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, places and so on
+tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, places, vectors and so on
 tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index
 uv run --no-project --with pyyaml tests/parity.py    # Elasticsearch's own REST tests: how far off a drop-in replacement is
+tests/ranks.py         # rrf and linear, compared with the example in Elasticsearch's guide and with lists put together by hand
 tests/access.py        # everything a limited API key can ask, compared with a server that never had the hidden records
 tests/process.py       # processors, also slow, broken and missing ones
 tests/sets.py          # synonym sets that change during restarts, searches and writes
@@ -227,7 +252,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 (cd examples/files && npm install && npm test)    # reading files of every kind, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 991 give the same answer, the ten examples among them; the other 26 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 1,285 give the same answer, the ten examples among them; the other 26 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 

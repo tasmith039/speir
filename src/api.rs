@@ -31,7 +31,7 @@ const HARMLESS: [&str; 19] = ["pretty", "human", "error_trace", "timeout", "mast
 /// Parameters that say which records, in Lucene's query language.
 const QUERY: [&str; 6] = ["q", "df", "analyzer", "analyze_wildcard", "lenient", "default_operator"];
 /// Parameters that say what to return of a record.
-const SOURCE: [&str; 4] = ["_source", "_source_includes", "_source_excludes", "stored_fields"];
+const SOURCE: [&str; 5] = ["_source", "_source_includes", "_source_excludes", "_source_exclude_vectors", "stored_fields"];
 const FLAGS: [&str; 5] = ["explain", "version", "seq_no_primary_term", "track_scores", "include_named_queries_score"];
 
 pub struct Engine {
@@ -105,7 +105,9 @@ impl Params {
     /// What `_source…` parameters ask for, as it would be in a body.
     fn source(&self) -> Option<Value> {
         let s = self.get("_source");
-        match (s, self.get("_source_includes"), self.get("_source_excludes")) { (None, None, None) => None, (Some("false"), ..) => Some(json!(false)), (Some("true" | ""), None, None) => Some(json!(true)), (_, i, e) => Some(json!({"includes": i.or(s.filter(|s| !["true", ""].contains(s))), "excludes": e})) }
+        let vectors = self.get("_source_exclude_vectors").map(|v| if v.is_empty() { "true" } else { v });
+        let with = |mut o: Value| { if let Some(v) = vectors { o["exclude_vectors"] = json!(v) } Some(o) };
+        match (s, self.get("_source_includes"), self.get("_source_excludes")) { (None, None, None) if vectors.is_none() => None, (Some("false"), ..) => Some(json!(false)), (Some("true" | ""), None, None) if vectors.is_none() => Some(json!(true)), (_, i, e) => with(json!({"includes": i.or(s.filter(|s| !["true", ""].contains(s))), "excludes": e})) }
     }
     fn shown(&self) -> Res<Shown> { Shown::parse(self.source().as_ref(), self.get("stored_fields").map(|_| json!(self.list("stored_fields"))).as_ref()) }
     /// Search options in the URL go before those in the body.
@@ -159,13 +161,19 @@ impl Shown {
         if source.is_none() && fetch.hides_source() { s.off = true }
         Ok(Shown { source: s, fetch })
     }
+    /// For the answer to an update, which has the vectors whatever is asked, if it has the record at all.
+    fn updated(source: &Value) -> Res<Option<Self>> {
+        let mut s = Shown::parse(Some(source), None)?;
+        (s.source.vectors, s.source.read) = (Some(true), true);
+        Ok(Some(s).filter(|s| !s.source.off))
+    }
     fn show(&self, index: &str, id: &str, doc: Option<Found>, m: &Mapping) -> Res<Value> {
         let Some(d) = doc else { return Ok(json!({"_index": index, "_id": id, "found": false})) };
         let mut v = json!({"_index": index, "_id": id, "_version": d.version, "_seq_no": d.seq, "_primary_term": 1});
         if let Some(r) = &d.routing { v["_routing"] = json!(r) }
         v["found"] = json!(true);
         self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[] }, &d.source, None, &mut v)?;
-        if let Some(s) = self.source.apply(d.source) { v["_source"] = s }
+        if let Some(s) = self.source.show(d.source, m, &|_| false) { v["_source"] = s }
         Ok(v)
     }
     /// The same, inside the answer to something else.
@@ -193,7 +201,7 @@ fn routed<'a>(alias: &str, own: Option<&'a str>, given: Option<&'a str>) -> Res<
 }
 
 /// Requests that are about every index when they don't name any.
-const EVERYWHERE: [&str; 10] = ["_search", "_count", "_mapping", "_settings", "_stats", "_refresh", "_flush", "_field_caps", "_validate", "_msearch"];
+const EVERYWHERE: [&str; 11] = ["_forcemerge", "_search", "_count", "_mapping", "_settings", "_stats", "_refresh", "_flush", "_field_caps", "_validate", "_msearch"];
 
 impl Engine {
     pub fn open(root: PathBuf, locked: bool, processors: Processors) -> Res<Self> {
@@ -274,11 +282,27 @@ impl Engine {
                 for v in &of { v.ix.refresh()? }
                 Response::ok(json!({"_shards": {"total": of.len(), "successful": of.len(), "failed": 0}}))
             }
+            ("POST", [i, "_forcemerge"]) => {
+                p.check(path, &["max_num_segments", "only_expunge_deletes", "flush", "wait_for_completion"])?;
+                if !r.body.is_empty() { return Err(EsError::bad(format!("request [POST {path}] does not support having a body"))) }
+                let (most, only) = (p.get("max_num_segments").map(|n| n.parse::<i32>().map_err(|_| EsError::bad(format!("Failed to parse int parameter [max_num_segments] with value [{n}]")))).transpose()?.unwrap_or(-1), p.flag("only_expunge_deletes")?);
+                p.flag("flush")?;
+                if p.get("wait_for_completion").is_some() && !p.flag("wait_for_completion")? { return Err(EsError::unsupported("[wait_for_completion=false] in [_forcemerge]")) }
+                if only && most != -1 { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: cannot set only_expunge_deletes and max_num_segments at the same time, those two parameters are mutually exclusive;")) }
+                let of = self.reach(i, Options::new(&p)?, &|n| who.to(n, Need::Manage))?;
+                // Without a number, Elasticsearch does what it would do anyway, and that goes on all the time.
+                if only || most > 0 { for v in &of { v.ix.merge(most.max(0) as usize, only)? } }
+                Response::ok(json!({"_shards": {"total": of.len(), "successful": of.len(), "failed": 0}}))
+            }
             ("GET" | "POST", [i, "_search"]) => {
                 p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int", "typed_keys", "scroll"]].concat())?;
                 let mut b = json_body(&r.body)?;
                 if !b.is_object() { return Err(EsError::parse("the search body must be a JSON object")) }
                 p.search(&mut b)?;
+                if let Some(t) = p.get("search_type") {
+                    if !["query_then_fetch", "dfs_query_then_fetch"].contains(&t) { return Err(EsError::bad(format!("No search type for [{t}]"))) }
+                    if b.get("knn").is_some_and(|k| !k.is_null()) { return Err(EsError::bad("cannot set [search_type] when using [knn] search, since the search type is determined automatically")) }
+                }
                 Response::ok(self.search(who, i, !nowhere, b, &p, Options::new(&p)?)?)
             }
             ("GET" | "POST" | "DELETE", ["_search", "scroll", rest @ ..]) if rest.len() < 2 => {
@@ -317,14 +341,14 @@ impl Engine {
             (_, ["_tasks", rest @ ..]) => self.task(m, rest, r, &p, path),
             ("GET" | "POST", [i, "_count"]) => {
                 p.check(path, &[&QUERY[..], &["routing"]].concat())?;
-                let query = self.query_of(&r.body, &p, path)?;
+                let query = self.query_of(who, &r.body, &p, path)?;
                 let of = frozen(self.views(who, i, Need::Read, Options::new(&p)?)?)?;
                 if let Some(q) = &query { self.makes_sense(&of, &json!({"query": q, "size": 0}))? }
                 Response::ok(search::count(&of, query.as_ref())?)
             }
             ("GET" | "POST", [i, "_explain", id]) => {
                 p.check(path, &[&QUERY[..], &SOURCE, &["routing"]].concat())?;
-                let query = self.query_of(&r.body, &p, path)?.ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: query is missing;"))?;
+                let query = self.query_of(who, &r.body, &p, path)?.ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: query is missing;"))?;
                 let (view, routing) = self.one(who, i, Need::Read)?;
                 let i = &view.ix.name;
                 let Some(e) = search::explain(&view.ix, id, &query, view.only.clone(), view.filter.clone())? else { return Response::with(404, json!({"_index": i, "_id": id, "matched": false})) };
@@ -367,6 +391,12 @@ impl Engine {
             ("POST", [i, "_open"]) => { p.check(path, &[])?; for ix in self.named(who, i, &p, true)?.iter().filter(|ix| ix.is_closed()) { self.open_again(ix)? } Response::ok(json!({"acknowledged": true, "shards_acknowledged": true})) }
             ("POST", [i, "_delete_by_query" | "_update_by_query"]) => self.by_query(who, i, parts[1] == "_update_by_query", &r.body, &p, path),
             ("GET" | "HEAD", [i, "_mapping"]) => { p.check(path, &["local"])?; Response::ok(self.indexes(who, i, Need::Metadata, &p)?.iter().map(|ix| (ix.name.clone(), json!({"mappings": ix.mapping().json}))).collect::<Map<_, _>>().into()) }
+            ("GET", [i, "_mapping", "field", names]) => {
+                p.check(path, &["include_defaults", "local"])?;
+                if p.flag("include_defaults")? { return Err(EsError::unsupported("[include_defaults=true]")) }
+                let names: Vec<&str> = names.split(',').collect();
+                Response::ok(self.indexes(who, i, Need::Metadata, &p)?.iter().map(|ix| (ix.name.clone(), json!({"mappings": info::field_mappings(&ix.mapping(), &names)}))).collect::<Map<_, _>>().into())
+            }
             ("PUT" | "POST", [i, "_mapping"]) => {
                 p.check(path, &["write_index_only"])?;
                 if p.flag("write_index_only")? { return Err(EsError::unsupported("[write_index_only]")) }
@@ -390,16 +420,16 @@ impl Engine {
             (_, [i, "_doc" | "_create", id]) => self.document(m, i, Some(id), parts[1] == "_create", r, &p),
             ("POST", [i, "_doc"]) => self.document(m, i, None, false, r, &p),
             ("GET" | "HEAD", [i, "_source", id]) => {
-                p.check(path, &["_source", "_source_includes", "_source_excludes", "realtime", "refresh", "routing"])?;
+                p.check(path, &["_source", "_source_includes", "_source_excludes", "_source_exclude_vectors", "realtime", "refresh", "routing"])?;
                 let (view, routing) = self.one(who, i, Need::Read)?;
-                match view.get(id, routed(i, routing.as_deref(), p.get("routing"))?)? { Some(d) => Response::ok(p.shown()?.source.apply(d.source).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{}]/[{id}]", view.ix.name))) }
+                match view.get(id, routed(i, routing.as_deref(), p.get("routing"))?)? { Some(d) => Response::ok(p.shown()?.source.show(d.source, &view.ix.mapping(), &|_| false).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{}]/[{id}]", view.ix.name))) }
             }
             ("POST", [i, "_update", id]) => {
-                p.check(path, &["refresh", "retry_on_conflict", "routing", "require_alias", "if_seq_no", "if_primary_term", "_source", "_source_includes", "_source_excludes"])?;
+                p.check(path, &["refresh", "retry_on_conflict", "routing", "require_alias", "if_seq_no", "if_primary_term", "_source", "_source_includes", "_source_excludes", "_source_exclude_vectors"])?;
                 let body = need_body(&r.body)?;
                 let to = self.target(who, i, true, p.flag("require_alias")?)?;
                 let ix = &to.ix;
-                let shown = body.get("_source").cloned().or(p.source()).map(|s| Shown::parse(Some(&s), None)).transpose()?.filter(|s| !s.source.off);
+                let shown = body.get("_source").cloned().or(p.source()).map(|s| Shown::updated(&s)).transpose()?.flatten();
                 let mut w = ix.begin()?;
                 let done = w.update(id, &body, p.how(&to)?)?;
                 let mut out = written(&ix.name, &done, &p);
@@ -450,11 +480,27 @@ impl Engine {
     }
 
     /// The query of a request that has nothing but a query, in its body or in its URL.
-    fn query_of(&self, body: &[u8], p: &Params, path: &str) -> Res<Option<Value>> {
+    fn query_of(&self, who: &Access, body: &[u8], p: &Params, path: &str) -> Res<Option<Value>> {
         let b = json_body(body)?;
         if let Some(k) = b.as_object().ok_or_else(|| EsError::parse("the request must be a JSON object"))?.keys().find(|k| *k != "query") { return Err(EsError::parse(format!("request does not support [{k}]"))) }
         if !body.is_empty() && let Some(k) = QUERY.iter().find(|k| p.get(k).is_some()) { return Err(EsError::bad(format!("request [{path}] contains unrecognized parameter: [{k}]"))) }
-        Ok(b.get("query").cloned().or(p.query()?))
+        let mut query = b.get("query").cloned().or(p.query()?);
+        if let Some(q) = &mut query { self.look_up(who, q)? }
+        Ok(query)
+    }
+    /// The vectors that a search takes from other records: see `Lookup`.
+    fn look_up(&self, who: &Access, body: &mut Value) -> Res<()> {
+        crate::near::look_up(body, &|l| {
+            let gone = |why: String| EsError::new(404, "status_exception", format!("{why} for lookup query vector builder."));
+            if l.index.contains(',') { return Err(EsError::no_index(&l.index)) }
+            let of = frozen(self.views(who, &l.index, Need::Read, Options::new(&Params(HashMap::new()))?)?)?;
+            let found = search::search(&of, &json!({"query": {"ids": {"values": [l.id]}}, "docvalue_fields": [l.path], "_source": false, "size": 1}), &mut Page::default())?;
+            let hit = found["hits"]["hits"].get(0).ok_or_else(|| gone(format!("Document with id [{}] not found in index [{}]", l.id, l.index)))?;
+            let v = hit["fields"].get(&l.path).and_then(|v| v.get(0)).ok_or_else(|| gone(format!("Field [{}] not found in document with id [{}]", l.path, l.id)))?;
+            if v.is_array() { return Ok(v.clone()) }
+            let what = match v { Value::String(_) => "java.lang.String", Value::Bool(_) => "java.lang.Boolean", Value::Number(n) if n.is_f64() => "java.lang.Double", Value::Number(_) => "java.lang.Long", _ => "java.util.HashMap" };
+            Err(EsError::bad(format!("Field [{}] in document with id [{}] is of unsupported type [{what}] for lookup query vector builder.", l.path, l.id)))
+        })
     }
 
     fn document(&self, m: &str, i: &str, id: Option<&str>, create: bool, r: &Request, p: &Params) -> Res<Response> {
@@ -497,7 +543,7 @@ impl Engine {
     }
 
     fn bulk(&self, who: &Access, default: Option<&str>, body: &[u8], p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["refresh", "pipeline", "routing", "require_alias", "_source", "_source_includes", "_source_excludes"])?;
+        p.check(path, &["refresh", "pipeline", "routing", "require_alias", "_source", "_source_includes", "_source_excludes", "_source_exclude_vectors"])?;
         let (refresh, need_alias, started) = (p.refresh()?, p.flag("require_alias")?, std::time::Instant::now());
         // Read the whole request before changing anything, so a malformed one does nothing.
         let mut ops = vec![];
@@ -525,7 +571,7 @@ impl Engine {
             let number = |k: &str| -> Res<Option<u64>> { match &meta[k] { Value::Null => Ok(None), v => v.as_u64().map(Some).ok_or_else(|| bad(&format!("[{k}] must be a whole number"))) } };
             let if_seq = if_seq(number("if_seq_no")?, number("if_primary_term")?)?;
             if action == "create" && if_seq.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
-            let shown = if action != "update" { None } else { body.get("_source").or(meta.get("_source")).cloned().or(p.source()).map(|s| Shown::parse(Some(&s), None)).transpose()?.filter(|s| !s.source.off) };
+            let shown = if action != "update" { None } else { body.get("_source").or(meta.get("_source")).cloned().or(p.source()).map(|s| Shown::updated(&s)).transpose()?.flatten() };
             ops.push(Op { action, index, need_alias, id, pipeline, routing, if_seq, shown, body });
         }
         if ops.is_empty() { return Err(if cut { EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no requests added;") } else { EsError::parse("request body is required") }) }
@@ -645,6 +691,7 @@ impl Engine {
 
     /// A search in some indexes, in a point in time, or the first page of a scroll. `named` is whether the request said which.
     fn search(&self, who: &Access, expression: &str, named: bool, mut b: Value, p: &Params, options: Options) -> Res<Value> {
+        self.look_up(who, &mut b)?;
         let Some(o) = b.as_object_mut() else { return Err(EsError::parse("the search body must be a JSON object")) };
         let mut take = |k: &str| o.shift_remove(k).filter(|v| !v.is_null());
         let (pit, slice) = (take("pit"), take("slice").map(|s| contexts::slice(&s)).transpose()?);
@@ -740,6 +787,8 @@ impl Engine {
             if let Some(k) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["_index", "_id", "_source", "routing", "stored_fields"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_mget]"))) }
             let index = d["_index"].as_str().or(default).ok_or_else(|| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: index is missing for doc {};", docs.len())))?;
             let id = d["_id"].as_str().map(str::to_string).or_else(|| d["_id"].as_i64().map(|n| n.to_string())).ok_or_else(|| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: id is missing for doc {};", docs.len())))?;
+            // Elasticsearch doesn't know it here, though it does in the URL.
+            if d["_source"].get("exclude_vectors").is_some() { return Err(EsError::bad("Expected text but found FIELD_NAME: [exclude_vectors] isn't known in the [_source] of [_mget]. Use [_source_exclude_vectors] in the URL.")) }
             let own = (d.get("_source").is_some() || d.get("stored_fields").is_some()).then(|| Shown::parse(d.get("_source"), d.get("stored_fields"))).transpose()?;
             let routing = d["routing"].as_str().map(str::to_string).or_else(|| d["routing"].as_i64().map(|n| n.to_string())).or(p.get("routing").map(str::to_string));
             docs.push(match self.one(who, index, Need::Read).and_then(|(v, alias)| own.as_ref().unwrap_or(&common).show(&v.ix.name, &id, v.get(&id, routed(index, alias.as_deref(), routing.as_deref())?)?, &v.ix.mapping())) { Ok(doc) => doc, Err(e) => {

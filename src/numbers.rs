@@ -4,7 +4,7 @@ use crate::error::{EsError, Res};
 /// A number as Java writes it: 0.5, 1.0, 1.0E7.
 pub fn java_number(v: f64) -> String { if v.is_finite() && v != 0.0 { spelled(&serde_json::to_string(&v).expect("it's a number")) } else { odd(v) } }
 /// The same for one with 32 bits.
-pub fn java_single(v: f32) -> String { if v.is_finite() && v != 0.0 { spelled(&serde_json::to_string(&v).expect("it's a number")) } else { odd(f64::from(v)) } }
+pub fn java_single(v: f32) -> String { if v.to_bits() == 1 { "1.4E-45".into() } else if v.is_finite() && v != 0.0 { spelled(&serde_json::to_string(&v).expect("it's a number")) } else { odd(f64::from(v)) } }
 fn odd(v: f64) -> String { if v.is_infinite() { if v > 0.0 { "Infinity".into() } else { "-Infinity".into() } } else { format!("{v:?}") } }
 /// The digits as JSON has them, in Java's form. (Rust's own `{}` has other last digits for a number right between two.)
 fn spelled(json: &str) -> String {

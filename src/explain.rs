@@ -11,10 +11,12 @@ pub fn matched(e: &Value) -> bool { !e["description"].as_str().is_some_and(|d| d
 
 pub fn explain(ctx: &Ctx, query: &Value, at: DocAddress) -> Res<Value> {
     // The parts have been counted already, and their names aren't asked for here.
-    let own = Ctx::new(ctx.index, ctx.mapping, ctx.searcher, ctx.only);
+    let mut own = Ctx::new(ctx.index, ctx.mapping, ctx.searcher, ctx.only);
+    own.around = ctx.around.clone();
     let score = scores(ctx.searcher, &*own.query(query)?, &[at], true)?[0];
     own.check_failed()?;
-    let mut text = query.to_string();
+    // What a [knn] beside the query found has a name that nobody can type.
+    let mut text = query.to_string().replace(&json!(crate::near::FOUND).to_string(), "\"knn\"");
     if text.chars().count() > 200 { text = text.chars().take(200).chain(['…']).collect() }
     let Some(score) = score else { return Ok(json!({"value": 0.0, "description": format!("doesn't match {text}"), "details": []})) };
     let (name, body) = query.as_object().and_then(|o| o.iter().next()).expect("checked while building the query");

@@ -71,7 +71,7 @@ impl Ctx<'_> {
         let mut out: Vec<Arc<FieldDef>> = vec![];
         for (_, f) in self.mapping.matching(name) {
             if f.kind() == Kind::Completion { return Err(EsError::unsupported(format!("words from the [completion] field [{}]{}", f.path, if pattern { ", which is one of these fields; name the fields to search" } else { "" }))) }
-            if (self.nested.is_none() || f.nested == self.nested) && !(pattern && (f.ty == Type::Binary || f.slot.is_none())) && (any || !matches!(f.ty, Type::Point { .. } | Type::Shape { .. })) && !out.iter().any(|o| o.path == f.path) { out.push(f) }
+            if (self.nested.is_none() || f.nested == self.nested) && !(pattern && (f.ty == Type::Binary || f.slot.is_none())) && (any || !matches!(f.ty, Type::Point { .. } | Type::Shape { .. } | Type::Vector(_) | Type::Feature { .. })) && !out.iter().any(|o| o.path == f.path) { out.push(f) }
         }
         Ok(out)
     }

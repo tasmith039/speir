@@ -5,7 +5,8 @@
 //! commit, so on startup exactly the writes after the last commit are replayed.
 use crate::analysis::Analyzers;
 use crate::error::{EsError, Res};
-use crate::mapping::{self, Mapping};
+use crate::mapping::{self, FieldDef, Mapping};
+use crate::vectors::{as_kept, put_back, take_out};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -24,6 +25,8 @@ const MAX_PENDING_BYTES: usize = 24 << 20;
 const WRITER_MEMORY: usize = 32 << 20;
 /// Close an idle index's writer (threads and buffers) after this long.
 const WRITER_IDLE: Duration = Duration::from_secs(20);
+/// How many values a column can have in one file.
+const MOST_VALUES: usize = u32::MAX as usize;
 
 pub struct Index {
     pub name: String,
@@ -55,11 +58,13 @@ impl Core {
         let reader = tantivy.reader_builder().reload_policy(ReloadPolicy::Manual).doc_store_cache_num_blocks(8).try_into()?;
         Ok(Core { data: data.into(), schema: tantivy.schema(), tantivy, reader })
     }
-    fn writer(&self) -> Res<IndexWriter<TantivyDocument>> {
+    fn writer(&self, mapping: &Mapping) -> Res<IndexWriter<TantivyDocument>> {
         let options = IndexWriterOptions::builder().num_worker_threads(1).num_merge_threads(1).memory_budget_per_thread(WRITER_MEMORY).build();
         let writer = self.tantivy.writer_with_options(options)?;
         let mut policy = LogMergePolicy::default();
         policy.set_del_docs_ratio_before_merge(0.25);
+        // A dozen files can become one.
+        if let Some(most) = most_records(mapping) { policy.set_max_docs_before_merge((most / 16).clamp(1000, 10_000_000)) }
         writer.set_merge_policy(Box::new(policy));
         // Tantivy gives the first operation the number of the last commit. A merge that starts before the next commit then
         // takes it for done in the files that commit deleted from, and a deleted record comes back. So the first one is a
@@ -67,6 +72,12 @@ impl Core {
         writer.delete_term(Term::from_field_text(self.schema.get_field(mapping::ID)?, ""));
         Ok(writer)
     }
+}
+
+/// How many records can be in one file, when there are vectors: those are many values each.
+fn most_records(mapping: &Mapping) -> Option<usize> {
+    // (A nested field can have many of them in a record.)
+    mapping.vectors().filter_map(|f| Some(f.space()?.most_words() * if f.nested.is_some() { 16 } else { 1 })).max().map(|n| MOST_VALUES / n)
 }
 
 struct Pending {
@@ -243,18 +254,20 @@ impl Index {
     fn current(&self, state: &State, searcher: &Searcher, id: &str) -> Res<Option<Found>> {
         if let Some(p) = state.pending.get(id) {
             let Some(s) = &p.source else { return Ok(None) };
-            return Ok(Some(Found { version: p.version, seq: p.seq, routing: p.routing.clone(), source: serde_json::from_str(s).map_err(EsError::internal)? }));
+            return Ok(Some(Found { version: p.version, seq: p.seq, routing: p.routing.clone(), source: { let mut v = serde_json::from_str(s).map_err(EsError::internal)?; as_kept(&self.mapping(), &mut v); v } }));
         }
         let Some((addr, version, seq)) = self.lookup(searcher, id)? else { return Ok(None) };
-        Ok(Some(Found { version, seq, routing: words(searcher, mapping::ROUTING, addr)?.pop(), source: self.source(searcher, addr)?.1 }))
+        Ok(Some(Found { version, seq, routing: words(searcher, mapping::ROUTING, addr)?.pop(), source: self.source(&self.mapping(), searcher, addr, &|_| true)?.1 }))
     }
 
-    /// (id, source) of a stored record.
-    pub fn source(&self, searcher: &Searcher, addr: tantivy::DocAddress) -> Res<(String, Value)> {
+    /// (id, source) of a stored record, with the vectors of the fields that `vectors` is true for.
+    pub fn source(&self, m: &Mapping, searcher: &Searcher, addr: tantivy::DocAddress, vectors: &dyn Fn(&FieldDef) -> bool) -> Res<(String, Value)> {
         let doc: TantivyDocument = searcher.doc(addr)?;
         let id = doc.get_first(self.field(mapping::ID)).and_then(|v| v.as_str()).unwrap_or_default().to_string();
         let raw = doc.get_first(self.field(mapping::SOURCE)).and_then(|v| v.as_bytes()).unwrap_or(b"{}");
-        Ok((id, serde_json::from_slice(raw).map_err(EsError::internal)?))
+        let mut source = serde_json::from_slice(raw).map_err(EsError::internal)?;
+        put_back(m, searcher.segment_reader(addr.segment_ord), addr.doc_id, &mut source, vectors)?;
+        Ok((id, source))
     }
 
     /// Where a record is, and the numbers of the writes. There should be one at most.
@@ -304,7 +317,7 @@ impl Index {
         state.replaying = true;
         if self.wal_files()?.iter().any(|(_, p)| fs::metadata(p).is_ok_and(|m| m.len() > 0)) {
             // A crash during a commit leaves files that the same commit, done again, would trip over.
-            let writer = self.core().writer()?;
+            let writer = self.core().writer(&self.mapping())?;
             writer.garbage_collect_files().wait()?;
             state.writer = Some(writer);
         }
@@ -343,13 +356,16 @@ impl Index {
         self.apply_built(state, op, source, doc)
     }
 
-    /// Parse a record, adding any new fields to the mapping first.
+    /// Parse a record, adding any new fields to the mapping first. If it has vectors, what's stored is the record without them.
     fn build(&self, state: &mut State, id: &str, routing: Option<&str>, value: &Value) -> Res<TantivyDocument> {
         loop {
-            let (doc, new) = self.mapping().document(&self.core().schema, id, routing, value)?;
-            // A template can say that a new object is of a type that treats what's in it differently, so look again.
-            let Some(new) = new else { return Ok(doc) };
             let before = self.mapping();
+            let (mut doc, new) = before.document(&self.core().schema, id, routing, value)?;
+            // A template can say that a new object is of a type that treats what's in it differently, so look again.
+            let Some(new) = new else {
+                if let Some(slim) = take_out(&before, value) { doc.add_bytes(self.field(mapping::SOURCE), slim.to_string().as_bytes()) }
+                return Ok(doc)
+            };
             self.update_mapping(state, &new)?;
             if self.mapping().json == before.json { return Err(EsError::internal(format!("adding the new fields of [{id}] changed nothing"))) }
         }
@@ -359,11 +375,11 @@ impl Index {
         let &Op { id, version, seq, routing, .. } = op;
         // One that's pending can be deleted by now, but still be in the segment that's being written.
         let replaces = op.replaces || state.pending.contains_key(id);
-        if state.writer.is_none() { state.writer = Some(self.core().writer()?) }
+        if state.writer.is_none() { state.writer = Some(self.core().writer(&self.mapping())?) }
         let writer = state.writer.as_ref().unwrap();
         if replaces { writer.delete_term(Term::from_field_text(self.field(mapping::ID), id)); }
         if let (Some(mut doc), Some(source)) = (doc, &source) {
-            doc.add_bytes(self.field(mapping::SOURCE), source.as_bytes());
+            if doc.get_first(self.field(mapping::SOURCE)).is_none() { doc.add_bytes(self.field(mapping::SOURCE), source.as_bytes()) }
             doc.add_u64(self.field(mapping::VERSION), version);
             doc.add_u64(self.field(mapping::SEQ), seq);
             writer.add_document(doc)?;
@@ -398,6 +414,48 @@ impl Index {
     }
 
     pub fn refresh(&self) -> Res<()> { self.commit(&mut *self.lock()?) }
+
+    /// Put what's in many files into fewer, which takes less space and is faster to search. With `only_deleted`, write those
+    /// again that have more than a tenth of deleted records.
+    pub fn merge(&self, most: usize, only_deleted: bool) -> Res<()> {
+        // A file goes when the last of its records is deleted. If that was being merged, look again at what there is.
+        for _ in 0..3 { if self.merge_now(most, only_deleted)? { break } }
+        Ok(self.core().reader.reload()?)
+    }
+    /// `false` if some of the files went away meanwhile.
+    fn merge_now(&self, most: usize, only_deleted: bool) -> Res<bool> {
+        let running: Vec<_> = {
+            let mut state = self.lock()?;
+            self.commit(&mut state)?;
+            // Not while others are being merged.
+            if let Some(w) = state.writer.take() { w.wait_merging_threads()? }
+            let (core, mapping) = (self.core(), self.mapping());
+            let mut files = core.tantivy.searchable_segment_metas()?;
+            files.sort_by_key(|f| f.num_docs());
+            let mut groups: Vec<Vec<_>> = vec![];
+            if only_deleted {
+                groups.extend(files.iter().filter(|f| f.num_deleted_docs() * 10 > f.max_doc()).map(|f| vec![f.id()]));
+            } else if files.len() > most || most == 1 && files.iter().any(|f| f.num_deleted_docs() > 0) {
+                let (room, mut taken) = (most_records(&mapping).unwrap_or(MOST_VALUES), usize::MAX);
+                for f in &files[..files.len() + 1 - most] {
+                    taken = taken.saturating_add(f.num_docs() as usize);
+                    if taken > room { groups.push(vec![]); taken = f.num_docs() as usize }
+                    groups.last_mut().expect("the first one doesn't fit in no group").push(f.id());
+                }
+                groups.retain(|g| g.len() > 1 || files.iter().any(|f| f.id() == g[0] && f.num_deleted_docs() > 0));
+            }
+            // The ones that were running may have done it already.
+            if groups.is_empty() { return Ok(true) }
+            let mut writer = core.writer(&mapping)?;
+            let running = groups.iter().map(|g| writer.merge(g)).collect();
+            (state.writer, state.last_write) = (Some(writer), Instant::now());
+            running
+        };
+        // Writes go on meanwhile.
+        let mut all = true;
+        for m in running { match m.wait() { Err(tantivy::TantivyError::InvalidArgument(_)) => all = false, done => { done?; } } }
+        Ok(all)
+    }
 
     /// Runs every second: makes recent writes searchable, and frees an idle writer's memory.
     pub fn tick(&self) -> Res<()> {
@@ -478,7 +536,8 @@ impl Index {
         fs::create_dir_all(&path)?;
         tantivy::Index::create_in_dir(&path, m.schema())?;
         let core = Core::open(&self.dir, &data, &m)?;
-        let mut writer = core.writer()?;
+        let mut writer = core.writer(&m)?;
+        let before = self.mapping();
         let searcher = old.reader.searcher();
         let field = |name: &str| core.schema.get_field(name);
         let (source_field, version_field, seq_field) = (field(mapping::SOURCE)?, field(mapping::VERSION)?, field(mapping::SEQ)?);
@@ -486,10 +545,10 @@ impl Index {
             let (version, seq) = (seg.fast_fields().u64(mapping::VERSION)?, seg.fast_fields().u64(mapping::SEQ)?);
             for d in seg.doc_ids_alive() {
                 let addr = tantivy::DocAddress::new(ord as u32, d);
-                let (id, source) = self.source(&searcher, addr)?;
+                let (id, source) = self.source(&before, &searcher, addr, &|_| true)?;
                 if repair && self.versions(&searcher, &id)?.into_iter().any(|(_, s)| s > seq.first(d).unwrap_or(0)) { continue }
                 let routing = words(&searcher, mapping::ROUTING, addr)?.pop();
-                let mut doc = m.document(&core.schema, &id, routing.as_deref(), &source)?.0;
+                let (mut doc, source) = again(&m, &core.schema, &id, routing.as_deref(), source)?;
                 doc.add_bytes(source_field, source.to_string().as_bytes());
                 doc.add_u64(version_field, version.first(d).unwrap_or(1));
                 doc.add_u64(seq_field, seq.first(d).unwrap_or(0));
@@ -666,6 +725,17 @@ impl Write_<'_> {
 
 pub fn conflict(index: &str, why: String) -> EsError { EsError::new(409, "version_conflict_engine_exception", why).of(index) }
 pub fn needs_routing(index: &str, id: &str) -> EsError { EsError::new(400, "routing_missing_exception", format!("routing is required for [{index}]/[{id}]")) }
+/// A record that was accepted before, for other fields than there were then, and what to store of it. One of them can be new
+/// to a value that it had already, and not be able to take it. Then what's under that name isn't in the index, as before.
+fn again(m: &Mapping, schema: &Schema, id: &str, routing: Option<&str>, source: Value) -> Res<(TantivyDocument, Value)> {
+    if let Ok(doc) = m.accepted(schema, id, routing, &source) { return Ok((doc, take_out(m, &source).unwrap_or(source))) }
+    let fits = |k: &str, v: &Value| m.accepted(schema, id, routing, &json!({k: v})).is_ok();
+    let some: Value = source.as_object().into_iter().flatten().filter(|(k, v)| fits(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let doc = m.accepted(schema, id, routing, &some)?;
+    let mut all = source;
+    if let (Some(Value::Object(slim)), Value::Object(all)) = (take_out(m, &some), &mut all) { for (k, v) in slim { all.insert(k, v); } }
+    Ok((doc, all))
+}
 fn check_id(id: &str) -> Res<()> {
     if id.is_empty() || id.len() > 512 { return Err(EsError::bad(if id.is_empty() { "if _id is specified it must not be empty".to_string() } else { format!("id is too long, must be no longer than 512 bytes but was: {}", id.len()) })) }
     Ok(())
@@ -683,6 +753,32 @@ fn merge_doc(into: &mut Value, add: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Merging on request leaves as few files as were asked for, without what was deleted, also when some are being written.
+    #[test]
+    fn merging_on_request() {
+        let root = std::env::temp_dir().join(format!("speir-merge-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let index = Index::create(&root, "i", "u", Mapping::create(None, None).unwrap(), None).unwrap();
+        let put = |ids: std::ops::Range<usize>, v: i32| { let mut w = index.begin().unwrap(); for n in ids { w.put(&n.to_string(), &json!({"v": v}), OpType::Index, How::default()).unwrap(); } w.finish(true).unwrap(); };
+        let files = || { let mut all: Vec<_> = index.searcher().segment_readers().iter().map(|s| (s.num_docs(), s.num_deleted_docs())).collect(); all.sort(); all };
+        // Without Tantivy's own, which would be sooner.
+        let still = || index.state.lock().unwrap().writer.as_ref().unwrap().set_merge_policy(Box::new(tantivy::indexer::NoMergePolicy));
+        put(0..1, 0); still(); put(0..150, 1); put(0..75, 2);
+        assert_eq!(files(), [(75, 0), (75, 75)]);
+        index.merge(2, false).unwrap(); assert_eq!(files(), [(75, 0), (75, 75)]);
+        index.merge(0, true).unwrap(); assert!(files().iter().all(|f| f.1 == 0));
+        put(0..10, 3); still(); put(10..11, 3); put(11..12, 3); assert!(files().len() > 2);
+        index.merge(2, false).unwrap(); assert!(files().len() <= 2);
+        index.merge(1, false).unwrap(); assert_eq!(files(), [(150, 0)]);
+        std::thread::scope(|s| {
+            s.spawn(|| for n in 0..60 { put(n..n + 90, n as i32) });
+            for _ in 0..20 { index.merge(1, false).unwrap() }
+        });
+        index.merge(1, false).unwrap(); assert_eq!(files(), [(150, 0)]);
+        assert_eq!(index.get("148").unwrap().unwrap().source, json!({"v": 59}));
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     /// The first write after a start replaces the record, also while files from before it are being merged.
     #[test]
@@ -707,7 +803,7 @@ mod tests {
             let versions = |index: &Index, id: &str| index.versions(&index.searcher(), id).unwrap().len();
             assert_eq!((versions(&index, "small-1"), versions(&index, "small-0"), index.searcher().num_docs()), (1, 0, 189));
             // What 0.1.0 could leave behind: another version of a record. Opening its data keeps the last one.
-            let mut writer = index.core().writer().unwrap();
+            let mut writer = index.core().writer(&index.mapping()).unwrap();
             let field = |name: &str| index.field(name);
             for (seq, v) in [(999_998, 7), (999_999, 8)] {
                 let mut doc = index.mapping().document(&index.core().schema, "small-1", None, &json!({"v": v})).unwrap().0;

@@ -67,13 +67,15 @@ class Diff:
             out=[]; last=None
             for h in r['hits']['hits']:
                 if h.get('_score') is None: return r
-                if last is not None and abs(h['_score']-last)<=3e-6*abs(last): out[-1].append(h)
+                if last is not None and not isinstance(h['_score'],str) and not isinstance(last,str) and abs(h['_score']-last)<=3e-6*abs(last): out[-1].append(h)
                 else: out.append([h]); last=h['_score']
             return {**r,'hits':{**r['hits'],'hits':[h for g in out for h in sorted(g,key=lambda h:int(h['_id']) if h.get('_id','').isdigit() else 0)]}}
         x,y=sorted_(x),sorted_(y)
         if s.close(x,y): return
         s.bad+=1; print('DIFF',s.bad,label)
         if x['hits'].get('total')!=y['hits'].get('total') or x['hits']['max_score']!=y['hits']['max_score']: print('    total',x['hits'].get('total'),y['hits'].get('total'),'max',x['hits']['max_score'],y['hits']['max_score'])
+        l,m=[[h['_id'] for h in r['hits']['hits']] for r in (x,y)]
+        if len(l)!=len(m): print('    only es',[i for i in l if i not in m][:9],'only speir',[i for i in m if i not in l][:9],'of',len(l),len(m))
         for h,g in zip(x['hits']['hits'],y['hits']['hits']):
             if not s.close(h,g) and h.get('highlight')!=g.get('highlight') and h['_id']==g['_id']:
                 a,b=h.get('highlight') or {},g.get('highlight') or {}

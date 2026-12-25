@@ -16,6 +16,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use tantivy::columnar::Column;
 
+/// Aggregations that can be of words. (To Elasticsearch, vectors are words that it can't read.)
+const WORDY: [&str; 9] = ["terms", "rare_terms", "significant_terms", "multi_terms", "value_count", "cardinality", "missing", "composite", "string_stats"];
+
 /// One value, which can be compared with those of other segments and indexes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum One { Text(String), Int(i64), Float(Coded) }
@@ -167,7 +170,7 @@ impl<'a> Agg<'a> {
             Some("ip") => Type::Ip,
             _ => return Err(EsError::parse(format!("Unknown value type [{}]", t.as_str().map_or_else(|| t.to_string(), str::to_string)))),
         }) };
-        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { f.values()?; if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| ty.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
+        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { if let Type::Vector(_) = f.ty && !WORDY.contains(&self.kind) { return Err(self.wrong(f)) } f.values()?; if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| ty.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
         Ok(Wanted { body, fields, missing, words })
     }
     /// Whether an aggregation can be of points, shapes and ranges, or only of those.

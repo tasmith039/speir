@@ -9,6 +9,8 @@ use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError};
 pub trait Look: Debug + Send + Sync {
     /// Start on one segment. `None` when nothing in it has a value.
     fn open(&self, reader: &SegmentReader) -> tantivy::Result<Option<Box<dyn See>>>;
+    /// What to show the objects of a record with, when that's not only the ones that made it match.
+    fn wide(&self) -> Option<&crate::nested::Test> { None }
 }
 pub trait See: Send + Sync {
     /// What a record scores, if it matches. `mine` says which of its values count, by their place among them.

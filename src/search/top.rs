@@ -127,7 +127,7 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
     let scored = show_score || sorts.iter().flatten().any(|s| matches!(s.by, By::Score));
     let shows = each(of, spans, |c, _| {
         let found = if o.contains_key("highlight") { c.asking()?.found.clone() } else { vec![] };
-        let mut show = if path.is_none() { Show::parse(o, c.ctx, found)? } else { let fetch = Fetch::parse(o)?; fetch.check(&c.at.mapping, path)?; Show { source: SourceFilter::of(o, &fetch)?, fetch, version: yes("version"), seq: false, highlight: None } };
+        let mut show = if path.is_none() { Show::parse(o, c.ctx, found)? } else { let fetch = Fetch::parse(o)?; fetch.check(&c.at.mapping, path)?; Show { source: SourceFilter::of_objects(o, &fetch, &c.at.mapping)?, fetch, version: yes("version"), seq: false, highlight: None } };
         show.source.off |= show.fetch.nothing();
         Ok(show)
     })?;
@@ -153,7 +153,7 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
         let matched = names.map(|n| n.of(searcher, &at)).transpose()?;
         let mut matched = matched.into_iter().flatten();
         for ((place, h), mut hit) in places.into_iter().zip(mine).zip(shown) {
-            hit["_score"] = if show_score { single(h.score) } else { Value::Null };
+            hit["_score"] = if show_score { score(h.score) } else { Value::Null };
             if !by_score { hit["sort"] = h.keys.iter().zip(&sorts[i]).map(|(k, s)| sort_json(k, s)).collect() }
             if let Some(m) = matched.next() { m.show(&mut hit) }
             if path.is_none() && !show.fetch.nothing() { for (i, names) in c.inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names)? } }

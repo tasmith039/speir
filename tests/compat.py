@@ -365,6 +365,8 @@ case('doc: arrays of objects', 'PUT', f'{I}/_doc/30?refresh=true', {'items': [{'
 finds('arrays of objects are flattened', {'bool': {'must': [{'term': {'items.sku.keyword': 'a'}}, {'term': {'items.qty': 9}}]}})
 
 case('doc: _reindex', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things', 'query': {'exists': {'field': 'n'}}}, 'dest': {'index': 'copy'}}, whole)
+# A name is a number in one of them, and which record is copied first depends on how the index was merged.
+case('doc: what names are in the copy', 'PUT', '/copy/_mapping', {'properties': {'name': {'type': 'text', 'fields': {'keyword': {'type': 'keyword'}}}}})
 case('doc: _reindex again', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things'}, 'dest': {'index': 'copy', 'op_type': 'create'}, 'conflicts': 'proceed'}, whole)
 case('doc: _reindex, by version', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things', '_source': ['name']}, 'dest': {'index': 'copy', 'version_type': 'external_gte'}}, lambda r: [r['updated'], r['version_conflicts']])
 case('doc: _reindex, what it copied', 'POST', '/copy/_search', {'size': 100, 'sort': [{'name.keyword': {'order': 'asc', 'unmapped_type': 'keyword'}}, '_doc'], 'version': True}, lambda r: sorted([h['_id'], h['_version'] if h['_id'] not in ('1', '3') else 'was deleted once', h['_source']] for h in r['hits']['hits']))
@@ -410,7 +412,7 @@ case('doc: ...what they are', 'POST', '/blanks/_search', {'fields': ['*'], 'docv
 case('doc: a bulk that ends too early', 'POST', '/blanks/_bulk', lines({'index': {'_id': '3'}}, {'n': 1}, {'index': {'_id': '4'}}), bulk, NDJSON); case('doc: a bulk with nothing', 'POST', '/blanks/_bulk', lines({'index': {'_id': '4'}}), bulk, NDJSON)
 case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}})
 case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}})
-for t in ('search_as_you_type', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
+for t in ('search_as_you_type',): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
 
 # ---- lists with an order, objects in lists --------------------------------------------------------------------------
 # Cakes with layers from the bottom up. `type` and `option` line up, so a search can mix them.
@@ -861,8 +863,113 @@ counted('hours', {'histogram': {'field': 'open', 'interval': 6, 'hard_bounds': {
 counted('addresses', {'terms': {'field': 'from'}}); counted('ranges of addresses', {'ip_range': {'field': 'from', 'ranges': [{'to': '10.0.1.0'}, {'mask': '10.0.1.0/25'}, {'from': '10.0.1.0', 'key': 'rest'}]}}); counted('networks', {'ip_prefix': {'field': 'from', 'prefix_length': 24, 'append_prefix_length': True}}); counted('networks of 6', {'ip_prefix': {'field': 'from', 'prefix_length': 64, 'is_ipv6': True, 'keyed': True}}); counted('networks of 99', {'ip_prefix': {'field': 'from', 'prefix_length': 99}})
 case('places: mapping', 'GET', f'{G}/_mapping', None, lambda r: r['places']); case('places: delete the far ones', 'POST', f'{G}/_delete_by_query?refresh=true', {'query': {'bool': {'must_not': [{'geo_distance': {'distance': '1000km', 'at': here}}]}}}, lambda r: r['deleted']); found('...what is left', {'match_all': {}})
 
+# ---- vectors ----------------------------------------------------------------------------------------------------------
+# Those of `flat` fields are compared one by one, as Speir does it. With `hnsw` Elasticsearch may miss some of the nearest, but not
+# among as few records as these. Where it keeps vectors in fewer bits (the default), its scores are estimates.
+V = '/near'
+def vector(like, dims=4, **o): return {'type': 'dense_vector', 'dims': dims, 'similarity': like, 'index_options': {'type': 'flat'}, **o}
+case('index: near', 'PUT', V, {'mappings': {'properties': {
+    'n': {'type': 'integer'}, 'word': {'type': 'text'}, 'kind': {'type': 'keyword'}, 'v': vector('cosine', index_options={'type': 'hnsw'}), 'l': vector('l2_norm'), 'd': vector('dot_product'), 'p': vector('max_inner_product'),
+    'b': vector('cosine', element_type='byte'), 'bl': vector('l2_norm', element_type='byte'), 'bd': vector('dot_product', element_type='byte'), 'bits': vector('l2_norm', 16, element_type='bit'), 'h': vector('cosine', element_type='bfloat16'),
+    'x': {'type': 'dense_vector', 'dims': 4, 'index': False}, 'parts': {'type': 'nested', 'properties': {'v': vector('l2_norm', 2), 'kind': {'type': 'keyword'}, 'm': {'type': 'integer'}}},
+    's': {'type': 'sparse_vector'}, 'rank': {'type': 'rank_feature'}, 'low': {'type': 'rank_feature', 'positive_score_impact': False}, 'topics': {'type': 'rank_features'}}}})
+def pointing(n=150):
+    r = random.Random(11)
+    def some(k=4, wide=1.0): return [round(r.uniform(-wide, wide), 3) for _ in range(k)]
+    def unit(): v = some(); size = math.sqrt(sum(x * x for x in v)); return [x / size for x in v]
+    for i in range(n):
+        d = {'n': i, 'word': ' '.join(r.choices('red fox lamp desk oak box'.split(), k=r.randint(1, 5))), 'kind': r.choice('abc'), 'v': some(), 'l': some(wide=5), 'd': unit(), 'p': some(wide=3), 'b': [r.randint(-128, 127) for _ in range(4)], 'bl': [r.randint(-9, 9) for _ in range(4)],
+             'bd': [r.randint(-128, 127) for _ in range(4)], 'bits': [r.randint(-128, 127), r.randint(-128, 127)], 'h': some(), 'x': some(), 'parts': [{'v': some(2), 'kind': r.choice('ab'), 'm': r.randint(0, 9)} for _ in range(r.randint(0, 3))],
+             's': {t: round(r.uniform(0.1, 4), 2) for t in r.sample(['red', 'blue', 'dot.ted', 'green', 'gray'], r.randint(1, 4))}, 'rank': r.randint(1, 500), 'low': round(r.uniform(0.5, 90), 2), 'topics': {t: r.randint(1, 60) for t in r.sample('news food art'.split(), r.randint(1, 3))}}
+        for k in r.sample(list(d), r.choice([0, 0, 2])): d.pop(k) if k != 'n' else None
+        yield d
+case('doc: near', 'POST', f'{V}/_bulk?refresh=true', lines(*(x for d in pointing() for x in ({'index': {'_id': str(d['n'])}}, d))), bulk, NDJSON)
+case('index: GET near', 'GET', f'{V}/_mapping', None, lambda r: r['near']['mappings'])
+def near(name, body, get=whole, **kw): case(f'near: {name}', 'POST', f'{V}/_search', {'size': 12, '_source': False, 'track_total_hits': True, **body}, get, **kw)
+at = [0.2, -0.5, 0.9, 0.1]
+def knn(field='v', v=at, k=12, **o): return {'field': field, 'query_vector': v, 'k': k, 'num_candidates': 150, **o}
+red, a = {'match': {'word': 'red'}}, {'term': {'kind': 'a'}}
+for f, v in (('v', at), ('l', at), ('d', [0.5, 0.5, 0.5, 0.5]), ('p', at), ('b', [1, -100, 27, 5]), ('bl', [1, -3, 2, 5]), ('bd', [1, -100, 27, 5]), ('bits', [17, -5]), ('h', at)):
+    near(f'knn on {f}', {'knn': knn(f, v)}); near(f'every {f}', {'query': {'dense_vector': {'field': f, 'query_vector': v}}})
+for like in ('cosine', 'dot_product', 'l2_norm', 'max_inner_product'): near(f'by {like}', {'query': {'dense_vector': {'field': 'x', 'query_vector': at, 'similarity_function': like}}})
+near('knn, as a query', {'query': {'knn': knn(boost=2.5, _name='it')}}); near('knn, as a query, only a field and a vector', {'query': {'knn': {'field': 'v', 'query_vector': at}}, 'size': 7}); near('knn, as a query on a flat field', {'query': {'knn': {'field': 'l', 'query_vector': at}}, 'size': 7})
+near('knn, as text', {'knn': knn('l', 'PoAAAL8AAAA/gAAAPgAAAA==')}); near('knn, as hex', {'knn': knn('b', '019c1b05')})
+near('knn with a filter', {'knn': knn(filter=a)}); near('knn with filters', {'knn': knn(filter=[red, {'range': {'n': {'lt': 99}}}])}); near('knn, as a query with a filter', {'query': {'knn': knn(filter={'bool': {'must_not': [a]}})}})
+near('knn that few are near enough for', {'knn': knn(similarity=0.8)}); near('knn, l2_norm that few are near enough for', {'knn': knn('l', similarity=3.0)}); near('knn, bits that few are near enough for', {'knn': knn('bits', [17, -5], similarity=6)})
+near('knn with words', {'query': red, 'knn': knn(k=20, boost=0.7)}); near('knn, two of them', {'query': red, 'knn': [knn(k=5, boost=2), knn('l', k=9, _name='l')]}); near('knn in a bool', {'query': {'bool': {'must': [red], 'should': [{'knn': knn(k=30)}], 'filter': [{'knn': knn('l', k=60)}]}}})
+near('knn, sorted', {'knn': knn(k=30), 'sort': [{'n': 'desc'}], 'track_scores': True}); near('knn with post_filter', {'knn': knn(k=30), 'post_filter': a}); near('knn, min_score', {'query': red, 'knn': knn(), 'min_score': 1.4}); near('knn, pages', {'knn': knn(k=20), 'from': 15, 'size': 9})
+# With [inner_hits] Elasticsearch shows any record with the same kind, whether it was found or not.
+near('knn, collapse', {'knn': knn(k=50), 'collapse': {'field': 'kind'}}); near('knn, rescore', {'query': red, 'rescore': {'window_size': 40, 'query': {'rescore_query': {'knn': knn(k=40)}, 'rescore_query_weight': 3}}})
+near('knn, aggregations', {'knn': knn(k=40), 'size': 0, 'aggs': {'kinds': {'terms': {'field': 'kind'}, 'aggs': {'n': {'avg': {'field': 'n'}}}}, 'near': {'filter': {'knn': knn('l', k=25)}, 'aggs': {'n': {'stats': {'field': 'n'}}}}}}, aggs)
+near('knn on a field that is not there', {'knn': knn('nope')}); near('knn, k over num_candidates', {'knn': knn(k=151)}); near('knn, k of 0', {'knn': knn(k=0)}); near('knn, too many candidates', {'knn': knn(num_candidates=10001)}); near('knn, too few numbers', {'knn': knn(v=[1, 2])}); near('knn on words', {'knn': knn('word')}); near('knn on what is not indexed', {'knn': knn('x')})
+near('knn, no size', {'knn': knn(v=[0, 0, 0, 0])}); near('knn, bytes too large', {'knn': knn('b', [1, 2, 3, 128])}); near('knn, bytes with decimals', {'knn': knn('b', [1, 2, 3, 1.5])}); near('knn, unknown option', {'knn': knn(nope=1)}); near('knn, no vector', {'knn': {'field': 'v'}}); near('knn, unit vectors only', {'knn': knn('d')})
+near('knn, models', {'knn': {'field': 'v', 'k': 5, 'num_candidates': 9, 'query_vector_builder': {'text_embedding': {'model_id': 'm', 'model_text': 'red'}}}}, supported=False)
+def part_near(**o): return knn('parts.v', [0.3, -0.4], **o)
+near('nested knn', {'knn': part_near()}); near('nested knn, inner_hits', {'knn': part_near(inner_hits={'size': 2, '_source': False, 'fields': ['parts.kind']})}); near('nested knn, about the objects', {'knn': part_near(filter={'term': {'parts.kind': 'a'}}, inner_hits={'_source': False})})
+near('nested knn, about the records', {'knn': part_near(filter=red)}); near('nested knn, about both', {'knn': part_near(filter=[red, {'range': {'parts.m': {'gte': 5}}}])}); near('nested knn, as a query', {'query': {'nested': {'path': 'parts', 'query': {'knn': part_near()}, 'score_mode': 'max', 'inner_hits': {'_source': False}}}})
+near('nested dense_vector', {'query': {'nested': {'path': 'parts', 'query': {'dense_vector': {'field': 'parts.v', 'query_vector': [0.3, -0.4]}}, 'score_mode': 'avg'}}})
+near('sparse_vector', {'query': {'sparse_vector': {'field': 's', 'query_vector': {'red': 1.5, 'dot.ted': 0.3, 'nope': 2}, 'boost': 2}}}); near('sparse_vector and words', {'query': {'bool': {'should': [red, {'sparse_vector': {'field': 's', 'query_vector': {'blue': 0.7}}}]}}}); near('a token of a sparse_vector', {'query': {'term': {'s': {'value': 'blue'}}}})
+for how in ({}, {'saturation': {'pivot': 40}}, {'saturation': {}}, {'log': {'scaling_factor': 3}}, {'sigmoid': {'pivot': 50, 'exponent': 0.7}}, {'linear': {}}): near(f'rank_feature {json.dumps(how)}', {'query': {'rank_feature': {'field': 'rank', **how}}})
+near('rank_feature, less is better', {'query': {'rank_feature': {'field': 'low', 'saturation': {'pivot': 9}}}}); near('rank_feature, less is better, log', {'query': {'rank_feature': {'field': 'low', 'log': {'scaling_factor': 3}}}}); near('rank_features', {'query': {'rank_feature': {'field': 'topics.art', 'boost': 3}}})
+near('rank_feature beside words', {'query': {'bool': {'must': [red], 'should': [{'rank_feature': {'field': 'rank', 'boost': 0.4}}]}}}); near('distance_feature', {'query': {'distance_feature': {'field': 'n', 'origin': 50, 'pivot': '9'}}})
+for f in ('v', 'bits', 's', 'rank', 'topics', 'parts.v'): near(f'exists {f}', {'query': {'exists': {'field': f}}}); near(f'term on {f}', {'query': {'term': {f: 1}}}); near(f'terms of {f}', {'size': 0, 'aggs': {'x': {'terms': {'field': f}}}}, aggs); near(f'sorted by {f}', {'sort': [f]})
+case('near: mapping of fields', 'GET', f'{V}/_field_caps?fields=v,x,bits,s,rank,topics', None, lambda r: r['fields'])
+# What a record shows of its vectors. (Elasticsearch keeps the weights of a sparse_vector in fewer digits, and shows those.)
+few = {'query': {'terms': {'n': [3, 4, 5]}}, 'sort': ['n']}
+def shows(name, body, **kw): case(f'near: {name}', 'POST', f'{V}/_search', {**few, **body}, lambda r: [{'_source': {k: v for k, v in h.get('_source', {}).items() if k != 's'}, 'fields': h.get('fields')} for h in r['hits']['hits']], **kw)
+shows('what a record shows', {}); shows('with its vectors', {'_source': {'exclude_vectors': False}}); shows('one vector', {'_source': ['v', 'n', 'parts.v']}); shows('one of them, as includes', {'_source': {'includes': ['v'], 'exclude_vectors': True}}); shows('all but', {'_source': {'excludes': ['v', 'topics'], 'exclude_vectors': False}})
+shows('fields', {'fields': ['v', 'b', 'bits', 'h', 'x', 'parts.v', 'rank', 'topics'], '_source': False}); shows('docvalue_fields', {'docvalue_fields': ['v', 'b', 'bits', 'x', {'field': 'l', 'format': 'binary'}], '_source': False})
+case('near: a record', 'GET', f'{V}/_doc/3', None, lambda r: sorted(r['_source'])); case('near: a record with its vectors', 'GET', f'{V}/_doc/3?_source_exclude_vectors=false', None, lambda r: {k: v for k, v in r['_source'].items() if k != 's'})
+# Records that can't be, and those that change.
+for name, d in {'too few numbers': {'v': [1, 2]}, 'too many': {'v': [1, 2, 3, 4, 5]}, 'text': {'v': 'red'}, 'an object': {'v': {'a': 1}}, 'no size': {'v': [0, 0, 0, 0]}, 'two of them': {'v': [[1, 2, 3, 4], [1, 2, 3, 4]]}, 'not of length 1': {'d': [1, 1, 1, 1]}, 'a byte too large': {'b': [1, 2, 3, 200]}, 'a byte with decimals': {'b': [1, 2, 3, 0.5]},
+                'a negative weight': {'s': {'a': -1}}, 'weights in a list': {'s': [1]}, 'a rank of 0': {'rank': 0}, 'two ranks': {'rank': [1, 2]}, 'a rank that is text': {'rank': 'x'}, 'topics that are text': {'topics': {'a': 'x'}}}.items(): case(f'near: {name}', 'PUT', f'{V}/_doc/bad', d)
+case('near: a list of a list, of one', 'PUT', f'{V}/_doc/one?refresh=true', {'n': 1000, 'v': None, 'l': 'QKAAAEDAAABA4AAAQQAAAA=='}, written)
+# The vector of another record, and ways to put searches inside each other.
+def theirs(id='7', path='v', index='near'): return {'lookup': {'index': index, 'id': id, 'path': path}}
+def like(**o): return {'field': 'v', 'query_vector_builder': theirs(**o), 'k': 9, 'num_candidates': 150}
+near('like another', {'knn': like()}); near('like another, as a query', {'query': {'knn': like(id='8')}}); near('like one that is not there', {'knn': like(id='nope')}); near('like a field that is not there', {'knn': like(path='nope')}); near('like one of an index that is not there', {'knn': like(index='nope')})
+standard = {'standard': {'query': red}}
+nearest = {'knn': knn(k=15)}
+near('retriever standard', {'retriever': {'standard': {'query': red, 'filter': a, 'min_score': 0.3, '_name': 'it'}}}); near('retriever standard, sorted', {'retriever': {'standard': {'query': red, 'sort': [{'n': 'desc'}], 'search_after': [90]}}}); near('retriever standard, collapse', {'retriever': {'standard': {'query': red, 'collapse': {'field': 'kind'}}}})
+near('retriever knn', {'retriever': nearest}); near('retriever knn, aggregations', {'retriever': nearest, 'aggs': {'x': {'terms': {'field': 'kind'}}}}, lambda r: [whole(r), aggs(r)])
+near('retriever rescorer', {'retriever': {'rescorer': {'retriever': standard, 'rescore': {'window_size': 20, 'query': {'rescore_query': {'knn': knn(k=30)}, 'query_weight': 0.5}}}}}); near('retriever rescorer over knn', {'retriever': {'rescorer': {'retriever': nearest, 'rescore': {'window_size': 12, 'query': {'rescore_query': red}}}}, 'aggs': {'x': {'terms': {'field': 'kind'}}}}, lambda r: [whole(r), aggs(r)])
+near('retriever rescorer, too large a size', {'retriever': {'rescorer': {'retriever': standard, 'rescore': {'window_size': 5, 'query': {'rescore_query': a}}}}, 'size': 6})
+near('retriever pinned', {'retriever': {'pinned': {'ids': ['3', '99', 'nope', '8'], 'retriever': standard}}, 'size': 9}); near('retriever pinned over knn', {'retriever': {'pinned': {'docs': [{'_index': 'near', '_id': '14'}], 'retriever': nearest}}, 'size': 9, 'from': 1}); near('query pinned', {'query': {'pinned': {'ids': ['3', '99', '8'], 'organic': red}}})
+near('retriever and a query', {'retriever': standard, 'query': red}); near('retriever, unknown', {'retriever': {'nope': {}}}); near('retriever, unknown option', {'retriever': {'standard': {'nope': 1}}}); near('retriever knn without k', {'retriever': {'knn': {'field': 'v', 'query_vector': at, 'num_candidates': 9}}})
+# The names of what matched, inside a retriever and inside a list; scores in a list; and how many a `knn` gets that doesn't say it.
+called = lambda k: {'match': {'word': {'query': 'red', '_name': 'own'}}} if k == 'match' else {'term': {'kind': {'value': 'a', '_name': 'own'}}} if k == 'term' else {'knn': knn(k=30, _name='own')}
+for k in ('match', 'term', 'knn'):
+    for name, more in {'': {}, ', with a filter': {'filter': a}, ', with a name': {'_name': 'it'}, ', with both': {'filter': a, '_name': 'it'}}.items():
+        one = {'standard': {'query': called(k), **more}}; near(f'name of {k} in a retriever{name}', {'retriever': one}); near(f'name of {k} in a list{name}', {'retriever': {'pinned': {'ids': ['3'], 'retriever': one, 'rank_window_size': 20}}})
+def listed(r, size=12, **o): return {'rescorer': {'retriever': r, 'rescore': {'window_size': size, 'query': {'rescore_query': {'term': {'kind': 'zz'}}}}, **o}}
+def pinned(r, **o): return {'pinned': {'ids': ['3', '4'], 'retriever': r, 'rank_window_size': 12, **o}}
+for name, r in {'only a filter': {'standard': {'filter': a}}, 'two filters': {'standard': {'filter': [a, red]}}, 'only a min_score': {'standard': {'min_score': 0.5}}, 'nothing': {'standard': {}}, 'a filter as a query': {'standard': {'query': {'bool': {'filter': a}}}}, 'nearest': {'standard': {'query': {'knn': {'field': 'v', 'query_vector': at, 'num_candidates': 150}}}}}.items():
+    near(f'pinned over {name}', {'retriever': pinned(r), 'size': 5}); near(f'rescorer over {name}', {'retriever': listed(r), 'size': 3}); near(f'rescorer over {name}, second page', {'retriever': listed(r), 'from': 2})
+near('a list and a post_filter with inner_hits', {'retriever': listed({'standard': {'query': {'nested': {'path': 'parts', 'query': {'exists': {'field': 'parts.v'}}, 'inner_hits': {'_source': False}}}}}), 'post_filter': a, 'size': 3})
+near('pinned, multiplied', {'retriever': {'rescorer': {'retriever': pinned(standard), 'rescore': {'window_size': 9, 'query': {'rescore_query': {'match_all': {}}, 'query_weight': 9, 'score_mode': 'multiply'}}}}})
+case('knn with a search_type', 'POST', f'{V}/_search?search_type=query_then_fetch', {'knn': knn()}); case('no such search_type', 'POST', f'{V}/_search?search_type=nope', {})
+for f, v in {'v': '010203fe', 'l': '0102', 'b': '010203fe', 'h': '01020304', 'x': '010203fe'}.items(): near(f'knn, {f} in pairs of letters', {'knn': knn(f, v)})
+for f in ('v', 'l', 'p', 'h', 'x'): case(f'near: too long a vector for {f}', 'PUT', f'{V}/_doc/bad', {f: [3e19, 1, 1, 1]})
+# Now that some records change. (Elasticsearch counts the old ones for the scores of words until they're cleaned up.)
+case('near: change something else', 'POST', f'{V}/_update/3?refresh=true', {'doc': {'kind': 'z'}}, written); near('it still has its vector', {'knn': knn(filter={'term': {'kind': 'z'}}), 'fields': ['v']}); case('near: change the vector', 'POST', f'{V}/_update/3?refresh=true', {'doc': {'v': at}}, written); near('it is the nearest now', {'knn': knn(k=1), 'fields': ['v']})
+case('near: change those with a word', 'POST', f'{V}/_update_by_query?refresh=true', {'query': red}, lambda r: [r['updated'], r['failures']]); near('they still have their vectors', {'knn': knn(k=30)})
+for name, q in {'force merge': 'max_num_segments=1', 'force merge, only deleted': 'only_expunge_deletes=true', 'force merge, both': 'only_expunge_deletes=true&max_num_segments=1', 'force merge, not a number': 'max_num_segments=x', 'force merge, as it likes': ''}.items(): case(name, 'POST', f'{V}/_forcemerge?{q}', None, lambda r: r['_shards']['failed'])
+near('after a force merge', {'knn': knn(k=30)}); near('after a force merge, words', {'query': red}, total); case('force merge of an index that is not there', 'POST', '/nope/_forcemerge')
+# An index of its own for ways to define them.
+D = '/type-dense'
+def defined(name, **f): case(f'index: dense_vector, {name}', 'PUT', D, {'mappings': {'properties': {'f': {'type': 'dense_vector', **f}}}}); case(f'index: dense_vector, {name}, shown', 'GET', f'{D}/_mapping', None, lambda r: r['type-dense']['mappings']); case(f'index: dense_vector, {name}, gone', 'DELETE', D)
+defined('alone'); defined('dims', dims=3); defined('many dims', dims=768); defined('bytes', dims=3, element_type='byte'); defined('bits', dims=16, element_type='bit'); defined('bits, not whole bytes', dims=7, element_type='bit'); defined('too many dims', dims=4097); defined('no such similarity', dims=3, similarity='nope'); defined('no such element_type', dims=3, element_type='nope'); defined('not indexed', dims=3, index=False)
+defined('not indexed, with a similarity', dims=3, index=False, similarity='cosine'); defined('hnsw', dims=3, index_options={'type': 'hnsw', 'm': 5}); defined('merged there', dims=3, index_options={'type': 'hnsw', 'on_disk_merge': True}); defined('merged there, not a boolean', dims=3, index_options={'type': 'flat', 'on_disk_merge': 'x'}); defined('flat with m', dims=3, index_options={'type': 'flat', 'm': 5}); defined('no such index_options', dims=3, index_options={'type': 'nope'}); defined('bbq_disk', dims=128, index_options={'type': 'bbq_disk'}); defined('unknown option', dims=3, nope=1)
+case('index: dense_vector found by itself', 'PUT', f'{D}/_doc/1', {'v': [0.5] * 128, 'few': [0.5] * 127, 'whole': [1] * 128}, written); case('index: dense_vector found by itself, shown', 'GET', f'{D}/_mapping', None, lambda r: r['type-dense']['mappings'])
+case('index: dims cannot change', 'PUT', f'{D}/_mapping', {'properties': {'v': {'type': 'dense_vector', 'dims': 5}}}); case('index: more vectors', 'PUT', f'{D}/_mapping', {'properties': {'w': {'type': 'dense_vector'}}}); case('doc: the first says how long they are', 'PUT', f'{D}/_doc/2', {'w': [1, 2, 3]}, written); case('doc: the next has to be as long', 'PUT', f'{D}/_doc/3', {'w': [1, 2]}); case('index: how long they are', 'GET', f'{D}/_mapping/field/w', None, lambda r: r['type-dense']['mappings']['w']['mapping'])
+# A vector as text is a single value, so it can be copied to other fields.
+case('index: dense_vector, to try others', 'DELETE', D); case('index: dense_vector with copy_to', 'PUT', D, {'mappings': {'properties': {'a': {'type': 'dense_vector', 'dims': 3, 'copy_to': ['b', 'o.b']}, 'b': {'type': 'dense_vector', 'dims': 3}, 'o': {'properties': {'b': {'type': 'dense_vector', 'dims': 3}}}, 'bits': {'type': 'dense_vector', 'element_type': 'bit', 'dims': 24}}}})
+for what, d in (('text', {'a': 'P4AAAEAAAABAQAAA', 'o': {'x': 1}}), ('twice', {'a': 'P4AAAEAAAABAQAAA', 'b': 'QIAAAECgAABAwAAA'}), ('a list', {'a': [1, 2, 3]}), ('text for bits', {'bits': 'Af4D'}), ('letters for bits', {'bits': '01fe03'}), ('too few bits', {'bits': '01'})): case(f'doc: a vector that is copied, {what}', 'PUT', f'{D}/_doc/{what.replace(" ", "-")}?refresh=true', d, written)
+case('vectors that were copied', 'POST', f'{D}/_search', {'query': {'ids': {'values': ['text', 'text-for-bits', 'letters-for-bits']}}, 'sort': ['_doc'], 'fields': ['*'], '_source': {'exclude_vectors': False}}, lambda r: sorted(([h['_id'], h['_source'], h.get('fields')] for h in r['hits']['hits']), key=lambda h: h[0]))
+case('vectors that were copied, near', 'POST', f'{D}/_search', {'knn': {'field': 'o.b', 'query_vector': [1, 2, 3], 'k': 3}}, lambda r: [h['_id'] for h in r['hits']['hits']]); case('vectors that were copied, in the record', 'GET', f'{D}/_doc/text?_source_exclude_vectors=false', None, lambda r: r['_source']); case('vectors that were copied, changed', 'POST', f'{D}/_update/text', {'doc': {'y': 1}})
+
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks sv-1 sv-2 sv-3 sv-4'.split() + ['type-' + t for t in 'search-as-you-type dense-vector'.split()]
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type'.split()
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
@@ -874,7 +981,7 @@ def run(c):
     out = {}
     for name, method, path, body, get, ctype, _ in CASES:
         s, r = c(method, path, body, ctype)
-        if s >= 400: out[name] = {'status': s, 'error': (r.get('error') if isinstance(r, dict) else r) or method}; continue
+        if s >= 400: out[name] = {'status': s, 'error': (r.get('error') or r if isinstance(r, dict) else r) or method}; continue
         try: out[name] = {'status': s, 'answer': get(r)}
         except (KeyError, TypeError, IndexError) as e: out[name] = {'status': s, 'answer': f'missing from the response: {e!r}'}
     for i in INDEXES: c('DELETE', f'/{i}')

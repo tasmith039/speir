@@ -4,16 +4,23 @@
 //! companion that says which object each value came from. The index first finds records that meet every condition
 //! somewhere, then each of those is checked object by object.
 use crate::look::{Look, See};
+use std::collections::HashMap;
 use std::ops::Bound;
 use std::sync::Arc;
+use tantivy::index::SegmentId;
 use tantivy::columnar::{Column, StrColumn, TermOrdHit};
 use tantivy::query::{EnableScoring, Explanation, Query, Scorer, Weight};
 use tantivy::schema::IndexRecordOption;
-use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError, Term};
+use tantivy::{DocId, DocSet, Score, Searcher, SegmentReader, TERMINATED, TantivyError, Term};
 
 /// A field's column, and the column that says which object each value came from.
 #[derive(Clone, Debug)]
 pub struct Place { pub values: String, pub objects: String }
+
+/// Some records, by segment.
+#[derive(Clone, Debug)]
+pub struct Among(Arc<HashMap<SegmentId, Vec<DocId>>>);
+impl Among { pub fn new(searcher: &Searcher, all: &crate::search::Matches) -> Self { Among(Arc::new(searcher.segment_readers().iter().zip(all).map(|(r, docs)| (r.segment_id(), docs.iter().collect())).collect())) } }
 
 #[derive(Clone, Debug)]
 pub enum Test {
@@ -35,6 +42,20 @@ pub enum Test {
     /// Something that looks at the values itself, given the column that says which object each is from. What it finds is
     /// multiplied by the number.
     Look(Arc<dyn Look>, String, f32),
+    /// Whether it's in one of these records.
+    Record(Among),
+}
+
+impl Test {
+    /// The same test, where what's looked at scores so many times as much.
+    pub fn times(&self, more: f32) -> Test {
+        match self { Test::Look(look, objects, n) => Test::Look(look.clone(), objects.clone(), n * more), Test::Every(t) => Test::Every(t.iter().map(|t| t.times(more)).collect()), t => t.clone() }
+    }
+    /// The same test, for showing which objects are like what was asked for: see `Look::wide`.
+    pub fn wide(&self) -> Test {
+        let all = |t: &[Test]| t.iter().map(Test::wide).collect();
+        match self { Test::Look(look, _, more) if let Some(t) = look.wide() => t.times(*more), Test::Every(t) => Test::Every(all(t)), Test::AtLeast(n, t) => Test::AtLeast(*n, all(t)), Test::Worth(t, s) => Test::Worth(Box::new(t.wide()), *s), t => t.clone() }
+    }
 }
 
 /// What a record scores for the objects that match.
@@ -120,6 +141,7 @@ enum Check {
     Not(Box<Check>),
     Worth(Box<Check>, f32),
     Look(Box<dyn See>, Column<i64>, f32),
+    Record(Among, SegmentId),
 }
 fn within<T: PartialOrd>(v: T, ranges: &[(Bound<T>, Bound<T>)]) -> bool {
     ranges.iter().any(|(low, high)| (match low { Bound::Included(x) => v >= *x, Bound::Excluded(x) => v > *x, Bound::Unbounded => true }) && (match high { Bound::Included(x) => v <= *x, Bound::Excluded(x) => v < *x, Bound::Unbounded => true }))
@@ -161,6 +183,7 @@ impl Check {
             Test::AtLeast(n, t) => Check::AtLeast(*n, all(t)?),
             Test::Not(t) => Check::Not(Box::new(Check::open(t, reader)?)),
             Test::Look(look, objects, times) => match (look.open(reader)?, fast.column_opt(objects)?) { (Some(see), Some(o)) => Check::Look(see, o, *times), _ => Check::Never },
+            Test::Record(among) => Check::Record(among.clone(), reader.segment_id()),
             Test::Worth(t, score) => Check::Worth(Box::new(Check::open(t, reader)?), *score),
         })
     }
@@ -178,6 +201,7 @@ impl Check {
             Check::Not(c) => !c.passes(doc, object),
             Check::Worth(c, _) => c.passes(doc, object),
             Check::Look(..) => self.seen(doc, object).is_some(),
+            Check::Record(among, segment) => among.0.get(segment).is_some_and(|docs| docs.binary_search(&doc).is_ok()),
         }
     }
     fn seen(&self, doc: DocId, object: i64) -> Option<f64> { let Check::Look(see, objects, _) = self else { return None }; see.see(doc, &|i| objects.values_for_doc(doc).nth(i) == Some(object)) }

@@ -10,6 +10,23 @@ use std::sync::Arc;
 /// Elasticsearch's own fields, as it describes them: name, type, whether it can be searched, and aggregated.
 const METADATA: [(&str, &str, bool, bool); 16] = [("_id", "_id", true, false), ("_index", "_index", true, true), ("_source", "_source", false, false), ("_routing", "_routing", true, false), ("_ignored", "_ignored", true, true), ("_version", "_version", false, true), ("_seq_no", "_seq_no", true, true), ("_field_names", "_field_names", true, false), ("_nested_path", "_nested_path", true, false), ("_doc_count", "integer", false, false), ("_tier", "keyword", true, true), ("_index_mode", "_index_mode", true, true), ("_feature", "_feature", false, false), ("_ignored_source", "_ignored_source", false, false), ("_inference_fields", "_inference_fields", false, false), ("_data_stream_timestamp", "_data_stream_timestamp", false, false)];
 
+/// Fields that every record has, which only their names are shown of.
+const OWN: [&str; 16] = ["_data_stream_timestamp", "_doc_count", "_feature", "_field_names", "_id", "_ignored", "_ignored_source", "_index", "_index_mode", "_inference_fields", "_nested_path", "_routing", "_seq_no", "_source", "_tier", "_version"];
+/// The definitions of some of an index's fields, each under its full name.
+pub fn field_mappings(m: &Mapping, names: &[&str]) -> Value {
+    fn walk(v: &Value, path: &str, names: &[&str], out: &mut Map<String, Value>) {
+        for (k, def) in ["properties", "fields"].iter().filter_map(|k| v[*k].as_object()).flatten() {
+            let path = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+            let field = def.get("type").is_some_and(|t| t != "object" && t != "nested");
+            if field && names.iter().any(|n| glob(n, &path)) { out.insert(path.clone(), json!({"full_name": path, "mapping": {k.as_str(): def}})); }
+            walk(def, &path, names, out);
+        }
+    }
+    let mut out: Map<String, Value> = OWN.iter().filter(|o| names.iter().any(|n| glob(n, o))).map(|o| (o.to_string(), json!({"full_name": o, "mapping": {}}))).collect();
+    walk(&m.json, "", names, &mut out);
+    out.into()
+}
+
 /// The fields of some indexes together: where a field's type isn't the same in all of them, each type says where it is.
 pub fn field_caps(of: &[(String, Arc<Mapping>)], patterns: &[&str], filters: &[&str], types: &[&str], unmapped: bool) -> Res<Value> {
     if let Some(f) = filters.iter().find(|f| !["+metadata", "-metadata", "-nested", "-parent", "-multifield"].contains(f)) { return Err(EsError::bad(format!("Unknown field caps filter [{f}]"))) }
@@ -59,7 +76,8 @@ fn caps(m: &Mapping, patterns: &[&str], filters: &[&str], types: &[&str]) -> Map
             let ty = match &f.ty { Type::Keyword { .. } => "keyword", _ => f.type_name() };
             if !of_type(ty) || has("-nested") && f.nested.is_some() || has("-multifield") && f.parent.is_some() && name == f.path { continue }
             let text = f.kind() == Kind::Text;
-            add(&mut out, &name, ty, false, f.slot.is_some(), !text && f.ty != Type::Binary && f.kind() != Kind::Completion && f.doc_values);
+            let vector = f.space().is_some() || matches!(f.ty, Type::Feature { .. } | Type::Features { .. });
+            add(&mut out, &name, ty, false, f.space().map_or(f.slot.is_some(), |s| s.indexed), !vector && !text && f.ty != Type::Binary && f.kind() != Kind::Completion && f.doc_values);
             if let Some(o) = m.definition(&f.path)["meta"].as_object() { out[&name][ty]["meta"] = o.iter().map(|(k, v)| (k.clone(), json!([v]))).collect::<Map<_, _>>().into() }
             if has("-parent") { continue }
             for (end, _) in name.match_indices('.') {

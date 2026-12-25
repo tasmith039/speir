@@ -7,6 +7,18 @@ a = argparse.ArgumentParser(description=__doc__); a.add_argument('--rounds', typ
 r, confirmed, unsure, refused, writes = random.Random(1), {}, {}, 0, 0  # id -> value (None: deleted)
 fields = [5]  # How many different extra fields records may have: it grows, so the index has to be rebuilt with more room.
 
+def place(k, v): return [*map(float, k.split('-')), float(v), 1.0]  # Every record has a place of its own.
+def merger(stop):
+    """Puts the files together all the time, also while there are writes."""
+    c = Client(server.port)
+    while not stop.is_set():
+        try: status, answer = c('POST', '/crash/_forcemerge?' + r.choice(['max_num_segments=1', 'max_num_segments=3', 'only_expunge_deletes=true'])); assert status == 200, answer
+        except OSError: return
+        except Exception as e:
+            if type(e).__module__ == 'http.client': return
+            raise
+        time.sleep(r.uniform(0, .3))
+
 def writer(n, stop):
     """Each writer has its own ids, so the last confirmed value of each is known. One in flight at the kill may or may not survive."""
     global writes, refused
@@ -14,7 +26,7 @@ def writer(n, stop):
     while not stop.is_set():
         i += 1
         batch = {f'{n}-{r.randrange(400)}': r.choice([None, i, i, i]) for _ in range(r.choice([1, 1, 20, 300]))}
-        body = ''.join(json.dumps({'delete': {'_id': k}}) + '\n' if v is None else json.dumps({'index': {'_id': k}}) + '\n' + json.dumps({'v': v, 'text': f'word{v} ' * 50, **({f'new{r.randrange(fields[0])}': f'x{v}'} if r.random() < 0.02 else {})}) + '\n' for k, v in batch.items())
+        body = ''.join(json.dumps({'delete': {'_id': k}}) + '\n' if v is None else json.dumps({'index': {'_id': k}}) + '\n' + json.dumps({'v': v, 'text': f'word{v} ' * 50, 'at': place(k, v), **({f'new{r.randrange(fields[0])}': f'x{v}'} if r.random() < 0.02 else {})}) + '\n' for k, v in batch.items())
         for k, v in batch.items(): unsure.setdefault(k, set()).add(v)
         try: status, answer = server.client('POST', '/crash/_bulk' + r.choice(['', '', '?refresh=true']), body, NDJSON)
         except OSError: return
@@ -66,7 +78,7 @@ def check_swap(n):
 
 server = Server(a.binary).start()
 # The analyzer makes every new field commit first, also while the log is being read back.
-server.client('PUT', '/crash', {'mappings': {'properties': {'v': {'type': 'integer'}, 'text': {'type': 'text', 'analyzer': 'english'}}}})
+server.client('PUT', '/crash', {'mappings': {'properties': {'v': {'type': 'integer'}, 'text': {'type': 'text', 'analyzer': 'english'}, 'at': {'type': 'dense_vector', 'dims': 4, 'similarity': 'l2_norm'}}}})
 lost = 0
 def failed(e):
     global lost
@@ -74,7 +86,7 @@ def failed(e):
 threading.excepthook = failed  # Otherwise a writer that finds something wrong only stops.
 for n in range(a.rounds):
     fields[0] += 6
-    stop = threading.Event(); threads = [threading.Thread(target=writer, args=(w, stop)) for w in range(4)] + [threading.Thread(target=swapper, args=(stop,))]
+    stop = threading.Event(); threads = [threading.Thread(target=writer, args=(w, stop)) for w in range(4)] + [threading.Thread(target=t, args=(stop,)) for t in (swapper, merger)]
     for t in threads: t.start()
     time.sleep(r.uniform(0.05, 2.5)); server.process.send_signal(signal.SIGKILL); server.process.wait(); stop.set()
     for t in threads: t.join()
@@ -89,6 +101,9 @@ for n in range(a.rounds):
     assert server.client('POST', '/crash/_search', {'query': {'exists': {'field': 'v'}}, 'size': 0})[1]['hits']['total']['value'] == sum(v is not None for v in confirmed.values())
     alive = {k for k, v in confirmed.items() if v is not None}
     s, d = server.client('POST', '/crash/_search', {'size': 10000, '_source': False}); found = [h['_id'] for h in d['hits']['hits']]
+    for k in r.sample(sorted(alive), min(30, len(alive))):
+        d = server.client('POST', '/crash/_search', {'knn': {'field': 'at', 'query_vector': place(k, confirmed[k]), 'k': 1, 'num_candidates': 9}, '_source': {'exclude_vectors': False}})[1]['hits']['hits']
+        if [(h['_id'], h['_score'], h['_source']['at']) for h in d] != [(k, 1.0, place(k, confirmed[k]))]: lost += 1; print(f'round {n}: the nearest to {k} is {d}')
     if len(found) != len(set(found)) or set(found) != alive: lost += 1; print(f'round {n}: search finds {len(found)} records ({len(set(found))} different), expected {len(alive)}')
 server.stop(); print(f'{writes - refused} confirmed writes and {current} swaps of an index, {a.rounds} kills, {lost} problems' + f' ({refused} writes refused: too many fields)' * (refused > 0)); server.__exit__()
 raise SystemExit(lost > 0)

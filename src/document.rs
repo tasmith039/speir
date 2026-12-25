@@ -2,7 +2,9 @@
 use crate::analysis::join_values;
 use crate::dates;
 use crate::error::{EsError, Res};
+use crate::features;
 use crate::mapping::*;
+use crate::vectors::{Element, Space, Wrong};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -12,11 +14,14 @@ use tantivy::schema::Schema;
 impl Mapping {
     /// Parse a record. When it has fields the mapping doesn't, the second value is what to add to the mapping before
     /// parsing it again.
-    pub fn document(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<(TantivyDocument, Option<Value>)> {
+    pub fn document(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<(TantivyDocument, Option<Value>)> { self.parsed(schema, id, routing, source, false) }
+    /// The same for a record that was accepted before. Fields may since have been told to copy what it has to others that can't take it.
+    pub fn accepted(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<TantivyDocument> { Ok(self.parsed(schema, id, routing, source, true)?.0) }
+    fn parsed(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value, before: bool) -> Res<(TantivyDocument, Option<Value>)> {
         let Some(obj) = source.as_object() else { return Err(EsError::doc("the record must be a JSON object")) };
         if obj.contains_key("_doc_count") { return Err(EsError::unsupported("[_doc_count] in a record")) }
         if let Some(k) = obj.keys().find(|k| METADATA.contains(&k.as_str())) { return Err(EsError::doc(format!("Field [{k}] is a metadata field and cannot be added inside a document. Use the index API request parameters."))) }
-        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), words: Default::default(), object: None, counts: Default::default(), ignored: Default::default() };
+        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), words: Default::default(), object: None, counts: Default::default(), ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
         p.object(obj, "", &self.json, dynamic_of(&self.json, Dynamic::True)?)?;
         for (path, values) in &p.texts {
             let def = self.own(path).expect("texts are of mapped fields");
@@ -25,6 +30,10 @@ impl Mapping {
             if let Some(l) = &def.lengths { p.doc.add_text(schema.get_field(l)?, "") }
         }
         for (slot, words) in &p.words { let f = schema.get_field(slot)?; for w in words { p.doc.add_text(f, w) } }
+        for (path, (_, words)) in std::mem::take(&mut p.weights) {
+            let def = self.own(&path).expect("weights are of mapped fields");
+            if words.is_empty() { if def.nested.is_none() { p.names.insert(wordless(&path)); } } else { p.doc.add_pre_tokenized_text(schema.get_field(def.slot()?)?, features::written(words)) }
+        }
         for (nested, n) in &p.counts { if let Some(slot) = self.count_slot(nested) { p.doc.add_i64(schema.get_field(slot)?, *n) } }
         if !p.ignored.is_empty() { p.names.insert(IGNORED.into()); }
         for n in &p.ignored { p.doc.add_text(schema.get_field(IGNORED)?, n) }
@@ -59,6 +68,13 @@ struct Parser<'a> {
     counts: BTreeMap<String, i64>,
     /// Fields with a value that was left out.
     ignored: BTreeSet<String>,
+    id: &'a str,
+    /// Fields that can only have one value, by path and object, once they have it.
+    once: BTreeSet<(String, Option<i64>)>,
+    /// How many objects have a field with weights, and each word with which of those it's in, by path.
+    weights: BTreeMap<String, (u32, Vec<(String, u32, f32)>)>,
+    /// The record, if it was accepted before.
+    before: Option<&'a Value>,
 }
 
 fn join(path: &str, key: &str) -> String { if path.is_empty() { key.to_string() } else { format!("{path}.{key}") } }
@@ -83,7 +99,8 @@ impl Parser<'_> {
         let full = join(path, key);
         let child = &node["properties"][key];
         if child["enabled"] == false { return Ok(()) }
-        if let Some(def) = self.m.own(&full) { match def.ty { Type::Completion { .. } => return self.leaf(def, value), Type::Point { height } => return self.points(def, value, height), _ => {} } }
+        if let Some(def) = self.m.own(&full) { match def.ty { Type::Completion { .. } => return self.leaf(def, value), Type::Point { height } => return self.points(def, value, height), Type::Vector(space) => return self.vector(def, space, value), _ => {} } }
+        if let Value::Array(items) = value && child.is_null() && dynamic == Dynamic::True && self.is_vector(&full, items) { let n = numbers(items).count(); return self.add(&full, json!({"type": "dense_vector", "dims": n})) }
         if let Value::Array(items) = value { return items.iter().try_for_each(|v| self.member(key, v, path, node, dynamic)) }
         let m = self.m;
         if let Some(def) = m.own(&full) {
@@ -92,6 +109,7 @@ impl Parser<'_> {
                 (Type::Binary, _) => Ok(()),
                 (Type::Range(span), _) => self.range(def, span, value),
                 (Type::Shape { .. }, _) => self.shape(def, value),
+                (Type::Features { sparse, up }, _) => self.weigh(def, *sparse, *up, value),
                 (_, Value::Object(_)) => Err(EsError::doc(format!("failed to parse field [{full}] of type [{}] in document: got an object", def.type_name()))),
                 _ => self.leaf_and_copies(def, value),
             };
@@ -200,8 +218,7 @@ impl Parser<'_> {
             self.multi_fields(def, &json!(crate::geo::hash_text(crate::geo::hash_code(code), 12)))?;
         }
         if any && !def.copy_to.is_empty() {
-            if !v.is_string() { return Err(EsError::doc(format!("Cannot copy field [{}] to fields [{}]. Copy-to currently only works for value-type fields, not objects.", def.path, def.copy_to.join(", ")))) }
-            self.copies(def, v)?;
+            if v.is_string() { self.copies(def, v)? } else { self.no_copies(def)? }
         }
         Ok(())
     }
@@ -232,9 +249,60 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// Whether a new field with these numbers is for vectors: enough of them, and the first is a decimal.
+    fn is_vector(&self, full: &str, items: &[Value]) -> bool {
+        if items.len() < 128 && !items.iter().any(Value::is_array) { return false }
+        let first = numbers(items).next().is_some_and(|v| matches!(v, Value::Number(n) if n.is_f64()));
+        first && numbers(items).all(Value::is_number) && (128..=4096).contains(&numbers(items).count()) && self.m.template(full, "double", "float").is_none() && !self.m.fields().any(|f| f.copy_to.iter().any(|to| to == full))
+    }
+    /// Note that a field has a value here. `false` when it had one already.
+    fn first(&mut self, def: &FieldDef) -> bool { self.once.insert((def.path.clone(), self.object.as_ref().map(|o| o.1))) }
+    fn vector(&mut self, def: &Arc<FieldDef>, space: Space, v: &Value) -> Res<()> {
+        if v.is_null() { return Ok(()) }
+        let it = |has: &str| EsError::doc(format!("failed to parse: The [dense_vector] field [{}] in doc [document with id '{}'] has {has} than defined in the mapping [{}]", def.path, self.id, space.dims));
+        let read = space.read(v, false).map_err(|w| match w {
+            Wrong::Parse(why) | Wrong::Value(why) => EsError::doc(format!("failed to parse: {why}")),
+            Wrong::Dims(n) if space.dims == 0 => EsError::mapping(format!("The number of dimensions should be in the range [1, 4096] but was [{n}]")),
+            Wrong::Dims(n) if n > space.dims => it("more dimensions"),
+            Wrong::Dims(n) => it(&format!("a different number of dimensions [{n}]")),
+        })?;
+        if space.dims == 0 {
+            // The first one says how long they all are.
+            let mut known = self.m.definition(&def.path).clone();
+            known["dims"] = json!(read.len() * if space.element == Element::Bit { 8 } else { 1 });
+            return self.add(&def.path, known);
+        }
+        if !self.first(def) { return Err(EsError::doc(format!("failed to parse: Field [{}] of type [dense_vector] doesn't support indexing multiple values for the same field in the same document", def.path))) }
+        if v.is_string() { self.copies(def, v)? } else { self.no_copies(def)? }
+        let (small, full) = space.store(&read);
+        for (slot, words) in def.slot.iter().chain(&def.sides).zip([small, full]) { let f = self.schema.get_field(slot)?; for w in words { self.doc.add_u64(f, w) } }
+        self.present(def)
+    }
+    fn weigh(&mut self, def: &Arc<FieldDef>, sparse: bool, up: bool, v: &Value) -> Res<()> {
+        let bad = |why: String| EsError::doc(format!("failed to parse: {why}"));
+        let ty = def.type_name();
+        let Value::Object(o) = v else { return Err(bad(format!("[{ty}] fields must be json objects, expected a START_OBJECT but got: {}", crate::error::token(v)))) };
+        if self.first(def) { self.weights.entry(def.path.clone()).or_default().0 += 1; self.present(def)?; }
+        let (n, words) = self.weights.get_mut(&def.path).expect("just put there");
+        for (k, v) in o {
+            if !sparse && k.contains('.') { return Err(bad(format!("[{ty}] fields do not support dots in feature names but found [{k}]"))) }
+            if v.is_null() { continue }
+            if v.is_array() || v.is_object() || v.is_boolean() { return Err(bad(format!("[{ty}] fields take hashes that map a feature to a strictly positive float, but got unexpected token {}", crate::error::token(v)))) }
+            let w = features::weight(v, k, &def.path).map_err(bad)?;
+            if !sparse && words.iter().any(|(word, nth, _)| word == k && *nth == *n - 1) { return Err(bad(format!("[{ty}] fields do not support indexing multiple values for the same rank feature [{}.{k}] in the same document", def.path))) }
+            words.push((k.clone(), *n - 1, features::kept(w, up)));
+        }
+        self.no_copies(def)
+    }
+
     fn leaf_and_copies(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         self.leaf_and_multi_fields(def, v)?;
         if v.is_null() { Ok(()) } else { self.copies(def, v) }
+    }
+    /// Only a single value can be copied, not a list that is one, or an object.
+    fn no_copies(&self, def: &FieldDef) -> Res<()> {
+        if def.copy_to.is_empty() || self.before.is_some() { return Ok(()) }
+        Err(EsError::doc(format!("Cannot copy field [{}] to fields [{}]. Copy-to currently only works for value-type fields, not objects.", def.path, def.copy_to.join(", "))))
     }
     fn copies(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         for to in &def.copy_to {
@@ -242,6 +310,11 @@ impl Parser<'_> {
             match self.m.own(to).cloned() {
                 Some(target) => {
                     if target.nested.is_some() && target.nested != self.object.as_ref().map(|o| o.0.clone()) { return Err(EsError::doc(format!("[copy_to] from [{}] can't copy to [{to}], in another nested field", def.path))) }
+                    if let Some(space) = target.space().filter(|_| target.nested.is_none()) {
+                        // The record of one that was copied has it twice.
+                        if self.before.is_none_or(|s| { let mut own = vec![]; crate::fields::whole_values_at(s, to, &mut own); own.is_empty() }) { self.vector(&target, space, v)? }
+                        continue
+                    }
                     if target.is_special() { return Err(EsError::unsupported(format!("[copy_to] from [{}] to [{to}] of type [{}]", def.path, target.type_name()))) }
                     self.leaf_and_multi_fields(&target, v)?;
                     // The object it's in has a value now.
@@ -281,6 +354,7 @@ impl Parser<'_> {
             Err(_) if def.ignore_malformed => { self.ignored.insert(def.path.clone()); return Ok(()) }
             Err(e) => return Err(e),
         };
+        if matches!(def.ty, Type::Feature { .. }) && !self.first(def) { return Err(EsError::doc(format!("failed to parse field [{}] of type [rank_feature] in document: [rank_feature] fields do not support indexing multiple values for the same field [{}] in the same document", def.path, def.path))) }
         let Some(slot) = &def.slot else { return Ok(()) };
         match value {
             Typed::Str(s) if def.kind() == Kind::Text => self.texts.entry(def.path.clone()).or_default().push(s),
@@ -336,6 +410,9 @@ impl Parser<'_> {
         }
     }
 }
+
+/// What's in a list and in the lists in it, except nulls.
+fn numbers(items: &[Value]) -> Box<dyn Iterator<Item = &Value> + '_> { Box::new(items.iter().filter(|v| !v.is_null()).flat_map(|v| match v { Value::Array(a) => numbers(a), v => Box::new(std::iter::once(v)) })) }
 
 fn strict(full: &str, parent: &str) -> EsError {
     let parent = if parent.is_empty() { "_doc" } else { parent };

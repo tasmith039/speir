@@ -1,5 +1,6 @@
 //! `inner_hits` of a `nested` query: which objects of a record made it match.
 use super::*;
+use crate::vectors::each_vector;
 
 /// How many objects can be asked for, together with those that are skipped.
 const MOST: usize = 100;
@@ -22,7 +23,7 @@ impl Inner {
         if o.get("sort").is_some_and(Value::is_string) { return Err(EsError::parse("[inner_hits] sort must be a list or an object")) }
         let fetch = Fetch::parse(o)?;
         fetch.check(m, Some(path))?;
-        let mut source = SourceFilter::of(o, &fetch)?;
+        let mut source = SourceFilter::of_objects(o, &fetch, m)?;
         source.off |= fetch.nothing();
         let (sort, track_scores) = (parse_sort(o.get("sort"), ctx, Some(path))?, yes("track_scores")?);
         // Without either, it gives some queries a best score of 0.
@@ -56,7 +57,7 @@ impl Inner {
 /// Everything about some of a record's objects, given their numbers, but for how well they match.
 pub(super) fn show_objects(index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, path: &str, numbers: &[u64], show: &Show) -> Res<Vec<Value>> {
     let reader = searcher.segment_reader(at.segment_ord);
-    let (own, source) = index.source(searcher, at)?;
+    let (own, source) = index.source(m, searcher, at, &|f| show.fetch.shows(m, f))?;
     let mut objects = vec![];
     objects_at(&source, path, &mut objects);
     let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
@@ -68,6 +69,9 @@ pub(super) fn show_objects(index: &Index, m: &Mapping, searcher: &Searcher, at: 
         let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": path, "offset": n}, "_score": null});
         if show.version { hit["_version"] = json!(version) }
         show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[] }, &alone, Some(path), &mut hit)?;
+        // Whatever the request says, only an index that keeps them in its records shows vectors here.
+        let mut alone = alone;
+        if m.hides_vectors() { each_vector(m, &mut alone, "", &mut |_, _| None) }
         if let Some(s) = show.source.apply(alone) { hit["_source"] = path.split('.').try_fold(&s, |v, part| v.get(part)).cloned().unwrap_or(json!({})) }
         Ok(hit)
     }).collect()

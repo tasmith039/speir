@@ -51,13 +51,19 @@ def find(answer, path, kept):
     """`hits.hits.0._id` in an answer. A dot in a name is written `\\.`."""
     if path in ('', '$body'): return answer
     at = answer
-    for part in re.split(r'(?<!\\)\.', path.removeprefix('$body.')):
+    for part in re.split(r'(?<!\\)\.', path.removeprefix('$body.').lstrip('.')):
         part = re.sub(r'\\+\.', '.', part); part = str(kept.get(part[1:], part)) if part.startswith('$') else part
         if isinstance(at, list) and part.lstrip('-').isdigit() and int(part) < len(at): at = at[int(part)]
         elif isinstance(at, dict) and part == '_arbitrary_key_' and at: at = next(iter(at))
         elif isinstance(at, dict) and part in at: at = at[part]
         else: return None
     return at
+
+def one_line(text):
+    """JSON that's written over several lines, on one, as Elasticsearch's own runner sends it."""
+    if '\n' not in text.strip(): return text
+    try: return json.dumps(json.loads(text))
+    except ValueError: return text
 
 def fill(v, kept):
     """Replace `$name` with what an earlier step kept under that name."""
@@ -93,7 +99,7 @@ class Player:
         method = next(m for m in (['POST', 'PUT', 'GET', 'DELETE'] if body is not None else ['GET', 'HEAD', 'PUT', 'POST', 'DELETE']) if m in path['methods']) if name != 'index' else 'PUT' if 'id' in args else 'POST'
         kind = 'application/json'
         if isinstance(body, list) or name in ('bulk', 'msearch'):
-            rows = body.strip().split('\n') if isinstance(body, str) else body; body = ''.join((r if isinstance(r, str) else json.dumps(r, default=str)).strip() + '\n' for r in rows); kind = NDJSON
+            rows = body.strip().split('\n') if isinstance(body, str) else body; body = ''.join((one_line(r) if isinstance(r, str) else json.dumps(r, default=str)).strip() + '\n' for r in rows); kind = NDJSON
         elif isinstance(body, dict): body = json.dumps(body, default=str)
         status, answer = self.server.client(method, url + ('?' + urllib.parse.urlencode(rest) if rest else ''), body, kind)
         return (200 if ignore and status in (ignore if isinstance(ignore, list) else [ignore]) else status), (status == 200 if method == 'HEAD' else answer)

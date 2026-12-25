@@ -1165,6 +1165,7 @@ dependencies = [
  "getrandom",
  "jiff",
  "levenshtein_automata",
+ "libc",
  "libm",
  "libmimalloc-sys",
  "memmap2",

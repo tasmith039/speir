@@ -278,6 +278,7 @@ impl Ctx<'_> {
     fn distance_feature(&self, o: &Opts) -> Res<Option<Found>> {
         if let Some(k) = o.keys().find(|k| !["field", "origin", "pivot", "boost", "_name"].contains(&k.as_str())) { return Err(EsError::parse(format!("[distance_feature] unknown field [{k}]"))) }
         let need = |k: &str| o.get(k).filter(|v| !v.is_null()).ok_or_else(|| EsError::bad(format!("Required [{k}]")));
+        if let Some(v) = o.get("pivot").filter(|v| !v.is_string()) { return Err(EsError::new(400, "x_content_parse_exception", format!("[distance_feature] pivot doesn't support values of type: {}", crate::error::token(v)))) }
         let (name, origin, pivot, score) = (text(need("field")?, "distance_feature")?, need("origin")?, need("pivot")?, boost(o)?);
         let Some(f) = self.lookup(&name, "distance_feature")? else { return Ok(None) };
         let slot: String = f.slot()?.into();

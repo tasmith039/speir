@@ -520,7 +520,7 @@ impl Agg<'_> {
             let analyzer = c.mapping.analyzers.get(analyzer)?;
             for (ord, s) in span.clone().enumerate() {
                 for d in &self.docs[s] {
-                    let source = c.index.source(c.searcher, tantivy::DocAddress::new(ord as u32, d))?.1;
+                    let source = c.index.source(&c.mapping, c.searcher, tantivy::DocAddress::new(ord as u32, d), &|_| false)?.1;
                     let mut own: HashSet<String> = HashSet::new();
                     for t in c.mapping.texts(f, &source)? { own.extend(crate::analysis::tokens(&analyzer, &t).into_iter().map(|t| t.text)) }
                     for w in own {

@@ -10,8 +10,9 @@ from server import Server
 R = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
 WORDS = 'budget contract invoice lunch merger payroll picnic report salary travel'.split()
 PEOPLE = ['ann', 'bob', 'cat', 'dan']
-MAPPING = {'mappings': {'properties': {'title': {'type': 'text'}, 'readers': {'type': 'keyword'}, 'team': {'type': 'keyword'}, 'size': {'type': 'integer'}, 'sent': {'type': 'date'}, 'parts': {'type': 'nested', 'properties': {'k': {'type': 'keyword'}, 'n': {'type': 'integer'}, 'at': {'type': 'geo_point'}}}, 'typed': {'type': 'completion'},
-    'at': {'type': 'geo_point'}, 'area': {'type': 'geo_shape'}, 'ip': {'type': 'ip'}, 'span': {'type': 'integer_range'}, 'days': {'type': 'date_range'}}}}
+MAPPING = {'mappings': {'properties': {'title': {'type': 'text'}, 'readers': {'type': 'keyword'}, 'team': {'type': 'keyword'}, 'size': {'type': 'integer'}, 'sent': {'type': 'date'}, 'parts': {'type': 'nested', 'properties': {'k': {'type': 'keyword'}, 'n': {'type': 'integer'}, 'at': {'type': 'geo_point'}, 'v': {'type': 'dense_vector', 'dims': 3, 'similarity': 'l2_norm', 'index_options': {'type': 'flat'}}, 'w': {'type': 'dense_vector', 'dims': 3, 'similarity': 'cosine', 'index_options': {'type': 'hnsw'}}}}, 'typed': {'type': 'completion'},
+    'at': {'type': 'geo_point'}, 'area': {'type': 'geo_shape'}, 'ip': {'type': 'ip'}, 'span': {'type': 'integer_range'}, 'days': {'type': 'date_range'},
+    'near': {'type': 'dense_vector', 'dims': 3, 'similarity': 'cosine', 'index_options': {'type': 'flat'}}, 'far': {'type': 'dense_vector', 'dims': 3, 'similarity': 'l2_norm', 'index_options': {'type': 'hnsw'}}, 'raw': {'type': 'dense_vector', 'dims': 2, 'index': False}, 'weights': {'type': 'sparse_vector'}, 'rank': {'type': 'rank_feature'}, 'topics': {'type': 'rank_features'}}}}
 ADMIN = 'Basic ' + base64.b64encode(b'elastic:secret').decode()
 
 
@@ -41,8 +42,10 @@ def apart(a, b, at=''):
     return at, a, b
 
 def spot(): return {'lat': round(R.uniform(45, 55), 3), 'lon': round(R.uniform(0, 10), 3)}
-def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5), 'at': spot()} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS),
-    'at': spot(), 'area': 'BBOX (%d, %d, 55, 45)' % (low := R.randint(0, 5), low + R.randint(1, 5)), 'ip': f'10.0.{R.randint(0, 3)}.{R.randint(0, 9)}', 'span': {'gte': (low := R.randint(0, 40)), 'lte': low + R.randint(0, 9)}, 'days': {'gte': f'2026-0{R.randint(1, 4)}', 'lte': f'2026-0{R.randint(5, 9)}'}}
+def way(n=3): return [round(R.uniform(-3, 3), 5) for _ in range(n)]
+def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5), 'at': spot(), 'v': way(), 'w': way()} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS),
+    'at': spot(), 'area': 'BBOX (%d, %d, 55, 45)' % (low := R.randint(0, 5), low + R.randint(1, 5)), 'ip': f'10.0.{R.randint(0, 3)}.{R.randint(0, 9)}', 'span': {'gte': (low := R.randint(0, 40)), 'lte': low + R.randint(0, 9)}, 'days': {'gte': f'2026-0{R.randint(1, 4)}', 'lte': f'2026-0{R.randint(5, 9)}'},
+    'near': way(), 'far': way(), 'raw': way(2), 'weights': {w: round(R.uniform(.1, 5), 3) for w in R.sample(WORDS, 4)}, 'rank': R.randint(1, 99), 'topics': {w: R.randint(1, 9) for w in R.sample(WORDS, 3)}}
 
 def queries():
     word = R.choice(WORDS)
@@ -89,6 +92,17 @@ def queries():
               'histogram': on('span', interval=10), 'date_histogram': on('days', calendar_interval='month'), 'composite': {'sources': [{'t': {'geotile_grid': on('at', precision=6)}}, {'ip': {'terms': on('ip')}}], 'size': 30}, 'missing': on('span')}
     for q in ({'match_all': {}}, {'match': {'title': word}}):
         yield 'POST', '_search', {'size': 0, 'query': q, 'aggs': {**{k: {k: v, **most} for k, v in groups.items()}, 'box': {'geo_bounds': on('at')}, 'boxes': {'geo_bounds': on('area')}, 'mid': {'geo_centroid': on('at')}, 'spans': {'value_count': on('span')}, 'ips': {'cardinality': on('ip')}, 'inner': {'nested': {'path': 'parts'}, 'aggs': {'g': {'geohash_grid': on('parts.at', precision=2)}, 'b': {'geo_bounds': on('parts.at')}}}}}
+    # Vectors and ranks. What's hidden may not take the place of what isn't, whether it's the best of a few or of a list.
+    some = lambda: R.choice([{'term': {'team': 'x'}}, {'term': {'readers': 'bob'}}, {'range': {'size': {'gte': 25}}}, {'bool': {'must_not': [{'term': {'readers': 'dan'}}]}}, {'match': {'title': word}}])
+    knn = lambda field, k=5, **more: {'field': field, 'query_vector': way(), 'k': k, 'num_candidates': 300, **more}
+    weigh = {'sparse_vector': {'field': 'weights', 'query_vector': {word: 2.5, another: 1.1}}}; std = lambda q, **more: {'standard': {'query': q, **more}}; objects = {'nested': {'path': 'parts', 'query': {'knn': knn('parts.w', 7)}, 'inner_hits': {'size': 9}}}
+    for body in ({'knn': knn('near')}, {'knn': knn('far', 9, filter=some())}, {'knn': [knn('near', 3, boost=2), knn('far', 4, filter=[some()], similarity=2.5)]}, {'knn': knn('parts.v', 6, inner_hits={'size': 9})}, {'knn': knn('parts.w', 6, filter=[some(), {'term': {'parts.k': 'p'}}], inner_hits={})}, {'knn': knn('far', 3), 'query': some(), 'collapse': {'field': 'team'}},
+                 {'query': {'knn': knn('far')}}, {'query': {'knn': knn('near', filter=some())}}, {'query': {'bool': {'must_not': [{'knn': knn('far', 30)}]}}}, {'query': objects}, {'query': some(), 'post_filter': {'knn': knn('far', 40)}}, {'query': {'dense_vector': {'field': 'raw', 'query_vector': way(2), 'similarity_function': 'cosine'}}}, {'query': weigh}, {'query': {'rank_feature': {'field': 'rank'}}},
+                 {'query': {'rank_feature': {'field': f'topics.{word}', 'saturation': {}}}}, {'query': {'match_all': {}}, 'rescore': {'window_size': 300, 'query': {'rescore_query': {'knn': knn('far', 4)}}}}):
+        yield 'POST', '_search', {'size': 400, 'sort': by, 'aggs': {'n': {'stats': on('size')}}, '_source': {'exclude_vectors': False}, **body} if 'rescore' not in body else {'size': 400, **body}
+    for r in ({'knn': knn('near')}, std({'knn': knn('far', 8)}, filter=some()), {'rrf': {'retrievers': [std(weigh), {'knn': knn('near', 6)}, {'knn': knn('far', 6, filter=some())}], 'rank_window_size': 12}}, {'linear': {'retrievers': [{'retriever': std(weigh), 'weight': 2, 'normalizer': 'minmax'}, {'retriever': {'knn': knn('far', 9)}, 'normalizer': 'l2_norm'}], 'rank_window_size': 10, 'filter': some()}},
+              {'pinned': {'ids': [str(i) for i in R.sample(range(300), 8)], 'retriever': std(weigh), 'rank_window_size': 20}}, {'rescorer': {'retriever': {'pinned': {'docs': [{'_index': 'mail', '_id': str(i)} for i in R.sample(range(300), 8)], 'retriever': std(objects), 'rank_window_size': 20}}, 'rescore': {'window_size': 10, 'query': {'rescore_query': {'knn': knn('far', 30)}}}}}):
+        yield 'POST', '_search', {'size': 10, 'retriever': r, 'aggs': {'n': {'stats': on('size')}, 'who': {'terms': {'field': 'readers'}}}}
     yield 'GET', f'_search?q=title:{word}&sort=number&size=400', None
     yield 'POST', '_validate/query?explain=true', {'query': {'match': {'title': word}}}
 
@@ -120,6 +134,11 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
         for more in ({}, {'fields': ['title'], 'min_doc_freq': 1}, {'include': True}, {'unlike': [{'_id': hidden[0]}]}):
             alike = lambda i: call(all_records, ann, 'POST', '/mail/_search', {'query': {'more_like_this': {'like': [{'_id': i}, 'budget salary'], 'fields': ['title', 'team', 'readers'], 'min_term_freq': 1, 'minimum_should_match': 1, **more}}, 'size': 400})
             got, want = alike(i), alike('nope'); assert got[0] == 200 and {**got[1], 'took': 0} == {**want[1], 'took': 0}, (i, more, got, want); compared += 1
+    # So is looking for the nearest to a hidden record.
+    for i in R.sample(hidden, 30):
+        for form in (lambda k: {'knn': k}, lambda k: {'query': {'knn': k}}, lambda k: {'retriever': {'rrf': {'retrievers': [{'knn': k}, {'standard': {'query': {'match_all': {}}}}]}}}):
+            near = lambda i: call(all_records, ann, 'POST', '/mail/_search', form({'field': 'near', 'query_vector_builder': {'lookup': {'index': 'mail', 'id': i, 'path': 'near'}}, 'k': 5, 'num_candidates': 50}))
+            got, want = near(i), near('nope'); assert got[0] == want[0] != 200 and str(got[1]).replace(f"[{i}]", '[nope]') == str(want[1]), (i, got, want); compared += 1
     # Page by page: the same records, and nobody else can go on with somebody's pages.
     boss = lambda method, path, body=None: call(all_records, ADMIN, method, path, body)
     other, _ = key(all_records, 'other', [{'names': 'mail', 'privileges': ['read']}])
@@ -157,7 +176,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     call(all_records, ADMIN, 'PUT', '/other/_doc/1?refresh=true', {'a': 1})
     bulk = '{"index":{"_index":"mail","_id":"%s"}}\n{"a":1}\n' % hidden[0]
     refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}), ('POST', '/mail/_update_by_query', None), ('DELETE', '/_search/scroll/_all', None),
-               ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None),
+               ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('GET', '/mail/_mapping/field/title', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None),
                ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_synonyms', None), ('GET', '/_synonyms/s', None), ('PUT', '/_synonyms/s', {'synonyms_set': []}), ('DELETE', '/_synonyms/s', None), ('PUT', '/_synonyms/s/r', {'synonyms': 'a, b'}), ('POST', '/mail/_reload_search_analyzers', None), ('POST', '/missing/_reload_search_analyzers', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
     refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_search?scroll=1m', {}), ('POST', '_pit?keep_alive=1m', None), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
     for s in ({'term': {'field': 'title'}, 'text': 'budgat'}, {'completion': {'field': 'typed'}, 'prefix': 'b'}):
@@ -213,7 +232,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
         for body in ({'aggs': {'i': {'terms': {'field': '_index'}}}, 'sort': [{'_index': 'desc'}, {'number': 'asc'}]}, {'query': {'wildcard': {'_index': 'mail-*'}}, 'sort': ['number'], 'indices_boost': [{'mail-1': 2}]}, {'query': {'term': {'_index': 'mail-3'}}},
                      {'sort': [{'sent': 'asc'}, {'number': 'asc'}], 'query': {'range': {'sent': {'gte': '2026-09-01'}}}}, {'collapse': {'field': 'team', 'inner_hits': {'name': 'a', 'size': 50, 'sort': ['number']}}, 'sort': ['number']}):
             assert compare('POST', f'/{expression}/_search', body) == 200
-        for path in ('_mapping', '_alias', '_field_caps?fields=*'): assert compare('GET', f'/{expression}/{path}') == 200
+        for path in ('_mapping', '_mapping/field/parts*,near', '_alias', '_field_caps?fields=*'): assert compare('GET', f'/{expression}/{path}') == 200
     for path in ('/_search', '/_count', '/_alias', '/_mapping', '/_alias/our*', '/_alias/ma*', '/_cat/aliases?format=json', '/mail-1,missing/_search?ignore_unavailable=true', '/our-bobs/_alias'): status = compare('GET', path); assert status == 200, (path, call(only_visible, ADMIN, 'GET', path))
     # What isn't there and what this key can't see: left out when that's asked for, and refused alike otherwise.
     for hidden_name in ('mail-3', 'other', 'mails', 'others'):
@@ -223,6 +242,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
                                    ('POST', '/_reindex', {'source': {'index': ['mail-1', hidden_name]}, 'dest': {'index': 'copy'}}), ('POST', f'/mail-1,{hidden_name}/_search?scroll=1m', {}), ('GET', f'/{hidden_name}/_doc/2', None)):
             got, want = (call(all_records, ann, method, *json.loads(json.dumps([path, body]).replace(hidden_name, n))) for n in (hidden_name, 'missing'))
             assert got[0] == want[0] == 403 and str(got[1]).replace(hidden_name, 'missing') == str(want[1]), (path, got, want); seen += 1
+        got, want = (call(all_records, ann, 'POST', '/mail-1/_search', {'knn': {'field': 'near', 'query_vector_builder': {'lookup': {'index': n, 'id': '2', 'path': 'near'}}, 'k': 5, 'num_candidates': 50}}) for n in (hidden_name, 'missing')); assert got[0] == want[0] == 403 and str(got[1]).replace(hidden_name, 'missing') == str(want[1]), (hidden_name, got, want); seen += 1
         # A record there as an example of what to find.
         got, want = (call(all_records, ann, 'POST', '/mail-1/_search', {'query': {'more_like_this': {'like': [{'_index': n, '_id': '2'}], 'fields': ['title'], 'min_term_freq': 1, 'min_doc_freq': 1}}}) for n in (hidden_name, 'missing')); assert plain(got) == plain(want), (hidden_name, got); seen += 1
     # An alias, its filter and what the key may see all count, in every way to read one record or several.

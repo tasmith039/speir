@@ -143,6 +143,13 @@ impl Reader {
     }
 }
 
+/// What to read of records that are written again: their vectors too, which nobody sees unless they ask, and which would be lost.
+fn with_vectors(asked: Option<&Value>) -> Value {
+    let mut o = match asked { None | Some(Value::Null | Value::Bool(_)) => json!({}), Some(o @ Value::Object(_)) => o.clone(), Some(names) => json!({"includes": names}) };
+    if o.get("exclude_vectors").is_none() { o["exclude_vectors"] = json!(false) }
+    o
+}
+
 impl Engine {
     pub(super) fn by_query(self: &Arc<Self>, who: &Access, i: &str, update: bool, raw: &[u8], p: &Params, path: &str) -> Res<Response> {
         let own: &[&str] = if update { &["pipeline"] } else { &[] };
@@ -163,7 +170,7 @@ impl Engine {
         if let Some(q) = query { read["query"] = q }
         if let Some(s) = o.get("sort") { read["sort"] = s.clone() }
         if p.get("sort").is_some() { let mut b = json!({}); p.search(&mut b)?; read["sort"] = b["sort"].take() }
-        if !update { read["_source"] = json!(false) }
+        read["_source"] = if update { with_vectors(None) } else { json!(false) };
         let batch = match p.number("scroll_size")? { Some(n) => Some(n), None => whole(o.get("size"), "size")? };
         let mut job = Job { kind: if update { Kind::Update } else { Kind::Delete }, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: p.get("pipeline").map(str::to_string), to: None };
         job.common(p, o, batch, o.get("slice"))?;
@@ -171,6 +178,7 @@ impl Engine {
         let of = self.reach(i, Options::new(p)?, &|n| who.to(n, Need::Write).and_then(|_| who.to(n, Need::Read)))?;
         for v in &of { v.ix.refresh()? }
         job.from = frozen(of)?;
+        self.look_up(who, &mut job.read)?;
         self.makes_sense(&job.from, &job.read)?;
         self.run(who, job, format!("{} [{i}]", if update { "update-by-query" } else { "delete-by-query" }), p)
     }
@@ -204,6 +212,7 @@ impl Engine {
         let mut read = json!({});
         for k in ["query", "sort", "_source"] { if let Some(v) = source.get(k).filter(|v| !v.is_null()) { read[k] = v.clone() } }
         if read["_source"] == json!(false) { return Err(EsError::bad("_source:false is not supported in this context")) }
+        read["_source"] = with_vectors(source.get("_source"));
         let mut job = Job { kind: Kind::Reindex, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: text("pipeline")?.map(str::to_string), to: None };
         job.common(p, &o, whole(source.get("size"), "size")?, source.get("slice"))?;
         let of = self.views(who, &names.join(","), Need::Read, Options::new(p)?)?;
@@ -212,6 +221,7 @@ impl Engine {
         if let Some(to) = there.filter(|to| of.iter().any(|v| v.ix.name == *to)) { invalid(&[format!("reindex cannot write into an index its reading from [{to}]")])? }
         for v in &of { v.ix.refresh()? }
         job.from = frozen(of)?;
+        self.look_up(who, &mut job.read)?;
         self.makes_sense(&job.from, &job.read)?;
         who.to(&to, Need::Write)?;
         let about = format!("reindex from [{}] to [{to}]", names.join(", "));
