@@ -3,7 +3,7 @@
 *Speir* (say "speer") is Scots for "to ask", from an Old English word for following a track.
 
 A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
-One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 10,400 lines.
+One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 19,000 lines, 2,800 of them stemmers for languages.
 
 - **[Benchmarks](BENCHMARKS.md)**: memory and speed at every 250,000 records up to 5 million, for different sizes and kinds of records.
 - **[Roadmap](ROADMAP.md)**: what's missing before it can replace Elasticsearch without changing an app, and how much work that is.
@@ -148,18 +148,25 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 - **Queries:** match (operator, minimum_should_match, fuzziness), multi_match (all types, `field^boost`; `bool_prefix` without fuzziness), match_phrase, match_phrase_prefix, match_bool_prefix, query_string, simple_query_string, term, terms, range (with date math), exists, ids, prefix, wildcard, regexp, fuzzy, bool, constant_score, dis_max, boosting, function_score (field values, decays, random, weights), more_like_this, match_all, match_none, intervals (match, any_of, all_of, use_field), all the span queries, nested (bool, term, match on keywords, terms, range, exists; all score modes). `_name` works on every one.
 - **Searches:** sort, from/size, search_after, scroll, point in time (`pit`), slice, `_source`, `fields`, `docvalue_fields`, `stored_fields`, post_filter, min_score, highlight (the default highlighter), collapse, rescore, inner_hits (in `nested` and `collapse`), suggest (`term` for "did you mean", `completion` while typing), `?q=`, `filter_path`, routing. Hit counts are always exact.
+- **Several indexes in one search**: a list (`a,b`), a pattern (`logs-*,-logs-old`) or all of them, also when a field has another type in each, and with `indices_boost`, scrolls and points in time. When one can't answer, the others do, and `_shards` says which failed and why.
+- **Aliases**: names for one or more indexes, with a `filter`, `routing` or an index to write to. A list of changes is made in one go, so an alias can move to a rebuilt index without a pause. **Templates**, made of components, give new indexes their mapping, settings and aliases.
 - **Aggregations**, nested as deep as you like: terms, range, histogram, date_histogram, filter, filters, missing, avg, min, max, sum, stats, value_count, cardinality (exact).
 - **Fields:** text, keyword, wildcard, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, binary, completion, flattened, alias, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`, or your way, with `dynamic_templates`). `copy_to`, `null_value`, `normalizer`, `ignore_above` and `ignore_malformed` too.
 - **Analyzers:** one for each of 35 languages, from `arabic` to `turkish`, with `cjk` for Chinese, Japanese and Korean. Also standard, simple, stop, whitespace, keyword, pattern, fingerprint, and your own, made of Elasticsearch's character filters (`html_strip`, `mapping`, `pattern_replace`), 12 tokenizers (`ngram`, `edge_ngram`, `pattern`, `path_hierarchy` and so on) and most token filters: stemmers, stop words, `asciifolding`, `shingle`, `word_delimiter_graph`, `multiplexer`. One named `default` is for every text field that doesn't name another, and `default_search` for searching those.
 - **Synonyms**, also of several words ("ny, new york"), with `synonym` and `synonym_graph`. The rules are in the settings of an index, or in a set of their own (`/_synonyms`) that you can change at any time without saving the records again.
-- **Requests:** index create/get/delete/exists/open/close, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_cluster/health`, `_cat/indices`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
+- **Requests:** index create/get/delete/exists/open/close, `_aliases`, `_alias`, `_index_template`, `_component_template`, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_cluster/health`, `_cat/indices`, `_cat/aliases`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
 
-**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: percentiles, geo, vectors, scripts, aliases, several indexes in one search, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: percentiles, geo, vectors, scripts, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
 
 ## Where it differs from Elasticsearch
 
 - A record deleted and added again starts at `_version` 1.
-- In a `terms` aggregation with `min_doc_count`, `sum_other_doc_count` counts every record left out.
+- With several indexes, `terms` still counts exactly. Elasticsearch counts the best of each index and can miss some, unless `shard_size` is high enough.
+- `_shards.skipped` counts the indexes that can't have a match only when the search is sorted by a field. In Elasticsearch it also depends on how fast each one answers. For an API key with a `query` it's always 0, as it would say something about the dates of hidden records.
+- Several indexes: a scroll sorted by `_doc` goes through one after the other. Collapsing on a field that has another type in another index, and `format` on a field that the first index doesn't have, are errors.
+- Templates: `{index}` in the name of an alias, data streams and the old `_template` are errors. So are index names with a date in them (`<logs-{now/d}>`).
+- With `collapse` and `rescore` together over several indexes, and with `min_score` and `filter` aggregations, Elasticsearch gives answers that can't be right: groups that are mixed up, and counts that include what `min_score` leaves out. Speir gives the right ones.
+- A word beside a fuzzy word that also finds it (`fox box~` in `query_string`) gets a slightly higher score.
 - A phrase with `slop` can't have the same word twice (an error).
 - The fields of a `nested` field can't be sorted or counted by. Text inside it can't be searched, and it can't hold another `nested`. Its `inner_hits` can't have `highlight` or `collapse` (all errors).
 - `intervals` can't have the same rule twice unless `ordered`, `max_gaps` around groups, or words the analyzer drops before others (all errors).
@@ -178,6 +185,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - Scores can differ in the last of their seven digits, and so can the order of records that are that close.
 - A new field with a list of 128 or more decimals becomes a `float`, not a `dense_vector`.
 - Thai, Lao, Khmer and Burmese text is split into letters instead of phrases, and some rare symbols are skipped.
+- The `filter` of an alias is for searches. As in Elasticsearch, reading a record by its id ignores it, so use the `query` of an API key to keep records from someone.
 - An API key with a `query` can't write at all. In Elasticsearch it can still overwrite records it doesn't see.
 - `refresh_interval` and shard settings are accepted and do nothing. New records can be found within a second, or at once with `?refresh=true`.
 
@@ -195,7 +203,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 653 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 758 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, spans and so on
 tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index
@@ -209,7 +217,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 (cd examples/files && npm install && npm test)    # reading files of every kind, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 626 give the same answer, the ten examples among them; the other 27 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 733 give the same answer, the ten examples among them; the other 25 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 

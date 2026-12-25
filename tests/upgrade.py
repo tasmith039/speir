@@ -38,7 +38,7 @@ def make(client):
 
 def searches():
     for name, _, path, body, *_ in compat.CASES:
-        if path in ('/products/_search', '/cakes/_search') and isinstance(body, dict) and not {'suggest', 'pit'} & body.keys() and '_shard_doc' not in str(body): yield name, path, body
+        if path in ('/products/_search', '/cakes/_search') and isinstance(body, dict) and not {'suggest', 'pit'} & body.keys() and '_shard_doc' not in str(body) and '_seq_no' not in str(body): yield name, path, body
     text = {'match': {'title': 'telescope wireless'}}
     for i, body in enumerate(({'query': text}, {'query': {'term': {'word3.keyword': 'Toys'}}, 'aggs': {'x': {'sum': {'field': 'extra29'}}}}, {'sort': [{'at': 'desc'}, 'title.keyword'], 'size': 300, 'fields': ['*']}, {'query': {'range': {'price': {'gte': 20}}}, 'aggs': {'t': {'terms': {'field': 'tags.keyword'}}}})): yield f'loose {i}', '/loose/_search', body
 

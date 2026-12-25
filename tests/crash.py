@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kill Speir without warning in the middle of writing, again and again, and check that nothing it confirmed is lost."""
-import argparse, json, random, signal, threading, time
-from server import NDJSON, Server
+import argparse, json, os, random, signal, threading, time
+from server import Client, NDJSON, Server
 
 a = argparse.ArgumentParser(description=__doc__); a.add_argument('--rounds', type=int, default=15); a.add_argument('--binary'); a = a.parse_args()
 r, confirmed, unsure, refused, writes = random.Random(1), {}, {}, 0, 0  # id -> value (None: deleted)
@@ -29,6 +29,41 @@ def writer(n, stop):
             unsure[k] = set()
         writes += len(batch)
 
+current, trying = 0, 0  # The number of the index that the alias `now` is for, and the one it may be for already.
+def swapper(stop):
+    """A new index takes the place of the one before it, in one go: the alias goes to it and the old one is gone. As after changing a mapping."""
+    global current, trying, writes
+    c = Client(server.port)
+    def call(*request):
+        status, answer = c(*request); assert status in (200, 201), (request, answer); return answer
+    while not stop.is_set():
+        n = trying = current + 1
+        try:
+            c('DELETE', f'/made-{n}')  # Left over from before the kill.
+            call('PUT', '/_index_template/made', {'index_patterns': ['made-*'], 'template': {'mappings': {'properties': {f'n{n}': {'type': 'integer'}}}}, 'version': n})
+            call('PUT', f'/made-{n}/_doc/1', {f'n{n}': n})
+            call('POST', '/_aliases', {'actions': [{'add': {'index': f'made-{n}', 'alias': 'now', 'filter': {'term': {f'n{n}': n}}}}] + [{'remove_index': {'index': f'made-{n - 1}'}}] * (n > 1)})
+        except OSError: return
+        except Exception as e:
+            if type(e).__module__ == 'http.client': return
+            raise
+        current = n; writes += 1
+
+def check_swap(n):
+    """Exactly one index has the alias, with its record, and it's the last one that was confirmed or the one after it."""
+    global current, lost
+    s, d = server.client('GET', '/_alias/now'); there = [int(k.split('-')[1]) for k in d] if s == 200 else []
+    all = sorted(int(k.split('-')[1]) for k in server.client('GET', '/made-*/_alias')[1])
+    s, t = server.client('GET', '/_index_template/made'); version = t['index_templates'][0]['index_template']['version'] if s == 200 else 0
+    if (there and there[0] or 0) not in (current, trying) or len(there) > 1 or version not in (current, trying) or [k for k in all if k not in there + [trying]]:
+        lost += 1; print(f'round {n}: the alias is for {there} of {all}, confirmed {current}, trying {trying}, template {version}')
+    current = there[0] if there else 0
+    if there:
+        server.client('POST', '/now/_refresh'); hits = server.client('POST', '/now/_search', {})[1]['hits']['hits']
+        if [h['_source'] for h in hits] != [{f'n{current}': current}]: lost += 1; print(f'round {n}: made-{current} has {hits}')
+    odd = [f for f in os.listdir(f'{server.dir}/data') if f.startswith('.new') or f.startswith('made-') and int(f.split('-')[1]) not in all]
+    if odd: lost += 1; print(f'round {n}: left behind: {odd}')
+
 server = Server(a.binary).start()
 # The analyzer makes every new field commit first, also while the log is being read back.
 server.client('PUT', '/crash', {'mappings': {'properties': {'v': {'type': 'integer'}, 'text': {'type': 'text', 'analyzer': 'english'}}}})
@@ -39,14 +74,14 @@ def failed(e):
 threading.excepthook = failed  # Otherwise a writer that finds something wrong only stops.
 for n in range(a.rounds):
     fields[0] += 6
-    stop = threading.Event(); threads = [threading.Thread(target=writer, args=(w, stop)) for w in range(4)]
+    stop = threading.Event(); threads = [threading.Thread(target=writer, args=(w, stop)) for w in range(4)] + [threading.Thread(target=swapper, args=(stop,))]
     for t in threads: t.start()
     time.sleep(r.uniform(0.05, 2.5)); server.process.send_signal(signal.SIGKILL); server.process.wait(); stop.set()
     for t in threads: t.join()
     for _ in range(r.randrange(4)):  # And again while it is recovering.
         server.launch(); time.sleep(r.uniform(0, 0.25)); server.process.send_signal(signal.SIGKILL); server.process.wait()
     server.start()
-    server.client('POST', '/crash/_refresh')
+    server.client('POST', '/crash/_refresh'); check_swap(n)
     for k in {*confirmed, *unsure}:
         s, d = server.client('GET', f'/crash/_doc/{k}'); have = d['_source']['v'] if s == 200 else None
         if have != confirmed.get(k) and have not in unsure.get(k, ()): lost += 1; print(f'round {n}: {k} is {have}, confirmed {confirmed.get(k)}, in flight {unsure.get(k)}')
@@ -55,5 +90,5 @@ for n in range(a.rounds):
     alive = {k for k, v in confirmed.items() if v is not None}
     s, d = server.client('POST', '/crash/_search', {'size': 10000, '_source': False}); found = [h['_id'] for h in d['hits']['hits']]
     if len(found) != len(set(found)) or set(found) != alive: lost += 1; print(f'round {n}: search finds {len(found)} records ({len(set(found))} different), expected {len(alive)}')
-server.stop(); print(f'{writes - refused} confirmed writes, {a.rounds} kills, {lost} problems' + f' ({refused} writes refused: too many fields)' * (refused > 0)); server.__exit__()
+server.stop(); print(f'{writes - refused} confirmed writes and {current} swaps of an index, {a.rounds} kills, {lost} problems' + f' ({refused} writes refused: too many fields)' * (refused > 0)); server.__exit__()
 raise SystemExit(lost > 0)

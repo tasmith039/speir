@@ -37720,6 +37720,23 @@ null
 "status": 400,
 "error": "search_phase_execution_exception"
 },
+"agg: date_histogram on price": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": 0,
+"doc_count": 1775
+}
+]
+}
+}
+},
+"agg: date_histogram on in_stock": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
 "agg: percentiles": {
 "status": 200,
 "answer": {
@@ -38496,7 +38513,24 @@ null,
 },
 "doc: _reindex from a pattern": {
 "status": 200,
-"answer": true
+"answer": {
+"timed_out": false,
+"total": 11,
+"updated": 10,
+"created": 1,
+"deleted": 0,
+"batches": 1,
+"version_conflicts": 0,
+"noops": 0,
+"retries": {
+"bulk": 0,
+"search": 0
+},
+"throttled_millis": 0,
+"requests_per_second": -1.0,
+"throttled_until_millis": 0,
+"failures": []
+}
 },
 "doc: _reindex, remote": {
 "status": 400,
@@ -39560,14 +39594,6 @@ null
 "doc:   dynamic false, not searchable": {
 "status": 200,
 "answer": []
-},
-"api: _aliases": {
-"status": 200,
-"answer": true
-},
-"api: _index_template": {
-"status": 200,
-"answer": true
 },
 "index: synonyms": {
 "status": 200,
@@ -56696,6 +56722,976 @@ true
 }
 }
 },
+"cakes: inner_hits, the number of the write": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 159,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "6",
+"_score": null,
+"_source": {
+"id": 6
+},
+"fields": {
+"_seq_no": [
+6
+]
+},
+"sort": [
+6
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "6",
+"_nested": {
+"field": "parts",
+"offset": 2
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+6
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "7",
+"_score": null,
+"_source": {
+"id": 7
+},
+"fields": {
+"_seq_no": [
+7
+]
+},
+"sort": [
+7
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "7",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"n": 1
+},
+"fields": {
+"_seq_no": [
+7
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "9",
+"_score": null,
+"_source": {
+"id": 9
+},
+"fields": {
+"_seq_no": [
+9
+]
+},
+"sort": [
+9
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "9",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"n": 7
+},
+"fields": {
+"_seq_no": [
+9
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "13",
+"_score": null,
+"_source": {
+"id": 13
+},
+"fields": {
+"_seq_no": [
+13
+]
+},
+"sort": [
+13
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "13",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+13
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "16",
+"_score": null,
+"_source": {
+"id": 16
+},
+"fields": {
+"_seq_no": [
+16
+]
+},
+"sort": [
+16
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "16",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"n": 12
+},
+"fields": {
+"_seq_no": [
+16
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "21",
+"_score": null,
+"_source": {
+"id": 21
+},
+"fields": {
+"_seq_no": [
+21
+]
+},
+"sort": [
+21
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 3,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "21",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": [
+"plum",
+"mint"
+],
+"n": 12
+},
+"fields": {
+"_seq_no": [
+21
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "22",
+"_score": null,
+"_source": {
+"id": 22
+},
+"fields": {
+"_seq_no": [
+22
+]
+},
+"sort": [
+22
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "22",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": [
+"plum",
+"mint"
+],
+"n": 1
+},
+"fields": {
+"_seq_no": [
+22
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "25",
+"_score": null,
+"_source": {
+"id": 25
+},
+"fields": {
+"_seq_no": [
+25
+]
+},
+"sort": [
+25
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "25",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"n": 1,
+"day": "2026-02-12T10:00:00Z"
+},
+"fields": {
+"_seq_no": [
+25
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "27",
+"_score": null,
+"_source": {
+"id": 27
+},
+"fields": {
+"_seq_no": [
+27
+]
+},
+"sort": [
+27
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "27",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"day": "2026-02-12T10:00:00Z"
+},
+"fields": {
+"_seq_no": [
+27
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "31",
+"_score": null,
+"_source": {
+"id": 31
+},
+"fields": {
+"_seq_no": [
+31
+]
+},
+"sort": [
+31
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "31",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"word": "gold",
+"n": 7,
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+31
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "35",
+"_score": null,
+"_source": {
+"id": 35
+},
+"fields": {
+"_seq_no": [
+35
+]
+},
+"sort": [
+35
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 2,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "35",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"n": 2.5,
+"day": "2026-02-12T10:00:00Z"
+},
+"fields": {
+"_seq_no": [
+35
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "37",
+"_score": null,
+"_source": {
+"id": 37
+},
+"fields": {
+"_seq_no": [
+37
+]
+},
+"sort": [
+37
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "37",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"n": 12,
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+37
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "38",
+"_score": null,
+"_source": {
+"id": 38
+},
+"fields": {
+"_seq_no": [
+38
+]
+},
+"sort": [
+38
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "38",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"word": "gold"
+},
+"fields": {
+"_seq_no": [
+38
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "40",
+"_score": null,
+"_source": {
+"id": 40
+},
+"fields": {
+"_seq_no": [
+40
+]
+},
+"sort": [
+40
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "40",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": "plum",
+"n": 7,
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+40
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "42",
+"_score": null,
+"_source": {
+"id": 42
+},
+"fields": {
+"_seq_no": [
+42
+]
+},
+"sort": [
+42
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "42",
+"_nested": {
+"field": "parts",
+"offset": 2
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"word": "gold",
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+42
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "45",
+"_score": null,
+"_source": {
+"id": 45
+},
+"fields": {
+"_seq_no": [
+45
+]
+},
+"sort": [
+45
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "45",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"n": 1,
+"day": "2026-02-12T10:00:00Z"
+},
+"fields": {
+"_seq_no": [
+45
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "47",
+"_score": null,
+"_source": {
+"id": 47
+},
+"fields": {
+"_seq_no": [
+47
+]
+},
+"sort": [
+47
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 2,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "47",
+"_nested": {
+"field": "parts",
+"offset": 1
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": [
+"plum",
+"mint"
+],
+"day": "2026-02-12T10:00:00Z"
+},
+"fields": {
+"_seq_no": [
+47
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "48",
+"_score": null,
+"_source": {
+"id": 48
+},
+"fields": {
+"_seq_no": [
+48
+]
+},
+"sort": [
+48
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "48",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": [
+"plum",
+"mint"
+],
+"n": 12
+},
+"fields": {
+"_seq_no": [
+48
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "49",
+"_score": null,
+"_source": {
+"id": 49
+},
+"fields": {
+"_seq_no": [
+49
+]
+},
+"sort": [
+49
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.5361735,
+"hits": [
+{
+"_id": "49",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.5361735,
+"_source": {
+"key": "color",
+"word": [
+"plum",
+"mint"
+]
+},
+"fields": {
+"_seq_no": [
+49
+]
+}
+}
+]
+}
+}
+}
+},
+{
+"_id": "50",
+"_score": null,
+"_source": {
+"id": 50
+},
+"fields": {
+"_seq_no": [
+50
+]
+},
+"sort": [
+50
+],
+"inner_hits": {
+"parts": {
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 1.1274326,
+"hits": [
+{
+"_id": "50",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_version": 1,
+"_score": 1.1274326,
+"_source": {
+"key": "color",
+"n": 7,
+"day": "2026-02-12"
+},
+"fields": {
+"_seq_no": [
+50
+]
+}
+}
+]
+}
+}
+}
+}
+]
+}
+}
+},
 "cakes: inner_hits, named queries": {
 "status": 200,
 "answer": {
@@ -69848,16 +70844,16 @@ true,
 true
 ]
 },
-"typed": {
-"completion": [
-true,
-false
-]
-},
 "shop_id": {
 "keyword": [
 true,
 true
+]
+},
+"typed": {
+"completion": [
+true,
+false
 ]
 },
 "at": {
@@ -69866,16 +70862,16 @@ true,
 true
 ]
 },
-"name": {
-"text": [
-true,
-false
-]
-},
 "loose": {
 "integer": [
 true,
 true
+]
+},
+"name": {
+"text": [
+true,
+false
 ]
 },
 "dots.in.name": {
@@ -86556,6 +87552,5513 @@ null,
 "index: DELETE missing": {
 "status": 404,
 "error": "index_not_found_exception"
+},
+"template: a component": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"template: an index template": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"template: a clash": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"template: a missing component": {
+"status": 400,
+"error": "invalid_index_template_exception"
+},
+"template: a wrong mapping": {
+"status": 400,
+"error": "mapper_parsing_exception"
+},
+"template: GET": {
+"status": 200,
+"answer": {
+"index_templates": [
+{
+"name": "sv",
+"index_template": {
+"index_patterns": [
+"sv-*"
+],
+"template": {
+"settings": {
+"index": {
+"number_of_shards": "1",
+"number_of_replicas": "0"
+}
+},
+"mappings": {
+"properties": {
+"ms": {
+"type": "integer"
+}
+}
+},
+"aliases": {
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+},
+"sv_all": {}
+}
+},
+"composed_of": [
+"sv-common"
+],
+"priority": 900
+}
+}
+]
+}
+},
+"template: GET a component": {
+"status": 200,
+"answer": {
+"component_templates": [
+{
+"name": "sv-common",
+"component_template": {
+"template": {
+"mappings": {
+"properties": {
+"msg": {
+"type": "text"
+},
+"at": {
+"type": "date"
+},
+"level": {
+"type": "keyword"
+}
+}
+}
+},
+"_meta": {
+"by": "tests"
+}
+}
+}
+]
+}
+},
+"template: GET missing": {
+"status": 404,
+"error": "resource_not_found_exception"
+},
+"template: GET two": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"template: HEAD": {
+"status": 200,
+"answer": true
+},
+"template: HEAD missing": {
+"status": 404,
+"error": "HEAD"
+},
+"template: _simulate_index": {
+"status": 200,
+"answer": [
+{
+"properties": {
+"at": {
+"type": "date"
+},
+"level": {
+"type": "keyword"
+},
+"ms": {
+"type": "integer"
+},
+"msg": {
+"type": "text"
+}
+}
+},
+{
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+},
+"sv_all": {}
+}
+]
+},
+"template: DELETE a component in use": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"several: made by the template": {
+"status": 200,
+"answer": {
+"errors": false,
+"items": [
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+}
+]
+}
+},
+"several: its mapping": {
+"status": 200,
+"answer": {
+"sv-1": {
+"mappings": {
+"properties": {
+"app": {
+"type": "text",
+"fields": {
+"keyword": {
+"type": "keyword",
+"ignore_above": 256
+}
+}
+},
+"at": {
+"type": "date"
+},
+"level": {
+"type": "keyword"
+},
+"ms": {
+"type": "integer"
+},
+"msg": {
+"type": "text"
+}
+}
+}
+}
+}
+},
+"several: its aliases": {
+"status": 200,
+"answer": {
+"sv-1": {
+"aliases": {
+"sv_all": {},
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+}
+}
+}
+}
+},
+"several: a third index": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"shards_acknowledged": true,
+"index": "sv-3"
+}
+},
+"several: ...with records": {
+"status": 200,
+"answer": {
+"errors": false,
+"items": [
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+}
+]
+}
+},
+"several: match": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 93,
+"relation": "eq"
+},
+"max_score": 2.7773676,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "149",
+"_score": 2.7773676,
+"_source": {
+"at": "2026-01-10T00:00:00Z",
+"level": "info",
+"msg": "timeout disk",
+"ms": 18.625,
+"app": "jobs",
+"extra": 4
+}
+},
+{
+"_index": "sv-2",
+"_id": "75",
+"_score": 2.7347033,
+"_source": {
+"at": "2025-04-20T03:00:00Z",
+"level": "warn",
+"msg": "stopped disk disk slow timeout timeout",
+"ms": 692,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "51",
+"_score": 2.6838956,
+"_source": {
+"at": "2025-04-24T03:00:00Z",
+"level": "info",
+"msg": "disk timeout started disk",
+"ms": 18,
+"app": "web"
+}
+},
+{
+"_index": "sv-1",
+"_id": "60",
+"_score": 2.391105,
+"_source": {
+"at": "2025-01-05T12:00:00Z",
+"level": "error",
+"msg": "disk timeout query",
+"ms": 519,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "59",
+"_score": 2.2782733,
+"_source": {
+"at": "2025-06-04T11:00:00Z",
+"level": "error",
+"msg": "login user disk timeout",
+"ms": 262,
+"app": "web"
+}
+},
+{
+"_index": "sv-3",
+"_id": "133",
+"_score": 2.239089,
+"_source": {
+"at": "2026-01-22T00:00:00Z",
+"level": "info",
+"msg": "started query timeout disk",
+"ms": 16.625,
+"app": "jobs",
+"extra": 3
+}
+},
+{
+"_index": "sv-1",
+"_id": "84",
+"_score": 2.1596665,
+"_source": {
+"at": "2025-01-01T12:00:00Z",
+"level": "error",
+"msg": "user slow disk timeout",
+"ms": 651,
+"app": "web"
+}
+},
+{
+"_index": "sv-1",
+"_id": "116",
+"_score": 2.1596665,
+"_source": {
+"at": "2025-03-05T20:00:00Z",
+"level": "info",
+"msg": "full disk timeout query",
+"ms": 344,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "47",
+"_score": 2.0793295,
+"_source": {
+"at": "2025-06-20T23:00:00Z",
+"level": "info",
+"msg": "query timeout stopped disk login",
+"ms": 808,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "21",
+"_score": 1.9123402,
+"_source": {
+"at": "2025-04-22T21:00:00Z",
+"level": "info",
+"msg": "full full query disk user timeout",
+"ms": 153,
+"app": "web"
+}
+}
+]
+}
+}
+},
+"several: a list of names": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 2,
+"successful": 2,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 46,
+"relation": "eq"
+},
+"max_score": 1.7418822,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "1",
+"_score": 1.7418822,
+"_source": {
+"at": "2025-02-02T01:00:00Z",
+"level": "warn",
+"msg": "disk stopped disk started disk disk",
+"ms": 435,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "39",
+"_score": 1.6519238,
+"_source": {
+"at": "2025-04-12T15:00:00Z",
+"level": "info",
+"msg": "full disk disk",
+"ms": 464,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "51",
+"_score": 1.544759,
+"_source": {
+"at": "2025-04-24T03:00:00Z",
+"level": "info",
+"msg": "disk timeout started disk",
+"ms": 18,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "111",
+"_score": 1.544759,
+"_source": {
+"at": "2025-04-28T15:00:00Z",
+"level": "warn",
+"msg": "started full disk disk",
+"ms": 431,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "73",
+"_score": 1.4506514,
+"_source": {
+"at": "2025-02-18T01:00:00Z",
+"level": "error",
+"msg": "user disk login slow disk",
+"ms": 648,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "69",
+"_score": 1.4086957,
+"_source": {
+"at": "2025-04-14T21:00:00Z",
+"level": "info",
+"msg": "disk full",
+"ms": 370,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "71",
+"_score": 1.4086957,
+"_source": {
+"at": "2025-06-16T23:00:00Z",
+"level": "warn",
+"msg": "started disk",
+"ms": 516,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "75",
+"_score": 1.3673517,
+"_source": {
+"at": "2025-04-20T03:00:00Z",
+"level": "warn",
+"msg": "stopped disk disk slow timeout timeout",
+"ms": 692,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "99",
+"_score": 1.2930987,
+"_source": {
+"at": "2025-04-16T03:00:00Z",
+"level": "info",
+"msg": "retry user user disk retry disk full",
+"ms": 584,
+"app": "web"
+}
+},
+{
+"_index": "sv-1",
+"_id": "52",
+"_score": 1.1752849,
+"_source": {
+"at": "2025-05-25T04:00:00Z",
+"level": "info",
+"msg": "disk user disk user",
+"ms": 465,
+"app": "web"
+}
+}
+]
+}
+}
+},
+"several: sorted": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "139",
+"_score": null,
+"_source": {
+"at": "2026-01-28T00:00:00Z",
+"level": "error",
+"msg": "stopped login",
+"ms": 17.375,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1769558400000,
+17.375
+]
+},
+{
+"_index": "sv-3",
+"_id": "138",
+"_score": null,
+"_source": {
+"at": "2026-01-27T00:00:00Z",
+"level": "info",
+"msg": "stopped query retry full disk",
+"ms": 17.25,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1769472000000,
+17.25
+]
+},
+{
+"_index": "sv-3",
+"_id": "137",
+"_score": null,
+"_source": {
+"at": "2026-01-26T00:00:00Z",
+"level": "error",
+"msg": "login started full",
+"ms": 17.125,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+1769385600000,
+17.125
+]
+},
+{
+"_index": "sv-3",
+"_id": "136",
+"_score": null,
+"_source": {
+"at": "2026-01-25T00:00:00Z",
+"level": "warn",
+"msg": "started user login query full",
+"ms": 17.0,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1769299200000,
+17.0
+]
+},
+{
+"_index": "sv-3",
+"_id": "135",
+"_score": null,
+"_source": {
+"at": "2026-01-24T00:00:00Z",
+"level": "info",
+"msg": "timeout started slow query login",
+"ms": 16.875,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1769212800000,
+16.875
+]
+},
+{
+"_index": "sv-3",
+"_id": "134",
+"_score": null,
+"_source": {
+"at": "2026-01-23T00:00:00Z",
+"level": "error",
+"msg": "started started retry timeout full stopped",
+"ms": 16.75,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1769126400000,
+16.75
+]
+},
+{
+"_index": "sv-3",
+"_id": "133",
+"_score": null,
+"_source": {
+"at": "2026-01-22T00:00:00Z",
+"level": "info",
+"msg": "started query timeout disk",
+"ms": 16.625,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1769040000000,
+16.625
+]
+},
+{
+"_index": "sv-3",
+"_id": "132",
+"_score": null,
+"_source": {
+"at": "2026-01-21T00:00:00Z",
+"level": "warn",
+"msg": "stopped timeout",
+"ms": 16.5,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+1768953600000,
+16.5
+]
+},
+{
+"_index": "sv-3",
+"_id": "131",
+"_score": null,
+"_source": {
+"at": "2026-01-20T00:00:00Z",
+"level": "warn",
+"msg": "login full stopped timeout slow query full",
+"ms": 16.375,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1768867200000,
+16.375
+]
+},
+{
+"_index": "sv-3",
+"_id": "159",
+"_score": null,
+"_source": {
+"at": "2026-01-20T00:00:00Z",
+"level": "warn",
+"msg": "timeout login stopped timeout",
+"ms": 19.875,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1768867200000,
+19.875
+]
+},
+{
+"_index": "sv-3",
+"_id": "130",
+"_score": null,
+"_source": {
+"at": "2026-01-19T00:00:00Z",
+"level": "info",
+"msg": "query user",
+"ms": 16.25,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1768780800000,
+16.25
+]
+},
+{
+"_index": "sv-3",
+"_id": "158",
+"_score": null,
+"_source": {
+"at": "2026-01-19T00:00:00Z",
+"level": "error",
+"msg": "full retry disk",
+"ms": 19.75,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1768780800000,
+19.75
+]
+},
+{
+"_index": "sv-3",
+"_id": "129",
+"_score": null,
+"_source": {
+"at": "2026-01-18T00:00:00Z",
+"level": "warn",
+"msg": "full full login",
+"ms": 16.125,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1768694400000,
+16.125
+]
+},
+{
+"_index": "sv-3",
+"_id": "157",
+"_score": null,
+"_source": {
+"at": "2026-01-18T00:00:00Z",
+"level": "warn",
+"msg": "query query full query",
+"ms": 19.625,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+1768694400000,
+19.625
+]
+},
+{
+"_index": "sv-3",
+"_id": "128",
+"_score": null,
+"_source": {
+"at": "2026-01-17T00:00:00Z",
+"level": "info",
+"msg": "started disk disk user slow started query",
+"ms": 16.0,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1768608000000,
+16.0
+]
+},
+{
+"_index": "sv-3",
+"_id": "156",
+"_score": null,
+"_source": {
+"at": "2026-01-17T00:00:00Z",
+"level": "error",
+"msg": "stopped timeout user slow stopped user",
+"ms": 19.5,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1768608000000,
+19.5
+]
+},
+{
+"_index": "sv-3",
+"_id": "127",
+"_score": null,
+"_source": {
+"at": "2026-01-16T00:00:00Z",
+"level": "info",
+"msg": "disk slow slow stopped",
+"ms": 15.875,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+1768521600000,
+15.875
+]
+},
+{
+"_index": "sv-3",
+"_id": "155",
+"_score": null,
+"_source": {
+"at": "2026-01-16T00:00:00Z",
+"level": "warn",
+"msg": "full retry full stopped timeout",
+"ms": 19.375,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1768521600000,
+19.375
+]
+},
+{
+"_index": "sv-3",
+"_id": "126",
+"_score": null,
+"_source": {
+"at": "2026-01-15T00:00:00Z",
+"level": "error",
+"msg": "full slow slow",
+"ms": 15.75,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1768435200000,
+15.75
+]
+},
+{
+"_index": "sv-3",
+"_id": "154",
+"_score": null,
+"_source": {
+"at": "2026-01-15T00:00:00Z",
+"level": "warn",
+"msg": "stopped query disk full full login",
+"ms": 19.25,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1768435200000,
+19.25
+]
+},
+{
+"_index": "sv-3",
+"_id": "125",
+"_score": null,
+"_source": {
+"at": "2026-01-14T00:00:00Z",
+"level": "info",
+"msg": "slow stopped query retry",
+"ms": 15.625,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1768348800000,
+15.625
+]
+},
+{
+"_index": "sv-3",
+"_id": "153",
+"_score": null,
+"_source": {
+"at": "2026-01-14T00:00:00Z",
+"level": "error",
+"msg": "slow login started",
+"ms": 19.125,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1768348800000,
+19.125
+]
+},
+{
+"_index": "sv-3",
+"_id": "124",
+"_score": null,
+"_source": {
+"at": "2026-01-13T00:00:00Z",
+"level": "info",
+"msg": "full started user",
+"ms": 15.5,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1768262400000,
+15.5
+]
+},
+{
+"_index": "sv-3",
+"_id": "152",
+"_score": null,
+"_source": {
+"at": "2026-01-13T00:00:00Z",
+"level": "info",
+"msg": "retry login disk query retry full user",
+"ms": 19.0,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+1768262400000,
+19.0
+]
+},
+{
+"_index": "sv-3",
+"_id": "123",
+"_score": null,
+"_source": {
+"at": "2026-01-12T00:00:00Z",
+"level": "info",
+"msg": "disk started retry",
+"ms": 15.375,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1768176000000,
+15.375
+]
+}
+]
+}
+}
+},
+"several: sorted, from": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "155",
+"_score": null,
+"_source": {
+"at": "2026-01-16T00:00:00Z",
+"level": "warn",
+"msg": "full retry full stopped timeout",
+"ms": 19.375,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+19.375,
+1768521600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "156",
+"_score": null,
+"_source": {
+"at": "2026-01-17T00:00:00Z",
+"level": "error",
+"msg": "stopped timeout user slow stopped user",
+"ms": 19.5,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+19.5,
+1768608000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "157",
+"_score": null,
+"_source": {
+"at": "2026-01-18T00:00:00Z",
+"level": "warn",
+"msg": "query query full query",
+"ms": 19.625,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+19.625,
+1768694400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "158",
+"_score": null,
+"_source": {
+"at": "2026-01-19T00:00:00Z",
+"level": "error",
+"msg": "full retry disk",
+"ms": 19.75,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+19.75,
+1768780800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "159",
+"_score": null,
+"_source": {
+"at": "2026-01-20T00:00:00Z",
+"level": "warn",
+"msg": "timeout login stopped timeout",
+"ms": 19.875,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+19.875,
+1768867200000
+]
+},
+{
+"_index": "sv-1",
+"_id": "36",
+"_score": null,
+"_source": {
+"at": "2025-01-09T12:00:00Z",
+"level": "error",
+"msg": "stopped login started login stopped stopped stopped",
+"ms": 20,
+"app": "web"
+},
+"sort": [
+20.0,
+1736424000000
+]
+},
+{
+"_index": "sv-2",
+"_id": "53",
+"_score": null,
+"_source": {
+"at": "2025-06-26T05:00:00Z",
+"level": "info",
+"msg": "login started login timeout",
+"ms": 45,
+"app": "web"
+},
+"sort": [
+45.0,
+1750914000000
+]
+}
+]
+}
+}
+},
+"several: sorted by index": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "140",
+"_score": null,
+"_source": {
+"at": "2026-01-01T00:00:00Z",
+"level": "info",
+"msg": "query full full",
+"ms": 17.5,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+"sv-3",
+1767225600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "141",
+"_score": null,
+"_source": {
+"at": "2026-01-02T00:00:00Z",
+"level": "info",
+"msg": "started user login full full",
+"ms": 17.625,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+"sv-3",
+1767312000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "142",
+"_score": null,
+"_source": {
+"at": "2026-01-03T00:00:00Z",
+"level": "error",
+"msg": "disk login query login",
+"ms": 17.75,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+"sv-3",
+1767398400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "143",
+"_score": null,
+"_source": {
+"at": "2026-01-04T00:00:00Z",
+"level": "info",
+"msg": "retry slow started user user full slow",
+"ms": 17.875,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+"sv-3",
+1767484800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "144",
+"_score": null,
+"_source": {
+"at": "2026-01-05T00:00:00Z",
+"level": "info",
+"msg": "query full login user full",
+"ms": 18.0,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+"sv-3",
+1767571200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "145",
+"_score": null,
+"_source": {
+"at": "2026-01-06T00:00:00Z",
+"level": "info",
+"msg": "user full stopped stopped timeout query started",
+"ms": 18.125,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+"sv-3",
+1767657600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "146",
+"_score": null,
+"_source": {
+"at": "2026-01-07T00:00:00Z",
+"level": "info",
+"msg": "query query stopped full disk",
+"ms": 18.25,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+"sv-3",
+1767744000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "147",
+"_score": null,
+"_source": {
+"at": "2026-01-08T00:00:00Z",
+"level": "error",
+"msg": "started timeout user",
+"ms": 18.375,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+"sv-3",
+1767830400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "120",
+"_score": null,
+"_source": {
+"at": "2026-01-09T00:00:00Z",
+"level": "warn",
+"msg": "retry timeout query query query retry disk",
+"ms": 15.0,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+"sv-3",
+1767916800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "148",
+"_score": null,
+"_source": {
+"at": "2026-01-09T00:00:00Z",
+"level": "info",
+"msg": "started disk query query user",
+"ms": 18.5,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+"sv-3",
+1767916800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "121",
+"_score": null,
+"_source": {
+"at": "2026-01-10T00:00:00Z",
+"level": "error",
+"msg": "slow disk disk",
+"ms": 15.125,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+"sv-3",
+1768003200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "149",
+"_score": null,
+"_source": {
+"at": "2026-01-10T00:00:00Z",
+"level": "info",
+"msg": "timeout disk",
+"ms": 18.625,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+"sv-3",
+1768003200000
+]
+}
+]
+}
+}
+},
+"several: search_after": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "53",
+"_score": null,
+"_source": {
+"at": "2025-06-26T05:00:00Z",
+"level": "info",
+"msg": "login started login timeout",
+"ms": 45,
+"app": "web"
+},
+"sort": [
+45,
+1750914000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "112",
+"_score": null,
+"_source": {
+"at": "2025-05-01T16:00:00Z",
+"level": "info",
+"msg": "login slow query user user started",
+"ms": 51,
+"app": "web"
+},
+"sort": [
+51,
+1746115200000
+]
+},
+{
+"_index": "sv-1",
+"_id": "102",
+"_score": null,
+"_source": {
+"at": "2025-01-19T06:00:00Z",
+"level": "warn",
+"msg": "user slow stopped stopped disk started timeout",
+"ms": 57,
+"app": "web"
+},
+"sort": [
+57,
+1737266400000
+]
+},
+{
+"_index": "sv-1",
+"_id": "42",
+"_score": null,
+"_source": {
+"at": "2025-01-15T18:00:00Z",
+"level": "info",
+"msg": "full full started disk slow",
+"ms": 75,
+"app": "web"
+},
+"sort": [
+75,
+1736964000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "78",
+"_score": null,
+"_source": {
+"at": "2025-01-23T06:00:00Z",
+"level": "error",
+"msg": "query login login disk",
+"ms": 93,
+"app": "web"
+},
+"sort": [
+93,
+1737612000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "0",
+"_score": null,
+"_source": {
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+},
+"sort": [
+97,
+1735689600000
+]
+},
+{
+"_index": "sv-1",
+"_id": "20",
+"_score": null,
+"_source": {
+"at": "2025-03-21T20:00:00Z",
+"level": "info",
+"msg": "started full timeout",
+"ms": 105,
+"app": "web"
+},
+"sort": [
+105,
+1742587200000
+]
+}
+]
+}
+}
+},
+"several: a field that one index has": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 1,
+"skipped": 0,
+"failed": 2,
+"failures": [
+[
+"sv-1",
+"query_shard_exception",
+"No mapping found for [extra] in order to sort on"
+],
+[
+"sv-2",
+"query_shard_exception",
+"No mapping found for [extra] in order to sort on"
+]
+]
+},
+"hits": {
+"total": {
+"value": 40,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "140",
+"_score": null,
+"_source": {
+"at": "2026-01-01T00:00:00Z",
+"level": "info",
+"msg": "query full full",
+"ms": 17.5,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1767225600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "145",
+"_score": null,
+"_source": {
+"at": "2026-01-06T00:00:00Z",
+"level": "info",
+"msg": "user full stopped stopped timeout query started",
+"ms": 18.125,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1767657600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "120",
+"_score": null,
+"_source": {
+"at": "2026-01-09T00:00:00Z",
+"level": "warn",
+"msg": "retry timeout query query query retry disk",
+"ms": 15.0,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1767916800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "150",
+"_score": null,
+"_source": {
+"at": "2026-01-11T00:00:00Z",
+"level": "warn",
+"msg": "stopped disk stopped query login full user",
+"ms": 18.75,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1768089600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "125",
+"_score": null,
+"_source": {
+"at": "2026-01-14T00:00:00Z",
+"level": "info",
+"msg": "slow stopped query retry",
+"ms": 15.625,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1768348800000
+]
+}
+]
+}
+}
+},
+"several: ...unmapped_type": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "144",
+"_score": null,
+"_source": {
+"at": "2026-01-05T00:00:00Z",
+"level": "info",
+"msg": "query full login user full",
+"ms": 18.0,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1767571200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "149",
+"_score": null,
+"_source": {
+"at": "2026-01-10T00:00:00Z",
+"level": "info",
+"msg": "timeout disk",
+"ms": 18.625,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1768003200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "124",
+"_score": null,
+"_source": {
+"at": "2026-01-13T00:00:00Z",
+"level": "info",
+"msg": "full started user",
+"ms": 15.5,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1768262400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "154",
+"_score": null,
+"_source": {
+"at": "2026-01-15T00:00:00Z",
+"level": "warn",
+"msg": "stopped query disk full full login",
+"ms": 19.25,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1768435200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "129",
+"_score": null,
+"_source": {
+"at": "2026-01-18T00:00:00Z",
+"level": "warn",
+"msg": "full full login",
+"ms": 16.125,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1768694400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "159",
+"_score": null,
+"_source": {
+"at": "2026-01-20T00:00:00Z",
+"level": "warn",
+"msg": "timeout login stopped timeout",
+"ms": 19.875,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1768867200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "134",
+"_score": null,
+"_source": {
+"at": "2026-01-23T00:00:00Z",
+"level": "error",
+"msg": "started started retry timeout full stopped",
+"ms": 16.75,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1769126400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "139",
+"_score": null,
+"_source": {
+"at": "2026-01-28T00:00:00Z",
+"level": "error",
+"msg": "stopped login",
+"ms": 17.375,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+4,
+1769558400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "143",
+"_score": null,
+"_source": {
+"at": "2026-01-04T00:00:00Z",
+"level": "info",
+"msg": "retry slow started user user full slow",
+"ms": 17.875,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1767484800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "148",
+"_score": null,
+"_source": {
+"at": "2026-01-09T00:00:00Z",
+"level": "info",
+"msg": "started disk query query user",
+"ms": 18.5,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1767916800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "123",
+"_score": null,
+"_source": {
+"at": "2026-01-12T00:00:00Z",
+"level": "info",
+"msg": "disk started retry",
+"ms": 15.375,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1768176000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "153",
+"_score": null,
+"_source": {
+"at": "2026-01-14T00:00:00Z",
+"level": "error",
+"msg": "slow login started",
+"ms": 19.125,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1768348800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "128",
+"_score": null,
+"_source": {
+"at": "2026-01-17T00:00:00Z",
+"level": "info",
+"msg": "started disk disk user slow started query",
+"ms": 16.0,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1768608000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "158",
+"_score": null,
+"_source": {
+"at": "2026-01-19T00:00:00Z",
+"level": "error",
+"msg": "full retry disk",
+"ms": 19.75,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1768780800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "133",
+"_score": null,
+"_source": {
+"at": "2026-01-22T00:00:00Z",
+"level": "info",
+"msg": "started query timeout disk",
+"ms": 16.625,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1769040000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "138",
+"_score": null,
+"_source": {
+"at": "2026-01-27T00:00:00Z",
+"level": "info",
+"msg": "stopped query retry full disk",
+"ms": 17.25,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+3,
+1769472000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "142",
+"_score": null,
+"_source": {
+"at": "2026-01-03T00:00:00Z",
+"level": "error",
+"msg": "disk login query login",
+"ms": 17.75,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1767398400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "147",
+"_score": null,
+"_source": {
+"at": "2026-01-08T00:00:00Z",
+"level": "error",
+"msg": "started timeout user",
+"ms": 18.375,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1767830400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "122",
+"_score": null,
+"_source": {
+"at": "2026-01-11T00:00:00Z",
+"level": "warn",
+"msg": "login user login",
+"ms": 15.25,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1768089600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "152",
+"_score": null,
+"_source": {
+"at": "2026-01-13T00:00:00Z",
+"level": "info",
+"msg": "retry login disk query retry full user",
+"ms": 19.0,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1768262400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "127",
+"_score": null,
+"_source": {
+"at": "2026-01-16T00:00:00Z",
+"level": "info",
+"msg": "disk slow slow stopped",
+"ms": 15.875,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1768521600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "157",
+"_score": null,
+"_source": {
+"at": "2026-01-18T00:00:00Z",
+"level": "warn",
+"msg": "query query full query",
+"ms": 19.625,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1768694400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "132",
+"_score": null,
+"_source": {
+"at": "2026-01-21T00:00:00Z",
+"level": "warn",
+"msg": "stopped timeout",
+"ms": 16.5,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1768953600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "137",
+"_score": null,
+"_source": {
+"at": "2026-01-26T00:00:00Z",
+"level": "error",
+"msg": "login started full",
+"ms": 17.125,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+2,
+1769385600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "141",
+"_score": null,
+"_source": {
+"at": "2026-01-02T00:00:00Z",
+"level": "info",
+"msg": "started user login full full",
+"ms": 17.625,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1767312000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "146",
+"_score": null,
+"_source": {
+"at": "2026-01-07T00:00:00Z",
+"level": "info",
+"msg": "query query stopped full disk",
+"ms": 18.25,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1767744000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "121",
+"_score": null,
+"_source": {
+"at": "2026-01-10T00:00:00Z",
+"level": "error",
+"msg": "slow disk disk",
+"ms": 15.125,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1768003200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "151",
+"_score": null,
+"_source": {
+"at": "2026-01-12T00:00:00Z",
+"level": "info",
+"msg": "full user slow",
+"ms": 18.875,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1768176000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "126",
+"_score": null,
+"_source": {
+"at": "2026-01-15T00:00:00Z",
+"level": "error",
+"msg": "full slow slow",
+"ms": 15.75,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1768435200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "156",
+"_score": null,
+"_source": {
+"at": "2026-01-17T00:00:00Z",
+"level": "error",
+"msg": "stopped timeout user slow stopped user",
+"ms": 19.5,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1768608000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "131",
+"_score": null,
+"_source": {
+"at": "2026-01-20T00:00:00Z",
+"level": "warn",
+"msg": "login full stopped timeout slow query full",
+"ms": 16.375,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1768867200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "136",
+"_score": null,
+"_source": {
+"at": "2026-01-25T00:00:00Z",
+"level": "warn",
+"msg": "started user login query full",
+"ms": 17.0,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1,
+1769299200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "140",
+"_score": null,
+"_source": {
+"at": "2026-01-01T00:00:00Z",
+"level": "info",
+"msg": "query full full",
+"ms": 17.5,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1767225600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "145",
+"_score": null,
+"_source": {
+"at": "2026-01-06T00:00:00Z",
+"level": "info",
+"msg": "user full stopped stopped timeout query started",
+"ms": 18.125,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1767657600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "120",
+"_score": null,
+"_source": {
+"at": "2026-01-09T00:00:00Z",
+"level": "warn",
+"msg": "retry timeout query query query retry disk",
+"ms": 15.0,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1767916800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "150",
+"_score": null,
+"_source": {
+"at": "2026-01-11T00:00:00Z",
+"level": "warn",
+"msg": "stopped disk stopped query login full user",
+"ms": 18.75,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1768089600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "125",
+"_score": null,
+"_source": {
+"at": "2026-01-14T00:00:00Z",
+"level": "info",
+"msg": "slow stopped query retry",
+"ms": 15.625,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1768348800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "155",
+"_score": null,
+"_source": {
+"at": "2026-01-16T00:00:00Z",
+"level": "warn",
+"msg": "full retry full stopped timeout",
+"ms": 19.375,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1768521600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "130",
+"_score": null,
+"_source": {
+"at": "2026-01-19T00:00:00Z",
+"level": "info",
+"msg": "query user",
+"ms": 16.25,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1768780800000
+]
+},
+{
+"_index": "sv-3",
+"_id": "135",
+"_score": null,
+"_source": {
+"at": "2026-01-24T00:00:00Z",
+"level": "info",
+"msg": "timeout started slow query login",
+"ms": 16.875,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+0,
+1769212800000
+]
+},
+{
+"_index": "sv-1",
+"_id": "0",
+"_score": null,
+"_source": {
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1735689600000
+]
+},
+{
+"_index": "sv-1",
+"_id": "84",
+"_score": null,
+"_source": {
+"at": "2025-01-01T12:00:00Z",
+"level": "error",
+"msg": "user slow disk timeout",
+"ms": 651,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1735732800000
+]
+},
+{
+"_index": "sv-1",
+"_id": "30",
+"_score": null,
+"_source": {
+"at": "2025-01-03T06:00:00Z",
+"level": "warn",
+"msg": "disk timeout login retry retry started full",
+"ms": 809,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1735884000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "114",
+"_score": null,
+"_source": {
+"at": "2025-01-03T18:00:00Z",
+"level": "error",
+"msg": "timeout slow",
+"ms": 641,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1735927200000
+]
+},
+{
+"_index": "sv-1",
+"_id": "60",
+"_score": null,
+"_source": {
+"at": "2025-01-05T12:00:00Z",
+"level": "error",
+"msg": "disk timeout query",
+"ms": 519,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736078400000
+]
+},
+{
+"_index": "sv-1",
+"_id": "6",
+"_score": null,
+"_source": {
+"at": "2025-01-07T06:00:00Z",
+"level": "info",
+"msg": "stopped stopped",
+"ms": 897,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736229600000
+]
+},
+{
+"_index": "sv-1",
+"_id": "90",
+"_score": null,
+"_source": {
+"at": "2025-01-07T18:00:00Z",
+"level": "info",
+"msg": "stopped user stopped",
+"ms": 464,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736272800000
+]
+},
+{
+"_index": "sv-1",
+"_id": "36",
+"_score": null,
+"_source": {
+"at": "2025-01-09T12:00:00Z",
+"level": "error",
+"msg": "stopped login started login stopped stopped stopped",
+"ms": 20,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736424000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "66",
+"_score": null,
+"_source": {
+"at": "2025-01-11T18:00:00Z",
+"level": "info",
+"msg": "user retry stopped retry retry started slow",
+"ms": 634,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736618400000
+]
+},
+{
+"_index": "sv-1",
+"_id": "96",
+"_score": null,
+"_source": {
+"at": "2025-01-13T00:00:00Z",
+"level": "error",
+"msg": "login user user disk disk",
+"ms": 727,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736726400000
+]
+},
+{
+"_index": "sv-1",
+"_id": "12",
+"_score": null,
+"_source": {
+"at": "2025-01-13T12:00:00Z",
+"level": "info",
+"msg": "full disk retry full slow query",
+"ms": 893,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736769600000
+]
+},
+{
+"_index": "sv-1",
+"_id": "42",
+"_score": null,
+"_source": {
+"at": "2025-01-15T18:00:00Z",
+"level": "info",
+"msg": "full full started disk slow",
+"ms": 75,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1736964000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "72",
+"_score": null,
+"_source": {
+"at": "2025-01-17T00:00:00Z",
+"level": "info",
+"msg": "stopped retry started user user slow retry",
+"ms": 237,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737072000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "102",
+"_score": null,
+"_source": {
+"at": "2025-01-19T06:00:00Z",
+"level": "warn",
+"msg": "user slow stopped stopped disk started timeout",
+"ms": 57,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737266400000
+]
+},
+{
+"_index": "sv-1",
+"_id": "18",
+"_score": null,
+"_source": {
+"at": "2025-01-19T18:00:00Z",
+"level": "info",
+"msg": "user retry user retry query",
+"ms": 409,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737309600000
+]
+},
+{
+"_index": "sv-1",
+"_id": "48",
+"_score": null,
+"_source": {
+"at": "2025-01-21T00:00:00Z",
+"level": "info",
+"msg": "disk slow",
+"ms": 798,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737417600000
+]
+},
+{
+"_index": "sv-1",
+"_id": "78",
+"_score": null,
+"_source": {
+"at": "2025-01-23T06:00:00Z",
+"level": "error",
+"msg": "query login login disk",
+"ms": 93,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737612000000
+]
+},
+{
+"_index": "sv-1",
+"_id": "24",
+"_score": null,
+"_source": {
+"at": "2025-01-25T00:00:00Z",
+"level": "info",
+"msg": "disk login stopped full stopped disk",
+"ms": 541,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737763200000
+]
+},
+{
+"_index": "sv-1",
+"_id": "108",
+"_score": null,
+"_source": {
+"at": "2025-01-25T12:00:00Z",
+"level": "info",
+"msg": "full disk disk query user user",
+"ms": 751,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737806400000
+]
+},
+{
+"_index": "sv-1",
+"_id": "54",
+"_score": null,
+"_source": {
+"at": "2025-01-27T06:00:00Z",
+"level": "info",
+"msg": "login slow",
+"ms": 186,
+"app": "web"
+},
+"sort": [
+-2147483648,
+1737957600000
+]
+}
+]
+}
+}
+},
+"several: _index": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 2,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 60,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "1",
+"_score": null,
+"_source": {
+"at": "2025-02-02T01:00:00Z",
+"level": "warn",
+"msg": "disk stopped disk started disk disk",
+"ms": 435,
+"app": "web"
+},
+"sort": [
+1738458000000
+]
+},
+{
+"_index": "sv-2",
+"_id": "85",
+"_score": null,
+"_source": {
+"at": "2025-02-02T13:00:00Z",
+"level": "info",
+"msg": "login started query",
+"ms": 792,
+"app": "web"
+},
+"sort": [
+1738501200000
+]
+},
+{
+"_index": "sv-2",
+"_id": "31",
+"_score": null,
+"_source": {
+"at": "2025-02-04T07:00:00Z",
+"level": "warn",
+"msg": "user login",
+"ms": 406,
+"app": "web"
+},
+"sort": [
+1738652400000
+]
+},
+{
+"_index": "sv-2",
+"_id": "115",
+"_score": null,
+"_source": {
+"at": "2025-02-04T19:00:00Z",
+"level": "error",
+"msg": "query started",
+"ms": 823,
+"app": "web"
+},
+"sort": [
+1738695600000
+]
+}
+]
+}
+}
+},
+"several: _index, a pattern": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 60,
+"relation": "eq"
+},
+"max_score": 1.0,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "1",
+"_score": 1.0,
+"_source": {
+"at": "2025-02-02T01:00:00Z",
+"level": "warn",
+"msg": "disk stopped disk started disk disk",
+"ms": 435,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "3",
+"_score": 1.0,
+"_source": {
+"at": "2025-04-04T03:00:00Z",
+"level": "info",
+"msg": "user slow full full query user",
+"ms": 186,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "5",
+"_score": 1.0,
+"_source": {
+"at": "2025-06-06T05:00:00Z",
+"level": "error",
+"msg": "started login query slow",
+"ms": 185,
+"app": "web"
+}
+}
+]
+}
+}
+},
+"several: indices_boost": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 61,
+"relation": "eq"
+},
+"max_score": 3.2340305,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "53",
+"_score": 3.2340305,
+"_source": {
+"at": "2025-06-26T05:00:00Z",
+"level": "info",
+"msg": "login started login timeout",
+"ms": 45,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "77",
+"_score": 3.2340305,
+"_source": {
+"at": "2025-06-22T05:00:00Z",
+"level": "info",
+"msg": "login login disk started",
+"ms": 840,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "9",
+"_score": 2.949175,
+"_source": {
+"at": "2025-04-10T09:00:00Z",
+"level": "error",
+"msg": "user login",
+"ms": 486,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "31",
+"_score": 2.949175,
+"_source": {
+"at": "2025-02-04T07:00:00Z",
+"level": "warn",
+"msg": "user login",
+"ms": 406,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "109",
+"_score": 2.949175,
+"_source": {
+"at": "2025-02-26T13:00:00Z",
+"level": "info",
+"msg": "login query",
+"ms": 190,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "97",
+"_score": 2.862619,
+"_source": {
+"at": "2025-02-14T01:00:00Z",
+"level": "error",
+"msg": "started disk login login stopped started",
+"ms": 460,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "45",
+"_score": 2.637154,
+"_source": {
+"at": "2025-04-18T21:00:00Z",
+"level": "info",
+"msg": "retry login started",
+"ms": 432,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "85",
+"_score": 2.637154,
+"_source": {
+"at": "2025-02-02T13:00:00Z",
+"level": "info",
+"msg": "login started query",
+"ms": 792,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "113",
+"_score": 2.637154,
+"_source": {
+"at": "2025-06-02T17:00:00Z",
+"level": "error",
+"msg": "query login full",
+"ms": 373,
+"app": "web"
+}
+},
+{
+"_index": "sv-2",
+"_id": "5",
+"_score": 2.3848395,
+"_source": {
+"at": "2025-06-06T05:00:00Z",
+"level": "error",
+"msg": "started login query slow",
+"ms": 185,
+"app": "web"
+}
+}
+]
+}
+}
+},
+"several: collapse": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "0",
+"_score": null,
+"_source": {
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+},
+"fields": {
+"app.keyword": [
+"web"
+]
+},
+"sort": [
+1735689600000
+],
+"inner_hits": {
+"last": {
+"hits": {
+"total": {
+"value": 120,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "83",
+"_score": null,
+"_source": {
+"at": "2025-06-28T11:00:00Z",
+"level": "warn",
+"msg": "query query login stopped",
+"ms": 370,
+"app": "web"
+},
+"sort": [
+1751108400000
+]
+},
+{
+"_index": "sv-2",
+"_id": "53",
+"_score": null,
+"_source": {
+"at": "2025-06-26T05:00:00Z",
+"level": "info",
+"msg": "login started login timeout",
+"ms": 45,
+"app": "web"
+},
+"sort": [
+1750914000000
+]
+}
+]
+}
+}
+}
+},
+{
+"_index": "sv-3",
+"_id": "140",
+"_score": null,
+"_source": {
+"at": "2026-01-01T00:00:00Z",
+"level": "info",
+"msg": "query full full",
+"ms": 17.5,
+"app": "jobs",
+"extra": 0
+},
+"fields": {
+"app.keyword": [
+"jobs"
+]
+},
+"sort": [
+1767225600000
+],
+"inner_hits": {
+"last": {
+"hits": {
+"total": {
+"value": 40,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "139",
+"_score": null,
+"_source": {
+"at": "2026-01-28T00:00:00Z",
+"level": "error",
+"msg": "stopped login",
+"ms": 17.375,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1769558400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "138",
+"_score": null,
+"_source": {
+"at": "2026-01-27T00:00:00Z",
+"level": "info",
+"msg": "stopped query retry full disk",
+"ms": 17.25,
+"app": "jobs",
+"extra": 3
+},
+"sort": [
+1769472000000
+]
+}
+]
+}
+}
+}
+}
+]
+}
+}
+},
+"several: highlight": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 97,
+"relation": "eq"
+},
+"max_score": 2.2904212,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "88",
+"_score": 2.2904212,
+"_source": {
+"at": "2025-05-05T16:00:00Z",
+"level": "info",
+"msg": "started query slow",
+"ms": 757,
+"app": "web"
+},
+"highlight": {
+"msg": [
+"started <em>query</em> <em>slow</em>"
+]
+}
+},
+{
+"_index": "sv-2",
+"_id": "5",
+"_score": 2.2782733,
+"_source": {
+"at": "2025-06-06T05:00:00Z",
+"level": "error",
+"msg": "started login query slow",
+"ms": 185,
+"app": "web"
+},
+"highlight": {
+"msg": [
+"started login <em>query</em> <em>slow</em>"
+]
+}
+},
+{
+"_index": "sv-2",
+"_id": "63",
+"_score": 2.2782733,
+"_source": {
+"at": "2025-04-08T15:00:00Z",
+"level": "info",
+"msg": "query started stopped slow",
+"ms": 517,
+"app": "web"
+},
+"highlight": {
+"msg": [
+"<em>query</em> started stopped <em>slow</em>"
+]
+}
+},
+{
+"_index": "sv-2",
+"_id": "43",
+"_score": 2.1781878,
+"_source": {
+"at": "2025-02-16T19:00:00Z",
+"level": "info",
+"msg": "query full retry login timeout query slow",
+"ms": 141,
+"app": "web"
+},
+"highlight": {
+"msg": [
+"<em>query</em> full retry login timeout <em>query</em> <em>slow</em>"
+]
+}
+},
+{
+"_index": "sv-1",
+"_id": "58",
+"_score": 2.109088,
+"_source": {
+"at": "2025-05-03T10:00:00Z",
+"level": "error",
+"msg": "query slow slow full user retry",
+"ms": 144,
+"app": "web"
+},
+"highlight": {
+"msg": [
+"<em>query</em> <em>slow</em> <em>slow</em> full user retry"
+]
+}
+}
+]
+}
+}
+},
+"several: suggest": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 0,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"suggest": {
+"s": [
+{
+"text": "tiemout",
+"offset": 0,
+"length": 7,
+"options": [
+{
+"text": "timeout",
+"score": 0.85714287,
+"freq": 49
+}
+]
+}
+]
+}
+}
+},
+"several: a range of dates that skips an index": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 2,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 36,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "144",
+"_score": null,
+"_source": {
+"at": "2026-01-05T00:00:00Z",
+"level": "info",
+"msg": "query full login user full",
+"ms": 18.0,
+"app": "jobs",
+"extra": 4
+},
+"sort": [
+1767571200000
+]
+},
+{
+"_index": "sv-3",
+"_id": "145",
+"_score": null,
+"_source": {
+"at": "2026-01-06T00:00:00Z",
+"level": "info",
+"msg": "user full stopped stopped timeout query started",
+"ms": 18.125,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1767657600000
+]
+},
+{
+"_index": "sv-3",
+"_id": "146",
+"_score": null,
+"_source": {
+"at": "2026-01-07T00:00:00Z",
+"level": "info",
+"msg": "query query stopped full disk",
+"ms": 18.25,
+"app": "jobs",
+"extra": 1
+},
+"sort": [
+1767744000000
+]
+},
+{
+"_index": "sv-3",
+"_id": "147",
+"_score": null,
+"_source": {
+"at": "2026-01-08T00:00:00Z",
+"level": "error",
+"msg": "started timeout user",
+"ms": 18.375,
+"app": "jobs",
+"extra": 2
+},
+"sort": [
+1767830400000
+]
+},
+{
+"_index": "sv-3",
+"_id": "120",
+"_score": null,
+"_source": {
+"at": "2026-01-09T00:00:00Z",
+"level": "warn",
+"msg": "retry timeout query query query retry disk",
+"ms": 15.0,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1767916800000
+]
+}
+]
+}
+}
+},
+"several: ...that skips all of them": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 3,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 0,
+"relation": "eq"
+},
+"max_score": 0.0,
+"hits": []
+}
+}
+},
+"several: an error in one index": {
+"status": 200,
+"answer": [
+1,
+1,
+"sv-3",
+120,
+[
+[
+"84",
+[
+"error",
+1735732800000
+]
+],
+[
+"114",
+[
+"error",
+1735927200000
+]
+],
+[
+"60",
+[
+"error",
+1736078400000
+]
+]
+]
+]
+},
+"several: an error in all": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"several: terms": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"a": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "web",
+"doc_count": 120,
+"s": {
+"count": 120,
+"min": 7.0,
+"max": 897.0,
+"avg": 436.7916666666667,
+"sum": 52415.0
+}
+},
+{
+"key": "jobs",
+"doc_count": 40,
+"s": {
+"count": 40,
+"min": 15.0,
+"max": 19.875,
+"avg": 17.4375,
+"sum": 697.5
+}
+}
+]
+}
+}
+}
+},
+"several: _index as terms": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"a": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "sv-1",
+"doc_count": 60
+},
+{
+"key": "sv-2",
+"doc_count": 60
+},
+{
+"key": "sv-3",
+"doc_count": 40
+}
+]
+}
+}
+}
+},
+"several: terms on two types": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"a": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 154,
+"buckets": [
+{
+"key": 897.0,
+"doc_count": 1
+},
+{
+"key": 893.0,
+"doc_count": 1
+},
+{
+"key": 869.0,
+"doc_count": 1
+},
+{
+"key": 860.0,
+"doc_count": 2
+},
+{
+"key": 855.0,
+"doc_count": 1
+}
+]
+}
+}
+}
+},
+"several: date_histogram": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"a": {
+"buckets": [
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 20,
+"c": {
+"value": 1
+},
+"m": {
+"value": 474.95
+}
+},
+{
+"key_as_string": "2025-02-01T00:00:00.000Z",
+"key": 1738368000000,
+"doc_count": 20,
+"c": {
+"value": 1
+},
+"m": {
+"value": 419.8
+}
+},
+{
+"key_as_string": "2025-03-01T00:00:00.000Z",
+"key": 1740787200000,
+"doc_count": 20,
+"c": {
+"value": 1
+},
+"m": {
+"value": 439.3
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 20,
+"c": {
+"value": 1
+},
+"m": {
+"value": 454.3
+}
+},
+{
+"key_as_string": "2025-05-01T00:00:00.000Z",
+"key": 1746057600000,
+"doc_count": 20,
+"c": {
+"value": 1
+},
+"m": {
+"value": 425.2
+}
+},
+{
+"key_as_string": "2025-06-01T00:00:00.000Z",
+"key": 1748736000000,
+"doc_count": 20,
+"c": {
+"value": 1
+},
+"m": {
+"value": 407.2
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"c": {
+"value": 0
+}
+},
+{
+"key_as_string": "2025-08-01T00:00:00.000Z",
+"key": 1754006400000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"c": {
+"value": 0
+}
+},
+{
+"key_as_string": "2025-09-01T00:00:00.000Z",
+"key": 1756684800000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"c": {
+"value": 0
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"c": {
+"value": 0
+}
+},
+{
+"key_as_string": "2025-11-01T00:00:00.000Z",
+"key": 1761955200000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"c": {
+"value": 0
+}
+},
+{
+"key_as_string": "2025-12-01T00:00:00.000Z",
+"key": 1764547200000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"c": {
+"value": 0
+}
+},
+{
+"key_as_string": "2026-01-01T00:00:00.000Z",
+"key": 1767225600000,
+"doc_count": 40,
+"c": {
+"value": 1
+},
+"m": {
+"value": 17.4375
+}
+}
+]
+}
+}
+}
+},
+"several: range, filters, missing": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"h": {
+"buckets": [
+{
+"key": 0.0,
+"doc_count": 68
+},
+{
+"key": 200.0,
+"doc_count": 25
+},
+{
+"key": 400.0,
+"doc_count": 31
+},
+{
+"key": 600.0,
+"doc_count": 25
+},
+{
+"key": 800.0,
+"doc_count": 11
+}
+]
+},
+"r": {
+"buckets": [
+{
+"key": "*-100.0",
+"to": 100.0,
+"doc_count": 52
+},
+{
+"key": "100.0-*",
+"from": 100.0,
+"doc_count": 108
+}
+]
+},
+"m": {
+"doc_count": 120
+},
+"f": {
+"buckets": {
+"disk": {
+"doc_count": 61
+},
+"web": {
+"doc_count": 120
+}
+}
+}
+}
+}
+},
+"several: a name that is missing": {
+"status": 404,
+"error": "index_not_found_exception"
+},
+"several: a pattern without any, and a name": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 1,
+"successful": 1,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 60,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"several: a pattern without any": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 0,
+"successful": 0,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 0,
+"relation": "eq"
+},
+"max_score": 0.0,
+"hits": []
+}
+}
+},
+"several: left out": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 2,
+"successful": 2,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 100,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"several: ignore_unavailable": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 1,
+"successful": 1,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 60,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"several: allow_no_indices=false": {
+"status": 404,
+"error": "index_not_found_exception"
+},
+"several: _count": {
+"status": 200,
+"answer": {
+"count": 49,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+}
+}
+},
+"several: _msearch": {
+"status": 200,
+"answer": [
+[
+160,
+[
+{
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+}
+]
+],
+[
+100,
+[]
+]
+]
+},
+"several: _settings of none": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"several: _field_caps": {
+"status": 200,
+"answer": {
+"indices": [
+"sv-1",
+"sv-2",
+"sv-3"
+],
+"fields": {
+"level": {
+"keyword": {
+"type": "keyword",
+"metadata_field": false,
+"searchable": true,
+"aggregatable": true,
+"inference": false,
+"indices": [
+"sv-1",
+"sv-2"
+]
+},
+"text": {
+"type": "text",
+"metadata_field": false,
+"searchable": true,
+"aggregatable": false,
+"inference": false,
+"indices": [
+"sv-3"
+]
+}
+},
+"ms": {
+"double": {
+"type": "double",
+"metadata_field": false,
+"searchable": true,
+"aggregatable": true,
+"inference": false,
+"indices": [
+"sv-3"
+]
+},
+"integer": {
+"type": "integer",
+"metadata_field": false,
+"searchable": true,
+"aggregatable": true,
+"inference": false,
+"indices": [
+"sv-1",
+"sv-2"
+]
+}
+},
+"extra": {
+"integer": {
+"type": "integer",
+"metadata_field": false,
+"searchable": true,
+"aggregatable": true,
+"inference": false
+}
+}
+}
+}
+},
+"several: _mget": {
+"status": 200,
+"answer": [
+[
+"sv-1",
+true,
+{
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+}
+],
+[
+"sv-3",
+true,
+{
+"at": "2026-01-10T00:00:00Z",
+"level": "error",
+"msg": "slow disk disk",
+"ms": 15.125,
+"app": "jobs",
+"extra": 1
+}
+],
+[
+"sv-3",
+false,
+null
+]
+]
+},
+"several: _update_by_query": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"total": 8,
+"updated": 8,
+"deleted": 0,
+"batches": 1,
+"version_conflicts": 0,
+"noops": 0,
+"retries": {
+"bulk": 0,
+"search": 0
+},
+"throttled_millis": 0,
+"requests_per_second": -1.0,
+"throttled_until_millis": 0,
+"failures": []
+}
+},
+"several: _delete_by_query": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"total": 8,
+"deleted": 8,
+"batches": 1,
+"version_conflicts": 0,
+"noops": 0,
+"retries": {
+"bulk": 0,
+"search": 0
+},
+"throttled_millis": 0,
+"requests_per_second": -1.0,
+"throttled_until_millis": 0,
+"failures": []
+}
+},
+"several: ...what is left": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 152,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"several: function_score on a field that one index has": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 1,
+"skipped": 0,
+"failed": 2,
+"failures": [
+[
+"sv-1",
+"query_shard_exception",
+"failed to create query: Unable to find a field mapper for field [extra]. No 'missing' value defined."
+],
+[
+"sv-2",
+"query_shard_exception",
+"failed to create query: Unable to find a field mapper for field [extra]. No 'missing' value defined."
+]
+]
+},
+"hits": {
+"total": {
+"value": 32,
+"relation": "eq"
+},
+"max_score": 3.0,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "123",
+"_score": 3.0,
+"_source": {
+"at": "2026-01-12T00:00:00Z",
+"level": "info",
+"msg": "disk started retry",
+"ms": 15.375,
+"app": "jobs",
+"extra": 3
+}
+},
+{
+"_index": "sv-3",
+"_id": "128",
+"_score": 3.0,
+"_source": {
+"at": "2026-01-17T00:00:00Z",
+"level": "info",
+"msg": "started disk disk user slow started query",
+"ms": 16.0,
+"app": "jobs",
+"extra": 3
+}
+},
+{
+"_index": "sv-3",
+"_id": "133",
+"_score": 3.0,
+"_source": {
+"at": "2026-01-22T00:00:00Z",
+"level": "info",
+"msg": "started query timeout disk",
+"ms": 16.625,
+"app": "jobs",
+"extra": 3
+}
+}
+]
+}
+}
+},
+"several: no index, unknown query": {
+"status": 400,
+"error": "parsing_exception"
+},
+"several: no index, unknown aggregation": {
+"status": 400,
+"error": "parsing_exception"
+},
+"several: no index, unknown fields": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 0,
+"successful": 0,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 0,
+"relation": "eq"
+},
+"max_score": 0.0,
+"hits": []
+}
+}
+},
+"several: no index, _count": {
+"status": 400,
+"error": "parsing_exception"
+},
+"several: no index, _delete_by_query": {
+"status": 400,
+"error": "parsing_exception"
+},
+"several: through an alias": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 152,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "0",
+"_score": null,
+"_source": {
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+},
+"sort": [
+1735689600000,
+97.0
+]
+},
+{
+"_index": "sv-1",
+"_id": "84",
+"_score": null,
+"_source": {
+"at": "2025-01-01T12:00:00Z",
+"level": "error",
+"msg": "user slow disk timeout",
+"ms": 651,
+"app": "web"
+},
+"sort": [
+1735732800000,
+651.0
+]
+},
+{
+"_index": "sv-1",
+"_id": "30",
+"_score": null,
+"_source": {
+"at": "2025-01-03T06:00:00Z",
+"level": "warn",
+"msg": "disk timeout login retry retry started full",
+"ms": 809,
+"app": "web"
+},
+"sort": [
+1735884000000,
+809.0
+]
+}
+]
+}
+}
+},
+"several: through a filter": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 39,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "84",
+"_score": null,
+"_source": {
+"at": "2025-01-01T12:00:00Z",
+"level": "error",
+"msg": "user slow disk timeout",
+"ms": 651,
+"app": "web"
+},
+"sort": [
+1735732800000,
+651.0
+]
+},
+{
+"_index": "sv-1",
+"_id": "114",
+"_score": null,
+"_source": {
+"at": "2025-01-03T18:00:00Z",
+"level": "error",
+"msg": "timeout slow",
+"ms": 641,
+"app": "web"
+},
+"sort": [
+1735927200000,
+641.0
+]
+},
+{
+"_index": "sv-1",
+"_id": "60",
+"_score": null,
+"_source": {
+"at": "2025-01-05T12:00:00Z",
+"level": "error",
+"msg": "disk timeout query",
+"ms": 519,
+"app": "web"
+},
+"sort": [
+1736078400000,
+519.0
+]
+}
+]
+}
+}
+},
+"several: an index and its filter": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 83,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"alias: add": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"errors": false
+}
+},
+"several: an alias of two": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 2,
+"successful": 2,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 120,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"alias: write through one": {
+"status": 201,
+"answer": [
+"sv-3",
+"created"
+]
+},
+"alias: write to two": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"alias: the one to write to": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"errors": false
+}
+},
+"alias: ...write": {
+"status": 201,
+"answer": [
+"sv-2",
+"created"
+]
+},
+"alias: GET a record": {
+"status": 200,
+"answer": [
+"sv-3",
+{
+"msg": "through the alias"
+}
+]
+},
+"alias: GET a record through two": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"alias: GET": {
+"status": 200,
+"answer": {
+"sv-1": {
+"aliases": {
+"sv_all": {},
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+},
+"sv_web": {
+"is_write_index": false
+}
+}
+},
+"sv-2": {
+"aliases": {
+"sv_all": {},
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+},
+"sv_web": {
+"is_write_index": true
+}
+}
+},
+"sv-3": {
+"aliases": {
+"sv_all": {},
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+},
+"sv_jobs": {}
+}
+}
+}
+},
+"alias: HEAD": {
+"status": 200,
+"answer": true
+},
+"alias: HEAD missing": {
+"status": 404,
+"error": "HEAD"
+},
+"alias: GET missing": {
+"status": 404,
+"error": "alias [nope] missing"
+},
+"alias: GET -sv_web,sv*,-sv_all": {
+"status": 404,
+"error": "alias [-sv_web] missing"
+},
+"alias: GET nope,-n*": {
+"status": 200,
+"answer": {}
+},
+"alias: GET sv_web,-sv_web": {
+"status": 404,
+"error": "aliases [-sv_web,sv_web] missing"
+},
+"alias: GET nope,also": {
+"status": 404,
+"error": "aliases [also,nope] missing"
+},
+"alias: GET sv_*,-sv_web,nope": {
+"status": 404,
+"error": "alias [nope] missing"
+},
+"alias: must_exist when adding": {
+"status": 400,
+"error": "x_content_parse_exception"
+},
+"alias: must_exist when removing an index": {
+"status": 400,
+"error": "x_content_parse_exception"
+},
+"alias: text for true": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"alias: a number for routing": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"alias: PUT with a filter": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"errors": false
+}
+},
+"several: ...search it": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 1,
+"successful": 1,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 16,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"alias: a wrong filter": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"alias: named like an index": {
+"status": 400,
+"error": "invalid_alias_name_exception"
+},
+"index: named like an alias": {
+"status": 400,
+"error": "invalid_index_name_exception"
+},
+"index: DELETE an alias": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"alias: remove one that is missing": {
+"status": 404,
+"error": "aliases_not_found_exception"
+},
+"alias: swap an index": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"errors": false
+}
+},
+"several: ...after": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 1,
+"successful": 1,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 61,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+}
+}
+},
+"alias: ...the index is gone": {
+"status": 404,
+"error": "HEAD"
+},
+"alias: DELETE": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"errors": false
+}
+},
+"alias: ...is gone": {
+"status": 404,
+"error": "HEAD"
+},
+"alias: in the settings of an index": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"shards_acknowledged": true,
+"index": "sv-4"
+}
+},
+"alias: ...shown": {
+"status": 200,
+"answer": {
+"sv_all": {},
+"sv_errors": {
+"filter": {
+"term": {
+"level": "error"
+}
+}
+},
+"sv_new": {
+"is_hidden": true
+}
+}
+},
+"alias: of a data stream": {
+"status": 200,
+"answer": true
+},
+"template: DELETE": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"template: DELETE the component": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"template: DELETE missing": {
+"status": 404,
+"error": "index_template_missing_exception"
+},
+"index: DELETE two": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
 }
 }
 }

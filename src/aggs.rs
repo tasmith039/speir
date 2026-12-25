@@ -1,5 +1,5 @@
 //! Aggregations. Each works on the list of matching records, so nested ones are the same code on a smaller list,
-//! and every count is exact.
+//! and every count is exact, over several indexes too.
 use crate::columns::Words;
 use crate::dates::{self, Format, Unit};
 use crate::docs::{Among, BATCH, Docs};
@@ -10,6 +10,7 @@ use crate::search::Matches;
 use serde_json::{Map, Value, json};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex};
 use tantivy::Searcher;
@@ -20,7 +21,33 @@ use tantivy::query::{EnableScoring, Query};
 const MAX_BUCKETS: usize = 65_536;
 const METRICS: [&str; 7] = ["avg", "min", "max", "sum", "stats", "value_count", "cardinality"];
 
-pub fn run(ctx: &Ctx, spec: &Value, docs: &Matches) -> Res<Value> {
+/// The indexes whose records are counted, and which of all the segments are each one's.
+pub struct Over<'a> { ctxs: Vec<&'a Ctx<'a>>, spans: Vec<Range<usize>> }
+impl<'a> Over<'a> {
+    pub fn new(ctxs: Vec<&'a Ctx<'a>>) -> Self {
+        let mut end = 0;
+        let spans = ctxs.iter().map(|c| { let from = end; end += c.searcher.segment_readers().len(); from..end }).collect();
+        Over { ctxs, spans }
+    }
+    fn several(&self) -> bool { self.ctxs.len() > 1 }
+    /// Something for each index. An error says which one it's from.
+    fn each<T>(&self, mut f: impl FnMut(&'a Ctx<'a>) -> Res<T>) -> Res<Vec<T>> { self.ctxs.iter().map(|c| f(c).map_err(|e| if self.ctxs.len() > 1 { e.of(&c.index.name) } else { e })).collect() }
+    /// The indexes that have any of these records.
+    fn having(&self, docs: &Matches) -> Vec<bool> { self.spans.iter().map(|s| docs[s.clone()].iter().any(|d| d.len() > 0)).collect() }
+    fn count_buckets(&self, more: usize) -> Res<()> {
+        let all = &self.ctxs[0].buckets;
+        all.set(all.get() + more);
+        if all.get() > MAX_BUCKETS { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}]."))) }
+        Ok(())
+    }
+}
+
+pub fn run(over: &Over, spec: &Value, docs: &Matches) -> Res<Value> {
+    over.ctxs[0].buckets.set(0);
+    all(over, spec, docs, &vec![true; over.ctxs.len()])
+}
+/// `seen` are the indexes that have a say in how things are written, which are those that made the bucket this is in.
+fn all(over: &Over, spec: &Value, docs: &Matches, seen: &[bool]) -> Res<Value> {
     let spec = spec.as_object().ok_or_else(|| EsError::parse("[aggs] must be an object"))?;
     let mut out = Map::new();
     for (name, def) in spec {
@@ -28,24 +55,18 @@ pub fn run(ctx: &Ctx, spec: &Value, docs: &Matches) -> Res<Value> {
         let subs = def.get("aggs").or(def.get("aggregations"));
         let mut kinds = def.iter().filter(|(k, _)| !["aggs", "aggregations", "meta"].contains(&k.as_str()));
         let (Some((kind, body)), None) = (kinds.next(), kinds.next()) else { return Err(EsError::parse(format!("aggregation [{name}] needs exactly one type"))) };
-        let a = Agg { ctx, name, kind, body, subs, docs, used: Cell::new(false) };
+        let a = Agg { over, name, kind, body, subs, docs, seen, used: Cell::new(false) };
         let mut one = result(&a)?;
         if let Some(m) = def.get("meta") { if !m.is_object() { return Err(EsError::parse(format!("[meta] of aggregation [{name}] must be an object"))) } one["meta"] = m.clone() }
         out.insert(name.clone(), one);
         // Without a bucket, nothing has looked at the ones inside yet. A mistake in them is an error all the same.
-        if let Some(s) = subs && !a.used.get() { run(ctx, s, &nothing_like(docs))?; }
+        if let Some(s) = subs && !a.used.get() { all(over, s, &nothing_like(docs), seen)?; }
     }
     Ok(Value::Object(out))
 }
 
-fn count_buckets(ctx: &Ctx, more: usize) -> Res<()> {
-    ctx.buckets.set(ctx.buckets.get() + more);
-    if ctx.buckets.get() > MAX_BUCKETS { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}]."))) }
-    Ok(())
-}
-
 fn result(a: &Agg) -> Res<Value> {
-    let &Agg { ctx, name, kind, body, docs, .. } = a;
+    let &Agg { name, kind, body, docs, .. } = a;
     if a.subs.is_some() && METRICS.contains(&kind) { return Err(EsError::new(500, "aggregation_initialization_exception", format!("Aggregator [{name}] of type [{kind}] cannot accept sub-aggregations"))) }
     match kind {
         "terms" => a.terms(),
@@ -54,9 +75,9 @@ fn result(a: &Agg) -> Res<Value> {
         "range" => a.range(),
         "histogram" => a.histogram(),
         "date_histogram" => a.date_histogram(),
-        "filter" => { Ok(a.matching_buckets(vec![ctx.query(body)?])?.remove(0)) }
+        "filter" => { Ok(a.matching_buckets(&[body])?.remove(0)) }
         "filters" => a.filters(),
-        "missing" => { a.check(&["field"])?; let f = a.field()?; let m = match f { None => docs.clone(), Some(f) => { let has = a.columns(&f)?; keep(docs, |s, d| !has[s].has(d)) } }; a.bucket(json!({}), &m) }
+        "missing" => { a.check(&["field"])?; let has = a.columns(&a.fields()?)?; a.bucket(json!({}), &keep(docs, |s, d| !has[s].has(d)), a.seen) }
         _ => Err(EsError::parse(format!("Speir doesn't support the [{kind}] aggregation, used by [{name}]"))),
     }
 }
@@ -65,7 +86,7 @@ fn keep(docs: &Matches, mut test: impl FnMut(usize, u32) -> bool) -> Matches {
     docs.iter().enumerate().map(|(s, all)| { let mut kept = all.empty_like(); for d in all { if test(s, d) { kept.push(d) } } kept }).collect()
 }
 /// How many of these records match a query, and which ones if they're needed.
-fn matches_among(searcher: &Searcher, q: Box<dyn Query>, docs: &Matches, among: &Arc<dyn Query>, keep: bool) -> Res<(u64, Matches)> {
+fn matches_among(searcher: &Searcher, q: Box<dyn Query>, docs: &[Docs], among: &Arc<dyn Query>, keep: bool) -> Res<(u64, Matches)> {
     let (off, segments) = (EnableScoring::disabled_from_searcher(searcher), searcher.segment_readers());
     // Counting from every record needs no list, and for one word it's just a number to look up.
     if !keep && segments.iter().zip(docs).all(|(r, d)| d.len() == r.max_doc()) {
@@ -105,16 +126,22 @@ pub fn java_number(v: f64) -> String {
     let s = format!("{v:E}");
     match s.split_once('E') { Some((n, e)) if !n.contains('.') => format!("{n}.0E{e}"), _ => s }
 }
-fn nothing_like(docs: &Matches) -> Matches { docs.iter().map(Docs::empty_like).collect() }
+fn nothing_like(docs: &[Docs]) -> Matches { docs.iter().map(Docs::empty_like).collect() }
 fn len(docs: &Matches) -> u64 { docs.iter().map(|d| d.len() as u64).sum() }
 
-enum Col { Text(Words), Int(Column<i64>, Scale), Float(Column<f64>), Empty }
+enum Col { Text(Words), Int(Column<i64>, Scale), Float(Column<f64>), Empty,
+    /// Every record has this word: the name of its index.
+    Same(String),
+}
 /// Nanoseconds are counted by the millisecond, as Elasticsearch does.
 #[derive(Clone, Copy)]
-struct Scale { nanos: bool }
-impl Scale { #[inline] fn of(self, v: i64) -> i64 { if self.nanos { v.div_euclid(1_000_000) } else { v } } }
+struct Scale { nanos: bool, unsigned: bool }
+impl Scale {
+    #[inline] fn of(self, v: i64) -> i64 { if self.nanos { v.div_euclid(1_000_000) } else { v } }
+    #[inline] fn float(self, v: i64) -> f64 { if self.unsigned { signed(v) as f64 } else { self.of(v) as f64 } }
+}
 impl Col {
-    fn has(&self, d: u32) -> bool { match self { Col::Text(c) => c.has(d), Col::Int(c, _) => c.first(d).is_some(), Col::Float(c) => c.first(d).is_some(), Col::Empty => false } }
+    fn has(&self, d: u32) -> bool { match self { Col::Text(c) => c.has(d), Col::Int(c, _) => c.first(d).is_some(), Col::Float(c) => c.first(d).is_some(), Col::Same(_) => true, Col::Empty => false } }
     fn each_f64(&self, d: u32, mut f: impl FnMut(f64)) { match self { Col::Int(c, scale) => c.values_for_doc(d).for_each(|v| f(scale.of(v) as f64)), Col::Float(c) => c.values_for_doc(d).for_each(f), _ => {} } }
 }
 /// Every word of these records, by number.
@@ -159,30 +186,60 @@ fn tally<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'stati
     for d in docs { seen.clear(); for v in c.values_for_doc(d).map(&raw) { if !seen.contains(&v) { seen.push(v); add(v) } } }
 }
 
-struct Agg<'a> { ctx: &'a Ctx<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches, used: Cell<bool> }
+/// What the field of an aggregation is in each index. `None` where it isn't mapped, which gives an empty result as in Elasticsearch.
+type Fields = Vec<Option<Arc<FieldDef>>>;
+/// Which index's date format counts, when they differ.
+#[derive(Clone, Copy, PartialEq)]
+enum Lead { First, FirstMapped }
+/// How the values of a field are compared, if it's not the same type everywhere.
+#[derive(Clone, Copy, PartialEq)]
+enum Family { Text, Int, Unsigned, Float }
+
+struct Agg<'a> { over: &'a Over<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches, seen: &'a [bool], used: Cell<bool> }
 
 impl<'a> Agg<'a> {
     fn check(&self, allowed: &[&str]) -> Res<()> {
         let o = self.body.as_object().ok_or_else(|| EsError::parse(format!("[{}] must be an object", self.kind)))?;
         match o.keys().find(|k| !allowed.contains(&k.as_str())) { Some(k) => Err(EsError::parse(format!("Speir doesn't support [{k}] in the [{}] aggregation [{}]", self.kind, self.name))), None => Ok(()) }
     }
-    /// The field to aggregate. `None` when it isn't mapped, which gives an empty result as in Elasticsearch.
-    fn field(&self) -> Res<Option<Arc<FieldDef>>> {
+    fn of_index(&self) -> bool { self.body["field"] == mapping::INDEX && ["terms", "value_count", "cardinality", "missing"].contains(&self.kind) }
+    fn fields(&self) -> Res<Fields> {
         let n = self.body["field"].as_str().ok_or_else(|| EsError::parse(format!("[{}] needs a [field]", self.kind)))?;
+        if self.of_index() { return Ok(vec![None; self.over.ctxs.len()]) }
         if mapping::METADATA.contains(&n) && ![mapping::IGNORED, mapping::ROUTING].contains(&n) { return Err(EsError::unsupported(format!("aggregating on [{n}]"))) }
-        let f = self.ctx.mapping.field(n);
-        if let Some(f) = &f { f.column()?; }
-        Ok(f)
+        self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { f.column()?; } Ok(f) })
     }
-    fn number_field(&self) -> Res<Option<Arc<FieldDef>>> {
-        match self.field()? {
-            Some(f) if f.kind() == Kind::Keyword => Err(EsError::bad(format!("Field [{}] of type [{}] is not supported for aggregation [{}]", f.path, f.type_name(), self.kind))),
+    fn number_fields(&self) -> Res<Fields> {
+        let fields = self.fields()?;
+        let mut of = fields.iter();
+        self.over.each(|_| match of.next().and_then(Option::as_ref) {
+            Some(f) if f.kind() == Kind::Keyword || f.ty == Type::Bool && self.kind == "date_histogram" => Err(EsError::bad(format!("Field [{}] of type [{}] is not supported for aggregation [{}]", f.path, f.type_name(), self.kind)).alone()),
             Some(f) if f.ty == Type::Unsigned => Err(EsError::unsupported(format!("the [{}] aggregation on [{}], an unsigned_long", self.kind, f.path))),
-            f => Ok(f),
-        }
+            _ => Ok(()),
+        })?;
+        Ok(fields)
+    }
+    fn family(&self, fields: &Fields) -> Res<Family> {
+        if self.of_index() { return Ok(Family::Text) }
+        let mut all = fields.iter().flatten().map(|f| match f.kind() { Kind::Keyword => Family::Text, Kind::Float => Family::Float, _ if f.ty == Type::Unsigned => Family::Unsigned, _ => Family::Int });
+        let first = all.next().unwrap_or(Family::Int);
+        // Elasticsearch writes the large numbers as dates or booleans, and then can't send them.
+        if fields.iter().flatten().any(|f| f.ty == Type::Unsigned) && fields.iter().flatten().any(|f| f.ty == Type::Bool || f.date().is_some()) { return Err(EsError::unsupported(format!("[{}] on a field that's an unsigned_long in one index and a date or a boolean in another", self.kind))) }
+        all.try_fold(first, |a, b| match (a, b) {
+            _ if a == b => Ok(a),
+            (Family::Text, _) | (_, Family::Text) => Err(EsError::bad(format!("Merging/Reducing the aggregations failed when computing the aggregation [{}] because the field you gave in the aggregation query existed as two different types in two different indices", self.name))),
+            _ => Ok(Family::Float),
+        })
     }
     /// How to write the field's values: with [format], if the request has one.
-    fn shown(&self, f: Option<&FieldDef>) -> Res<Option<Shown>> {
+    fn shown(&self, fields: &Fields, lead: Lead) -> Res<Option<Shown>> {
+        let first = fields.iter().zip(self.seen).filter(|(_, s)| **s).map(|(f, _)| f.as_deref()).next().flatten();
+        let f = first.or(fields.iter().zip(self.seen).filter_map(|(f, s)| f.as_deref().filter(|_| *s)).next()).or(fields.iter().flatten().next().map(|f| &**f));
+        if lead == Lead::First && f.is_some() && first.is_none() {
+            // As Elasticsearch does, which takes the format for one of numbers then.
+            if self.body.get("format").is_some_and(|f| !f.is_null()) { return Err(EsError::unsupported(format!("[format] in [{}], whose field isn't in every one of these indexes", self.name))) }
+            return Ok(None)
+        }
         let asked = match self.body.get("format") { None | Some(Value::Null) => None, Some(Value::String(s)) => Some(s), Some(f) => return Err(EsError::parse(format!("bad [format] {f} in [{}]", self.name))) };
         match (f.map(|f| (&f.ty, f.date())), asked) {
             (Some((_, Some((own, _)))), None) => Ok(Some(Shown::Date(own.to_vec()))),
@@ -192,28 +249,47 @@ impl<'a> Agg<'a> {
             _ => Ok(None),
         }
     }
-    fn columns(&self, f: &FieldDef) -> Res<Vec<Col>> {
-        let slot = f.column()?;
-        self.ctx.searcher.segment_readers().iter().map(|seg| {
-            let ff = seg.fast_fields();
-            Ok(match f.kind() { Kind::Keyword => Words::open(seg, f, slot)?.map_or(Col::Empty, Col::Text), Kind::Float => ff.column_opt::<f64>(slot)?.map_or(Col::Empty, Col::Float), _ => ff.column_opt::<i64>(slot)?.map_or(Col::Empty, |c| Col::Int(c, Scale { nanos: matches!(f.ty, Type::DateNanos(_)) })) })
-        }).collect()
+    /// The values of the field in every segment of every index.
+    fn columns(&self, fields: &Fields) -> Res<Vec<Col>> {
+        let mut out = vec![];
+        for (ctx, f) in self.over.ctxs.iter().zip(fields) {
+            for seg in ctx.searcher.segment_readers() {
+                let Some(f) = f else { out.push(if self.of_index() { Col::Same(ctx.index.name.clone()) } else { Col::Empty }); continue };
+                let (slot, ff) = (f.column()?, seg.fast_fields());
+                let scale = Scale { nanos: matches!(f.ty, Type::DateNanos(_)), unsigned: f.ty == Type::Unsigned };
+                out.push(match f.kind() { Kind::Keyword => Words::open(seg, f, slot)?.map_or(Col::Empty, Col::Text), Kind::Float => ff.column_opt::<f64>(slot)?.map_or(Col::Empty, Col::Float), _ => ff.column_opt::<i64>(slot)?.map_or(Col::Empty, |c| Col::Int(c, scale)) });
+            }
+        }
+        Ok(out)
     }
     fn number(&self, k: &str) -> Res<Option<f64>> { self.body.get(k).map(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::parse(format!("[{k}] must be a number")))).transpose() }
-    fn bucket(&self, mut head: Value, docs: &Matches) -> Res<Value> {
-        count_buckets(self.ctx, 1)?;
+    fn bucket(&self, mut head: Value, docs: &Matches, seen: &[bool]) -> Res<Value> {
+        self.over.count_buckets(1)?;
         head["doc_count"] = json!(len(docs));
         self.used.set(true);
-        if let Some(s) = self.subs && let Value::Object(o) = run(self.ctx, s, docs)? { head.as_object_mut().unwrap().extend(o) }
+        if let Some(s) = self.subs && let Value::Object(o) = all(self.over, s, docs, seen)? { head.as_object_mut().unwrap().extend(o) }
         Ok(head)
     }
 
+    /// The same for a bucket that only exists because of its records.
+    fn bucket_of(&self, head: Value, docs: &Matches) -> Res<Value> {
+        let having = self.over.having(docs);
+        self.bucket(head, docs, if having.contains(&true) { &having } else { self.seen })
+    }
+
     /// A bucket of the records that match each query too.
-    fn matching_buckets(&self, queries: Vec<Box<dyn Query>>) -> Res<Vec<Value>> {
-        let (searcher, docs, keep) = (self.ctx.searcher, self.docs, self.subs.is_some());
-        let among: Arc<dyn Query> = Arc::new(Among(Arc::new(searcher.segment_readers().iter().map(|r| r.segment_id()).zip(docs.iter().cloned()).collect())));
-        let found = parallel(queries, len(docs) > 20_000, |q| matches_among(searcher, q, docs, &among, keep));
-        found.into_iter().map(|f| { let (n, found) = f?; if keep { self.bucket(json!({}), &found) } else { Ok(json!({"doc_count": n})) } }).collect()
+    fn matching_buckets(&self, queries: &[&Value]) -> Res<Vec<Value>> {
+        let keep = self.subs.is_some();
+        let mut spans = self.over.spans.iter();
+        let work = self.over.each(|c| {
+            let docs = &self.docs[spans.next().expect("one for each index").clone()];
+            let among: Arc<dyn Query> = Arc::new(Among(Arc::new(c.searcher.segment_readers().iter().map(|r| r.segment_id()).zip(docs.iter().cloned()).collect())));
+            queries.iter().map(|q| Ok((c.searcher, c.query(q)?, docs, among.clone()))).collect::<Res<Vec<_>>>()
+        })?;
+        let found = parallel(work.into_iter().flatten().collect(), len(self.docs) > 20_000, |(searcher, q, docs, among)| matches_among(searcher, q, docs, &among, keep));
+        let mut buckets: Vec<(u64, Matches)> = vec![(0, vec![]); queries.len()];
+        for (i, f) in found.into_iter().enumerate() { let (b, (n, docs)) = (&mut buckets[i % queries.len()], f?); b.0 += n; b.1.extend(docs) }
+        buckets.into_iter().map(|(n, docs)| if keep { self.bucket(json!({}), &docs, self.seen) } else { Ok(json!({"doc_count": n})) }).collect()
     }
 
     fn terms(&self) -> Res<Value> {
@@ -226,8 +302,9 @@ impl<'a> Agg<'a> {
         };
         if order.iter().any(|(k, _)| k != "_count" && k != "_key") { return Err(EsError::unsupported("ordering [terms] by a sub-aggregation")) }
         let mut result = json!({"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []});
-        let Some(f) = self.field()? else { return Ok(result) };
-        let (cols, shown) = (self.columns(&f)?, self.shown(Some(&f))?);
+        let fields = self.fields()?;
+        if fields.iter().all(Option::is_none) && !self.of_index() { return Ok(result) }
+        let (family, cols, shown) = (self.family(&fields)?, self.columns(&fields)?, self.shown(&fields, Lead::FirstMapped)?);
 
         // Count by value: within a segment by number, then joined by the value itself.
         #[derive(PartialEq, Eq, Hash, Clone, PartialOrd, Ord)]
@@ -246,22 +323,32 @@ impl<'a> Agg<'a> {
                         if let Some(sum) = counts.get_mut(&K::Text(t.into())) { *sum += n } else { counts.insert(K::Text(t.into()), n); }
                     })?;
                 }
+                Col::Int(c, scale) if family == Family::Float => tally(c, docs, &mut numbered, &mut by_number, |v| float(scale.float(v))),
                 Col::Int(c, scale) => tally(c, docs, &mut numbered, &mut by_number, |v| scale.of(v) as u64),
                 Col::Float(c) => tally(c, docs, &mut numbered, &mut by_number, float),
+                Col::Same(name) => if docs.len() > 0 { *counts.entry(K::Text(name.clone())).or_default() += docs.len() as u64 },
                 Col::Empty => {}
             }
         }
-        for (v, n) in numbered.values.iter().zip(by_number) { counts.insert(if f.kind() == Kind::Float { K::Float(*v) } else { K::Int(*v as i64) }, n); }
-        let all: u64 = counts.values().sum();
-        let mut top: Vec<(K, u64)> = counts.into_iter().filter(|(_, n)| *n >= min).collect();
+        for (v, n) in numbered.values.iter().zip(by_number) { counts.insert(if family == Family::Float { K::Float(*v) } else { K::Int(*v as i64) }, n); }
+        let mut top: Vec<(K, u64)> = counts.into_iter().collect();
         top.sort_by(|a, b| {
             for (k, desc) in &order { let o = if k == "_count" { a.1.cmp(&b.1) } else { a.0.cmp(&b.0) }; let o = if *desc { o.reverse() } else { o }; if o.is_ne() { return o } }
             a.0.cmp(&b.0)
         });
+        // Elasticsearch's shards each send their best [shard_size] values, and it drops what's below [min_doc_count] after
+        // that. With one index the answer is the same as there; over several, it stays exact.
+        let sent = self.body.get("shard_size").and_then(Value::as_u64).map_or(if order[0].0 == "_key" { size } else { size + size / 2 + 10 }, |s| s as usize).max(size);
+        let sent = if self.over.several() { top.len() } else { sent };
+        let mut others: u64 = top.iter().skip(sent).map(|t| t.1).sum();
+        if others > 0 && order[0] == ("_count".into(), false) { result["doc_count_error_upper_bound"] = json!(-1) }
+        top.truncate(sent);
+        top.retain(|(_, n)| *n >= min);
+        others += top.iter().skip(size).map(|t| t.1).sum::<u64>();
         top.truncate(size);
         // With something inside, bucket() counts each one, but this many wouldn't get that far.
-        if self.subs.is_none() || top.len() > MAX_BUCKETS { count_buckets(self.ctx, top.len())? }
-        result["sum_other_doc_count"] = json!(all - top.iter().map(|t| t.1).sum::<u64>());
+        if self.subs.is_none() || top.len() > MAX_BUCKETS { self.over.count_buckets(top.len())? }
+        result["sum_other_doc_count"] = json!(others);
 
         // Records per chosen bucket, only when something nested needs them.
         let mut groups: Vec<Matches> = vec![];
@@ -273,24 +360,28 @@ impl<'a> Agg<'a> {
                 let raw = match k { K::Int(v) => *v as u64, K::Float(v) => *v, K::Text(_) => continue };
                 bucket_of[numbered.of(raw)] = b as u32;
             }
+            let field_of: Vec<&Option<Arc<FieldDef>>> = fields.iter().zip(&self.over.spans).flat_map(|(f, s)| s.clone().map(move |_| f)).collect();
             for (s, (col, docs)) in cols.iter().zip(self.docs).enumerate() {
                 let mut put = |bucket: u32, d: u32| if let Some(g) = groups.get_mut(bucket as usize) { g[s].push(d) };
                 match col {
                     Col::Text(c) => {
                         let mut bucket_of = vec![u32::MAX; c.len()];
-                        for (b, (k, _)) in top.iter().enumerate() { if let K::Text(t) = k && let Ok(o) = c.find(&f, t)? { bucket_of[o as usize] = b as u32 } }
+                        for (b, (k, _)) in top.iter().enumerate() { if let (K::Text(t), Some(f)) = (k, field_of[s]) && let Ok(o) = c.find(f, t)? { bucket_of[o as usize] = b as u32 } }
                         each_word(c, docs, |d, o| put(bucket_of[o as usize], d));
                     }
+                    Col::Int(c, scale) if family == Family::Float => each_value(c, docs, |d, v| put(bucket_of[numbered.of(float(scale.float(v)))], d)),
                     Col::Int(c, scale) => each_value(c, docs, |d, v| put(bucket_of[numbered.of(scale.of(v) as u64)], d)),
                     Col::Float(c) => each_value(c, docs, |d, v| put(bucket_of[numbered.of(float(v))], d)),
+                    Col::Same(name) => if let Some(b) = top.iter().position(|(k, _)| matches!(k, K::Text(t) if t == name)) { for d in docs { put(b as u32, d) } },
                     Col::Empty => {}
                 }
             }
         }
         let mut buckets = vec![];
         for (i, (k, n)) in top.into_iter().enumerate() {
-            let mut head = match k { K::Text(t) => json!({"key": t}), K::Float(v) => json!({"key": f64::from_bits(if v >> 63 == 1 { v ^ (1 << 63) } else { !v })}), K::Int(v) => { let mut h = json!({"key": if f.ty == Type::Unsigned { json!(signed(v)) } else { json!(v) }}); if let Some(s) = &shown { h["key_as_string"] = json!(s.text(v as f64)) } h } };
-            buckets.push(if self.subs.is_some() { self.bucket(head, &groups[i])? } else { head["doc_count"] = json!(n); head });
+            let mut head = match k { K::Text(t) => json!({"key": t}), K::Float(v) => json!({"key": f64::from_bits(if v >> 63 == 1 { v ^ (1 << 63) } else { !v })}), K::Int(v) => json!({"key": if family == Family::Unsigned { json!(signed(v)) } else { json!(v) }}) };
+            if let (Some(s), Some(v)) = (&shown, head["key"].as_f64()) { head["key_as_string"] = json!(s.text(v)) }
+            buckets.push(if self.subs.is_some() { self.bucket_of(head, &groups[i])? } else { head["doc_count"] = json!(n); head });
         }
         result["buckets"] = json!(buckets);
         Ok(result)
@@ -298,17 +389,15 @@ impl<'a> Agg<'a> {
 
     fn metric(&self) -> Res<Value> {
         self.check(if self.kind == "value_count" { &["field"] } else { &["field", "format"] })?;
-        let f = if self.kind == "value_count" { self.field()? } else { self.number_field()? };
+        let fields = if self.kind == "value_count" { self.fields()? } else { self.number_fields()? };
         let (mut n, mut sum, mut min, mut max) = (0u64, 0f64, f64::INFINITY, f64::NEG_INFINITY);
-        if let Some(f) = &f {
-            for (col, docs) in self.columns(f)?.iter().zip(self.docs) {
-                if let Col::Text(c) = col { each_word(c, docs, |_, _| n += 1); continue }
-                let mut add = |v: f64| { n += 1; sum += v; min = min.min(v); max = max.max(v) };
-                match col { Col::Int(c, scale) => each_value(c, docs, |_, v| add(scale.of(v) as f64)), Col::Float(c) => each_value(c, docs, |_, v| add(v)), _ => {} }
-            }
+        for (col, docs) in self.columns(&fields)?.iter().zip(self.docs) {
+            if let Col::Text(c) = col { each_word(c, docs, |_, _| n += 1); continue }
+            let mut add = |v: f64| { n += 1; sum += v; min = min.min(v); max = max.max(v) };
+            match col { Col::Int(c, scale) => each_value(c, docs, |_, v| add(scale.of(v) as f64)), Col::Float(c) => each_value(c, docs, |_, v| add(v)), Col::Same(_) => n += docs.len() as u64, _ => {} }
         }
         if self.kind == "value_count" { return Ok(json!({"value": n})) }
-        let shown = self.shown(f.as_deref())?;
+        let shown = self.shown(&fields, if ["min", "max"].contains(&self.kind) { Lead::FirstMapped } else { Lead::First })?;
         let or_null = |v: f64| if n == 0 { Value::Null } else { json!(v) };
         if self.kind == "stats" {
             let mut out = json!({"count": n, "min": or_null(min), "max": or_null(max), "avg": or_null(sum / n as f64), "sum": sum});
@@ -324,10 +413,11 @@ impl<'a> Agg<'a> {
     fn cardinality(&self) -> Res<Value> {
         self.check(&["field", "precision_threshold"])?;
         if let Some(p) = self.number("precision_threshold")?.filter(|p| *p < 0.0) { return Err(EsError::bad(format!("[precisionThreshold] must be greater than or equal to 0. Found [{p}] in [{}]", self.name))) }
-        let Some(f) = self.field()? else { return Ok(json!({"value": 0})) };
-        if f.key.is_some() { return Err(EsError::unsupported(format!("[cardinality] of [{}], one key of a flattened field: Elasticsearch always answers 0", f.path))) }
+        let fields = self.fields()?;
+        if let Some(f) = fields.iter().flatten().find(|f| f.key.is_some()) { return Err(EsError::unsupported(format!("[cardinality] of [{}], one key of a flattened field: Elasticsearch always answers 0", f.path))) }
         let (mut words, mut numbers) = (HashSet::new(), HashSet::new());
-        for (col, docs) in self.columns(&f)?.iter().zip(self.docs) {
+        for (col, docs) in self.columns(&fields)?.iter().zip(self.docs) {
+            if let Col::Same(name) = col { if docs.len() > 0 { words.insert(name.clone()); } continue }
             if let Col::Text(c) = col {
                 let mut used = vec![false; c.len()];
                 each_word(c, docs, |_, o| used[o as usize] = true);
@@ -340,36 +430,42 @@ impl<'a> Agg<'a> {
     fn range(&self) -> Res<Value> {
         self.check(&["field", "ranges", "keyed", "format"])?;
         if self.body.get("keyed").is_some_and(|k| k != false) { return Err(EsError::unsupported("[keyed] in [range]")) }
-        let f = self.number_field()?;
-        let (cols, shown) = (f.as_ref().map(|f| self.columns(f)).transpose()?, self.shown(f.as_deref())?);
+        let fields = self.number_fields()?;
+        let (cols, shown) = (self.columns(&fields)?, self.shown(&fields, Lead::First)?);
         let mut buckets = vec![];
         for r in self.body["ranges"].as_array().ok_or_else(|| EsError::parse("[range] needs [ranges]"))? {
             if let Some(k) = r.as_object().ok_or_else(|| EsError::parse("each range must be an object"))?.keys().find(|k| !["from", "to", "key"].contains(&k.as_str())) { return Err(EsError::parse(format!("unknown key [{k}] in a range"))) }
-            let edge = |k: &str| -> Res<Option<f64>> {
-                match (r.get(k), &f) { (None | Some(Value::Null), _) => Ok(None), (Some(v @ Value::String(_)), Some(f)) if f.date().is_some() => Ok(self.ctx.mapping.convert(f, v)?.map(|t| if let Typed::Int(n) = t { if let Type::DateNanos(_) = f.ty { n.div_euclid(1_000_000) as f64 } else { n as f64 } } else { 0.0 })), (Some(v), _) => v.as_f64().map(Some).ok_or_else(|| EsError::parse(format!("[{k}] must be a number"))) }
+            let edge = |ctx: &Ctx, f: &Option<Arc<FieldDef>>, k: &str| -> Res<Option<f64>> {
+                match (r.get(k), f) {
+                    (None | Some(Value::Null), _) => Ok(None),
+                    (Some(v @ Value::String(_)), Some(f)) if f.date().is_some() => Ok(ctx.mapping.convert(f, v).map_err(EsError::alone)?.map(|t| if let Typed::Int(n) = t { if let Type::DateNanos(_) = f.ty { n.div_euclid(1_000_000) as f64 } else { n as f64 } } else { 0.0 })),
+                    (Some(Value::String(s)), None) if s.parse::<f64>().is_err() => Err(EsError::bad(format!("For input string: \"{s}\"")).alone()),
+                    (Some(v), _) => v.as_f64().map(Some).ok_or_else(|| EsError::parse(format!("[{k}] must be a number"))),
+                }
             };
-            let (from, to) = (edge("from")?, edge("to")?);
+            let mut of = fields.iter();
+            let edges = self.over.each(|c| { let f = of.next().expect("one for each index"); Ok((edge(c, f, "from")?, edge(c, f, "to")?)) })?;
+            let (from, to) = edges[0];
+            if edges.iter().any(|e| *e != edges[0]) { return Err(EsError::unsupported(format!("[{}], whose ranges aren't the same in each of these indexes", self.name))) }
             let inside = |v: f64| from.is_none_or(|a| v >= a) && to.is_none_or(|b| v < b);
-            let m = match &cols { None => nothing_like(self.docs), Some(cols) => keep(self.docs, |s, d| { let mut hit = false; cols[s].each_f64(d, |v| hit |= inside(v)); hit }) };
+            let m = keep(self.docs, |s, d| { let mut hit = false; cols[s].each_f64(d, |v| hit |= inside(v)); hit });
             let show = |v: Option<f64>| v.map_or("*".into(), |v| shown.as_ref().map_or_else(|| java_number(v), |s| s.text(v)));
             let mut head = json!({"key": r["key"].as_str().map(str::to_string).unwrap_or_else(|| format!("{}-{}", show(from), show(to)))});
             for (k, v) in [("from", from), ("to", to)] { if let Some(v) = v { head[k] = json!(v); if let Some(s) = &shown { head[format!("{k}_as_string")] = json!(s.text(v)) } } }
-            buckets.push(((from.unwrap_or(f64::NEG_INFINITY), to.unwrap_or(f64::INFINITY)), self.bucket(head, &m)?));
+            buckets.push(((from.unwrap_or(f64::NEG_INFINITY), to.unwrap_or(f64::INFINITY)), self.bucket(head, &m, self.seen)?));
         }
         buckets.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
         Ok(json!({"buckets": buckets.into_iter().map(|b| b.1).collect::<Vec<_>>()}))
     }
 
     /// Group by `key(value)`, then fill gaps with `next` when empty buckets are wanted.
-    fn group(&self, f: Option<&FieldDef>, key: impl Fn(f64) -> i64, next: impl Fn(i64) -> Option<i64>, head: impl Fn(i64) -> Value) -> Res<Value> {
+    fn group(&self, fields: &Fields, key: impl Fn(f64) -> i64, next: impl Fn(i64) -> Option<i64>, head: impl Fn(i64) -> Value) -> Res<Value> {
         let min = self.body.get("min_doc_count").map_or(Ok(0), |m| m.as_u64().ok_or_else(|| EsError::parse("[min_doc_count] must be a whole number")))?;
         let (mut numbered, mut groups): (_, Vec<Matches>) = (Numbered::new(), vec![]);
-        if let Some(f) = f {
-            for (s, (col, docs)) in self.columns(f)?.iter().zip(self.docs).enumerate() {
-                let mut put = |d: u32, v: f64| { if groups.len() > MAX_BUCKETS { return } let n = numbered.of(key(v) as u64); if n == groups.len() { groups.push(nothing_like(self.docs)) } groups[n][s].push(d) };
-                match col { Col::Int(c, scale) => each_value(c, docs, |d, v| put(d, scale.of(v) as f64)), Col::Float(c) => each_value(c, docs, put), _ => {} }
-                if groups.len() > MAX_BUCKETS { count_buckets(self.ctx, groups.len())? }
-            }
+        for (s, (col, docs)) in self.columns(fields)?.iter().zip(self.docs).enumerate() {
+            let mut put = |d: u32, v: f64| { if groups.len() > MAX_BUCKETS { return } let n = numbered.of(key(v) as u64); if n == groups.len() { groups.push(nothing_like(self.docs)) } groups[n][s].push(d) };
+            match col { Col::Int(c, scale) => each_value(c, docs, |d, v| put(d, scale.of(v) as f64)), Col::Float(c) => each_value(c, docs, put), _ => {} }
+            if groups.len() > MAX_BUCKETS { self.over.count_buckets(groups.len())? }
         }
         let groups: BTreeMap<i64, Matches> = numbered.values.iter().map(|k| *k as i64).zip(groups).collect();
         let empty = nothing_like(self.docs);
@@ -377,10 +473,10 @@ impl<'a> Agg<'a> {
         let mut expected: Option<i64> = None;
         for (k, m) in &groups {
             while min == 0 && let Some(e) = expected.filter(|e| e < k) {
-                buckets.push(self.bucket(head(e), &empty)?);
+                buckets.push(self.bucket_of(head(e), &empty)?);
                 expected = next(e);
             }
-            if len(m) >= min { buckets.push(self.bucket(head(*k), m)?) }
+            if len(m) >= min { buckets.push(self.bucket_of(head(*k), m)?) }
             expected = next(*k);
         }
         Ok(json!({"buckets": buckets}))
@@ -390,38 +486,39 @@ impl<'a> Agg<'a> {
         self.check(&["field", "interval", "min_doc_count", "offset", "format"])?;
         let step = self.number("interval")?.filter(|i| *i > 0.0).ok_or_else(|| EsError::bad("[interval] must be >0 for histogram aggregation"))?;
         let offset = self.number("offset")?.unwrap_or(0.0);
-        let f = self.number_field()?;
-        let shown = self.shown(f.as_deref())?;
-        self.group(f.as_deref(), |v| ((v - offset) / step).floor() as i64, |k| k.checked_add(1), |k| { let key = k as f64 * step + offset; let mut h = json!({"key": key}); if let Some(s) = &shown { h["key_as_string"] = json!(s.text(key)) } h })
+        let fields = self.number_fields()?;
+        let shown = self.shown(&fields, Lead::First)?;
+        self.group(&fields, |v| ((v - offset) / step).floor() as i64, |k| k.checked_add(1), |k| { let key = k as f64 * step + offset; let mut h = json!({"key": key}); if let Some(s) = &shown { h["key_as_string"] = json!(s.text(key)) } h })
     }
 
     fn date_histogram(&self) -> Res<Value> {
         self.check(&["field", "calendar_interval", "fixed_interval", "min_doc_count", "format"])?;
-        let f = self.number_field()?;
-        if let Some(f) = &f && f.date().is_none() { return Err(EsError::bad(format!("Field [{}] of type [{}] is not supported for aggregation [date_histogram]", f.path, f.type_name()))) }
-        let (shown, f) = (self.shown(f.as_deref())?, f.as_deref());
-        let head = |k: i64| json!({"key_as_string": shown.as_ref().map_or_else(|| dates::format(k), |s| s.text(k as f64)), "key": k});
+        let fields = self.number_fields()?;
+        let shown = self.shown(&fields, Lead::FirstMapped)?;
+        // Only numbers have no way to be written.
+        let mapped = fields.iter().any(Option::is_some);
+        let head = |k: i64| match &shown { Some(s) => json!({"key_as_string": s.text(k as f64), "key": k}), None if mapped => json!({"key": k}), None => json!({"key_as_string": dates::format(k), "key": k}) };
         match (self.body["calendar_interval"].as_str(), self.body["fixed_interval"].as_str()) {
             (Some(c), None) => {
                 let unit = match c { "year" | "1y" => Unit::Year, "quarter" | "1q" => Unit::Quarter, "month" | "1M" => Unit::Month, "week" | "1w" => Unit::Week, "day" | "1d" => Unit::Day, "hour" | "1h" => Unit::Hour, "minute" | "1m" => Unit::Minute, _ => return Err(EsError::bad(format!("The supplied interval [{c}] could not be parsed as a calendar interval."))) };
-                self.group(f, |v| unit.floor(v as i64), |k| unit.add(k, 1), head)
+                self.group(&fields, |v| unit.floor(v as i64), |k| unit.add(k, 1), head)
             }
             (None, Some(x)) => {
                 let split = x.find(|c: char| !c.is_ascii_digit()).unwrap_or(x.len());
                 let bad = || EsError::bad(format!("failed to parse [fixed_interval] [{x}]"));
                 let unit: i64 = match &x[split..] { "ms" => 1, "s" => 1000, "m" => 60_000, "h" => 3_600_000, "d" => 86_400_000, _ => return Err(bad()) };
                 let step = x[..split].parse::<i64>().ok().and_then(|n| n.checked_mul(unit)).filter(|s| *s > 0).ok_or_else(bad)?;
-                self.group(f, |v| (v as i64).div_euclid(step) * step, |k| k.checked_add(step), head)
+                self.group(&fields, |v| (v as i64).div_euclid(step) * step, |k| k.checked_add(step), head)
             }
-            _ => Err(EsError::bad("[date_histogram] needs one of [calendar_interval] or [fixed_interval]")),
+            _ => Err(EsError::bad("[date_histogram] needs one of [calendar_interval] or [fixed_interval]").alone()),
         }
     }
 
     fn filters(&self) -> Res<Value> {
         self.check(&["filters"])?;
         match &self.body["filters"] {
-            Value::Object(o) => Ok(json!({"buckets": o.keys().cloned().zip(self.matching_buckets(o.values().map(|q| self.ctx.query(q)).collect::<Res<_>>()?)?).collect::<Map<_, _>>()})),
-            Value::Array(a) => Ok(json!({"buckets": self.matching_buckets(a.iter().map(|q| self.ctx.query(q)).collect::<Res<_>>()?)?})),
+            Value::Object(o) => Ok(json!({"buckets": o.keys().cloned().zip(self.matching_buckets(&o.values().collect::<Vec<_>>())?).collect::<Map<_, _>>()})),
+            Value::Array(a) => Ok(json!({"buckets": self.matching_buckets(&a.iter().collect::<Vec<_>>())?})),
             _ => Err(EsError::parse("[filters] needs [filters]")),
         }
     }

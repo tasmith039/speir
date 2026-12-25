@@ -7,12 +7,16 @@ pub struct EsError {
     pub kind: &'static str,
     pub reason: String,
     pub index: Option<String>,
+    /// What else it's about: the kind of thing, and which one.
+    pub about: Option<(&'static str, String)>,
+    /// Elasticsearch leaves out the index this happened in, and answers with what the others have.
+    pub alone: bool,
 }
 pub type Res<T> = Result<T, EsError>;
 
 impl EsError {
     pub fn new(status: u16, kind: &'static str, reason: impl Into<String>) -> Self {
-        EsError { status, kind, reason: reason.into(), index: None }
+        EsError { status, kind, reason: reason.into(), index: None, about: None, alone: false }
     }
     pub fn bad(reason: impl Into<String>) -> Self {
         Self::new(400, "illegal_argument_exception", reason)
@@ -35,12 +39,26 @@ impl EsError {
         e.index = Some(name.into());
         e
     }
+    /// It's about one index and its fields, not about the request.
+    pub fn alone(self) -> Self {
+        EsError { alone: true, ..self }
+    }
+    /// It happened in this index.
+    pub fn of(self, index: &str) -> Self {
+        EsError { index: self.index.or_else(|| Some(index.into())), ..self }
+    }
+    pub fn is_alone(&self) -> bool {
+        self.alone || self.kind == "query_shard_exception"
+    }
     pub fn internal(reason: impl std::fmt::Display) -> Self {
         Self::new(500, "internal_server_error", reason.to_string())
     }
     /// The `error` object, as used in bulk items and top-level failures.
     pub fn body(&self) -> Value {
         let mut e = json!({"type": self.kind, "reason": self.reason});
+        if let Some((what, which)) = &self.about {
+            (e["resource.type"], e["resource.id"]) = (json!(what), json!(which));
+        }
         if let Some(i) = &self.index {
             if self.kind == "index_not_found_exception" {
                 e["resource.type"] = json!("index_or_alias");

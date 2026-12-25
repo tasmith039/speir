@@ -241,6 +241,7 @@ impl Ctx<'_> {
         let mode = |k: &str, own: &str, name: &str| -> Res<Mode> {
             Ok(match o.get(k).map(|v| v.as_str().unwrap_or_default().to_lowercase()).as_deref().unwrap_or("multiply") { "multiply" => Mode::Multiply, "sum" => Mode::Sum, "avg" => Mode::Avg, "max" => Mode::Max, "min" => Mode::Min, s if s == own => if s == "first" { Mode::First } else { Mode::Replace }, s => return Err(EsError::bad(format!("No enum constant {name}.{}", s.to_uppercase()))) })
         };
+        if query.as_ref().is_ok_and(is_never) { return query }
         let (mode, join) = (mode("score_mode", "first", "ScoreMode")?, mode("boost_mode", "replace", "CombineFunction")?);
         let max = number(o, "max_boost")?.map_or(f32::MAX, |n| n as f32);
         Ok(boosted(Box::new(Scores { query: query?.into(), functions: Arc::new(functions), mode, join, max, min, failed: self.failed.clone() }), boost(o)?))
@@ -252,6 +253,7 @@ impl Ctx<'_> {
         let part = |k: &str| o.get(k).ok_or_else(|| EsError::parse(format!("[boosting] query requires '{k}' query to be set'")));
         let (positive, negative) = (self.query(part("positive")?)?, self.filtering(|| self.unmarked(|| self.query(part("negative")?)))?);
         let weight = number(o, "negative_boost")?.filter(|b| *b >= 0.0).ok_or_else(|| EsError::parse("[boosting] query requires 'negative_boost' to be set to be a positive value'"))? as f32;
+        if is_never(&positive) { return Ok(positive) }
         let functions = Arc::new(vec![Function { filter: Some(negative.into()), what: What::One, weight: Some(weight) }]);
         Ok(boosted(Box::new(Scores { query: positive.into(), functions, mode: Mode::Multiply, join: Mode::Multiply, max: f32::MAX, min: None, failed: self.failed.clone() }), boost(o)?))
     }
@@ -279,7 +281,7 @@ impl Ctx<'_> {
                 let kind = b.get("modifier").map_or("none".into(), |m| m.as_str().unwrap_or_default().to_lowercase());
                 let modifier = modifier(&kind).ok_or_else(|| EsError::bad(format!("No enum constant FieldValueFactorFunction.Modifier.{}", kind.to_uppercase())))?;
                 let from = match self.mapping.field(&field) {
-                    None if missing.is_none() => return Err(EsError::bad(format!("Unable to find a field mapper for field [{field}]. No 'missing' value defined."))),
+                    None if missing.is_none() => return Err(EsError::new(400, "query_shard_exception", format!("failed to create query: Unable to find a field mapper for field [{field}]. No 'missing' value defined."))),
                     None => None,
                     Some(f) if matches!(f.ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary) => return Err(cant(format!("[field_value_factor] needs numbers, and [{field}] is of type [{}]", f.type_name()))),
                     Some(f) => Some(self.numbers(&f, false)?),

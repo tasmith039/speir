@@ -147,6 +147,7 @@ class Player:
 
     def clean(self):
         for row in self.server.client('GET', '/_cat/indices?format=json')[1]: self.server.client('DELETE', '/' + urllib.parse.quote(row['index']))
+        for kind in ('index', 'component'): [self.server.client('DELETE', f"/_{kind}_template/{urllib.parse.quote(row['name'], '')}") for row in self.server.client('GET', f'/_{kind}_template')[1][f'{kind}_templates']]
         for row in self.server.client('GET', '/_synonyms?size=1000')[1]['results']: self.server.client('DELETE', '/_synonyms/' + urllib.parse.quote(row['synonyms_set'], ''))
 
 CHECKS = {

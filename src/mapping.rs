@@ -20,8 +20,9 @@ pub const ROUTING: &str = "_routing";
 pub const IGNORED: &str = "_ignored";
 /// Names of the fields each record has a value for, so `exists` works on every type.
 pub const FIELDS: &str = "_field_names";
+pub const INDEX: &str = "_index";
 /// Names that Elasticsearch keeps for itself.
-pub const METADATA: [&str; 11] = [ID, SOURCE, VERSION, SEQ, ROUTING, IGNORED, FIELDS, "_index", "_doc_count", "_tier", "_nested_path"];
+pub const METADATA: [&str; 11] = [ID, SOURCE, VERSION, SEQ, ROUTING, IGNORED, FIELDS, INDEX, "_doc_count", "_tier", "_nested_path"];
 /// What `meta.json` and the schema look like. Indexes with an earlier number are rebuilt when they're opened.
 pub const FORMAT: u64 = 3;
 /// The same limit as Elasticsearch, against records that use data as field names.
@@ -131,11 +132,11 @@ impl FieldDef {
         self.values()
     }
     pub fn values(&self) -> Res<&str> {
-        if self.kind() == Kind::Completion { return Err(EsError::bad(format!("Fielddata is not supported on field [{}] of type [completion]", self.path))) }
+        if self.kind() == Kind::Completion { return Err(EsError::bad(format!("Fielddata is not supported on field [{}] of type [completion]", self.path)).alone()) }
         if self.kind() == Kind::Text {
-            return Err(EsError::bad(format!("Fielddata is disabled on [{}] in [_all]. Text fields are not optimised for operations that require per-document field data like aggregations and sorting, so these operations are disabled by default. Please use a keyword field instead.", self.path)));
+            return Err(EsError::bad(format!("Fielddata is disabled on [{}] in [_all]. Text fields are not optimised for operations that require per-document field data like aggregations and sorting, so these operations are disabled by default. Please use a keyword field instead.", self.path)).alone());
         }
-        self.slot.as_deref().filter(|_| self.doc_values).ok_or_else(|| EsError::bad(format!("Can't load fielddata on [{}] because fielddata is unsupported on fields of type [{}]. Use doc values instead.", self.path, self.type_name())))
+        self.slot.as_deref().filter(|_| self.doc_values).ok_or_else(|| EsError::bad(format!("Can't load fielddata on [{}] because fielddata is unsupported on fields of type [{}]. Use doc values instead.", self.path, self.type_name())).alone())
     }
     /// The same field without the limits on what records may hold: a query can ask for anything.
     pub fn asked(&self) -> FieldDef {
@@ -656,6 +657,11 @@ impl Mapping {
     pub fn own(&self, path: &str) -> Option<&Arc<FieldDef>> { self.fields.get(path) }
     pub fn fields(&self) -> impl Iterator<Item = &Arc<FieldDef>> { self.fields.values() }
     /// Whether a path is a `nested` field.
+    /// Whether there's a field with this name, or an object with fields in it.
+    pub fn has(&self, name: &str) -> bool {
+        let inside = format!("{name}.");
+        self.field(name).is_some() || self.fields.keys().chain(self.aliases.keys()).any(|k| k.starts_with(&inside))
+    }
     pub fn is_nested(&self, path: &str) -> bool { is_nested(&self.json, path) }
     pub fn nested_paths(&self) -> Vec<String> {
         fn walk(node: &Value, path: &str, out: &mut Vec<String>) { for (k, v) in node["properties"].as_object().into_iter().flatten() { let full = if path.is_empty() { k.clone() } else { format!("{path}.{k}") }; if v["type"] == "nested" { out.push(full) } else { walk(v, &full, out) } } }
@@ -718,6 +724,43 @@ pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
         }
     }
     Ok(Value::Object(out))
+}
+/// The settings of one template on top of those of another.
+pub fn settings_over(into: &mut Value, add: Option<&Value>) -> Res<()> {
+    for (k, v) in normalise_settings(add)?.as_object().into_iter().flatten() { if k == "analysis" { deep_merge(&mut into[k], v) } else { into[k] = v.clone() } }
+    Ok(())
+}
+/// The mappings of one template on top of those of another. Unlike in an index, a field can change completely.
+pub fn put_over(into: &mut Value, add: &Value) -> Res<()> {
+    fn object(def: &Value) -> bool { matches!(def["type"].as_str(), None | Some("object" | "nested")) }
+    fn put(into: &mut Value, add: &Value) {
+        for (k, v) in add.as_object().into_iter().flatten() {
+            if k != "properties" { into[k] = v.clone(); continue }
+            for (name, def) in v.as_object().into_iter().flatten() {
+                match into[k].get_mut(name) {
+                    Some(old) if object(old) && object(def) => {
+                        // Only its fields stay.
+                        *old = match old["properties"].take() { Value::Null => json!({}), fields => json!({"properties": fields}) };
+                        put(old, def);
+                    }
+                    _ => into[k][name] = def.clone(),
+                }
+            }
+        }
+    }
+    if add.is_null() { return Ok(()) }
+    let mut add = canonical("", add)?;
+    if let Some(all) = add.as_object_mut() {
+        if let Some(meta) = all.shift_remove("_meta") { deep_merge(&mut into["_meta"], &meta) }
+        if let Some(Value::Array(new)) = all.shift_remove("dynamic_templates") {
+            let mut list = into["dynamic_templates"].take().as_array().cloned().unwrap_or_default();
+            let name = |t: &Value| t.as_object().and_then(|o| o.keys().next().cloned());
+            for t in new { match list.iter_mut().find(|o| name(o) == name(&t)) { Some(old) => *old = t, None => list.push(t) } }
+            into["dynamic_templates"] = json!(list);
+        }
+    }
+    put(into, &add);
+    Ok(())
 }
 fn deep_merge(into: &mut Value, add: &Value) {
     match (into, add) {

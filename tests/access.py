@@ -30,7 +30,7 @@ def key(server, name, indices, **more):
 
 def plain(answer):
     """Without what may differ: times, scores and the numbers of writes."""
-    if isinstance(answer, dict): return {k: plain(v) for k, v in answer.items() if k not in ('took', '_score', 'max_score', '_seq_no', 'score')}
+    if isinstance(answer, dict): return {k: plain(v) for k, v in answer.items() if k not in ('took', '_score', 'max_score', '_seq_no', 'score', 'skipped')}
     return [plain(v) for v in answer] if isinstance(answer, (list, tuple)) else answer
 
 def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5)} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS)}
@@ -113,7 +113,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     copier, _ = key(all_records, 'copier', [{'names': 'mail', 'privileges': ['read'], 'query': limit}, {'names': 'copy-*', 'privileges': ['read', 'write', 'create_index']}])
     copy = lambda auth, to, more='', **body: call(all_records, auth, 'POST', f'/_reindex?refresh=true{more}', {'source': {'index': 'mail'}, 'dest': {'index': to}, **body})
     assert copy(copier, 'copy-1')[1]['created'] == len(visible) and {h['_id'] for h in boss('POST', '/copy-1/_search', {'size': 400})[1]['hits']['hits']} == set(visible)
-    assert [copy(copier, 'mine')[0], copy(ann, 'copy-1')[0], copy(ann, 'mail')[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'copy-1'}, 'dest': {'index': 'mail'}})[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'other'}, 'dest': {'index': 'copy-1'}})[0]] == [403, 403, 400, 403, 403]
+    assert [copy(copier, 'mine')[0], copy(ann, 'copy-1')[0], copy(ann, 'mail')[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'copy-1'}, 'dest': {'index': 'mail'}})[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'other'}, 'dest': {'index': 'copy-1'}})[0]] == [403] * 5
     task = copy(copier, 'copy-2', '&wait_for_completion=false')[1]['task']; asked = f'/_tasks/{task}?wait_for_completion=true'
     assert call(all_records, copier, 'GET', asked)[1]['response']['created'] == len(visible) and call(all_records, ADMIN, 'GET', asked)[0] == 200 and call(all_records, ann, 'GET', asked)[0] == call(all_records, ann, 'POST', f'/_tasks/{task}/_cancel')[0] == 404
     for i in ('copy-1', 'copy-2'): boss('DELETE', '/' + i)
@@ -126,7 +126,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     call(all_records, ADMIN, 'PUT', '/other/_doc/1?refresh=true', {'a': 1})
     bulk = '{"index":{"_index":"mail","_id":"%s"}}\n{"a":1}\n' % hidden[0]
     refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}), ('POST', '/mail/_update_by_query', None), ('DELETE', '/_search/scroll/_all', None),
-               ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None), ('POST', '/_refresh', None),
+               ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None),
                ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_synonyms', None), ('GET', '/_synonyms/s', None), ('PUT', '/_synonyms/s', {'synonyms_set': []}), ('DELETE', '/_synonyms/s', None), ('PUT', '/_synonyms/s/r', {'synonyms': 'a, b'}), ('POST', '/mail/_reload_search_analyzers', None), ('POST', '/missing/_reload_search_analyzers', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
     refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_search?scroll=1m', {}), ('POST', '_pit?keep_alive=1m', None), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
     for s in ({'term': {'field': 'title'}, 'text': 'budgat'}, {'completion': {'field': 'typed'}, 'prefix': 'b'}):
@@ -137,7 +137,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     for name in ('other', 'missing'):
         assert call(all_records, ann, 'POST', '/mail/_msearch', json.dumps({'index': name}) + '\n{}\n')[1]['responses'][0]['status'] == 403
         assert call(all_records, ann, 'POST', '/mail/_mget', {'docs': [{'_index': name, '_id': '1'}]})[1]['docs'][0]['error']['type'] == 'security_exception'
-    assert call(all_records, ann, 'GET', '/_cat/indices?format=json') == (200, [])
+    assert call(all_records, ann, 'GET', '/_cat/indices?format=json') == (200, []) and call(all_records, ann, 'POST', '/_refresh')[1]['_shards']['total'] == 0
     assert call(all_records, ann, 'GET', '/_security/_authenticate')[1]['api_key']['id'] == ann_id
     # Keys that write, and keys that end.
     writer, _ = key(all_records, 'writer', [{'names': ['log-*'], 'privileges': ['write', 'create_index']}])
@@ -157,3 +157,69 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     assert call(all_records, ann, 'POST', '/mail/_count', {})[0] == 401
     all_records.stop(); all_records.env = {}; all_records.launch(); assert all_records.process.wait(10) == 1
 print(f'{compared} answers the same as without the hidden records, {len(refused)} requests refused')
+
+# Several indexes at once, by name, by pattern and through aliases: the same as on a server that has nothing else.
+def names(server, method, path, body, auth=ADMIN): r = call(server, auth, method, path, body); assert r[0] in (200, 201), (path, body, r); return r[1]
+with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR_PASSWORD': 'secret'}) as only_visible:
+    ours, seen = [f'mail-{i}' for i in (1, 2)], 0
+    records = {(f'mail-{1 + i % 3}', str(i)): {**record(), 'number': f'{i:04}'} for i in range(300)}
+    for s in (all_records, only_visible):
+        full = s is all_records
+        for i in ours + ['mail-3', 'other'] * full: names(s, 'PUT', f'/{i}', MAPPING)
+        those = {k: r for k, r in records.items() if full or sees(r) and k[0] in ours}
+        assert not names(s, 'POST', '/_bulk?refresh=true', ''.join(json.dumps({'index': {'_index': x, '_id': i}}) + '\n' + json.dumps(r) + '\n' for (x, i), r in those.items()))['errors']
+        names(s, 'POST', '/_aliases', {'actions': [{'add': {'indices': ours, 'alias': 'ours'}}, {'add': {'index': 'mail-1', 'alias': 'our-bobs', 'filter': {'term': {'readers': 'bob'}}}}]})
+        if full: names(s, 'POST', '/_aliases', {'actions': [{'add': {'index': 'mail-*', 'alias': 'mails'}}, {'add': {'index': 'other', 'alias': 'others'}}]})
+    ann, _ = key(all_records, 'ann', [{'names': ours + ['our*'], 'privileges': ['read', 'view_index_metadata'], 'query': limit}])
+    def compare(method, path, body=None):
+        global seen
+        got, want = call(all_records, ann, method, path, body), call(only_visible, ADMIN, method, path, body)
+        assert plain(got) == plain(want), (method, path, body, got, want); seen += 1; return got[0]
+    for expression in ('mail-*', '*', '_all', 'mail-1,mail-2', 'ours', 'our-bobs', 'our-bobs,mail-2', 'mail-*,our*', 'mail-*,-mail-1', '*,-ours', 'm*,-mail-3', '*,-our-bobs', 'mail-*,-*3'):
+        for method, path, body in queries():
+            if path == '_msearch': body = json.dumps({'index': expression}) + body[2:]
+            assert compare(method, f'/{expression}/{path}', body) == 200
+        for body in ({'aggs': {'i': {'terms': {'field': '_index'}}}, 'sort': [{'_index': 'desc'}, {'number': 'asc'}]}, {'query': {'wildcard': {'_index': 'mail-*'}}, 'sort': ['number'], 'indices_boost': [{'mail-1': 2}]}, {'query': {'term': {'_index': 'mail-3'}}},
+                     {'sort': [{'sent': 'asc'}, {'number': 'asc'}], 'query': {'range': {'sent': {'gte': '2026-09-01'}}}}, {'collapse': {'field': 'team', 'inner_hits': {'name': 'a', 'size': 50, 'sort': ['number']}}, 'sort': ['number']}):
+            assert compare('POST', f'/{expression}/_search', body) == 200
+        for path in ('_mapping', '_alias', '_field_caps?fields=*'): assert compare('GET', f'/{expression}/{path}') == 200
+    for path in ('/_search', '/_count', '/_alias', '/_mapping', '/_alias/our*', '/_alias/ma*', '/_cat/aliases?format=json', '/mail-1,missing/_search?ignore_unavailable=true', '/our-bobs/_alias'): status = compare('GET', path); assert status == 200, (path, call(only_visible, ADMIN, 'GET', path))
+    # What isn't there and what this key can't see: left out when that's asked for, and refused alike otherwise.
+    for hidden_name in ('mail-3', 'other', 'mails', 'others'):
+        for path in ('_search', '_count', '_mapping'):
+            got, want = (call(all_records, ann, 'GET', f'/mail-1,{n}/{path}?ignore_unavailable=true', None) for n in (hidden_name, 'missing')); assert plain(got) == plain(want) and got[0] == 200, (hidden_name, got, want); seen += 1
+        for method, path, body in (('POST', f'/{hidden_name}/_search', {}), ('POST', f'/mail-1,{hidden_name}/_search', {}), ('POST', f'/mail-*,{hidden_name}/_count', {}), ('GET', f'/{hidden_name}/_mapping', None), ('GET', f'/{hidden_name}/_alias', None), ('POST', f'/{hidden_name}/_pit?keep_alive=1m', None),
+                                   ('POST', '/_reindex', {'source': {'index': ['mail-1', hidden_name]}, 'dest': {'index': 'copy'}}), ('POST', f'/mail-1,{hidden_name}/_search?scroll=1m', {}), ('GET', f'/{hidden_name}/_doc/2', None)):
+            got, want = (call(all_records, ann, method, *json.loads(json.dumps([path, body]).replace(hidden_name, n))) for n in (hidden_name, 'missing'))
+            assert got[0] == want[0] == 403 and str(got[1]).replace(hidden_name, 'missing') == str(want[1]), (path, got, want); seen += 1
+        # A record there as an example of what to find.
+        got, want = (call(all_records, ann, 'POST', '/mail-1/_search', {'query': {'more_like_this': {'like': [{'_index': n, '_id': '2'}], 'fields': ['title'], 'min_term_freq': 1, 'min_doc_freq': 1}}}) for n in (hidden_name, 'missing')); assert plain(got) == plain(want), (hidden_name, got); seen += 1
+    # An alias, its filter and what the key may see all count, in every way to read one record or several.
+    for (x, i), r in R.sample([*records.items()], 60):
+        if x not in ours: continue
+        for method, path, body in (('GET', f'/{x}/_doc/{i}', None), ('POST', '/_mget', {'docs': [{'_index': x, '_id': i}, {'_index': 'our-bobs', '_id': i}]}), ('POST', f'/our-bobs/_explain/{i}', {'query': {'match_all': {}}}), ('POST', '/ours/_search', {'query': {'ids': {'values': [i]}}})): compare(method, path, body)
+    # An index is skipped when none of its dates can match. That would tell when the first and the last hidden record are from.
+    for gte in ('2026-01-01', '2026-09-11', '2026-09-12', '2030-01-01'):
+        body = {'query': {'range': {'sent': {'gte': gte}}}, 'sort': ['number'], 'size': 0}
+        assert call(all_records, ann, 'POST', '/mail-*/_search', body)[1]['_shards']['skipped'] == 0, gte
+    assert call(all_records, ADMIN, 'POST', '/mail-*/_search', body)[1]['_shards']['skipped'] == 3
+    # Pages over several indexes are for who asked for them, and a new alias doesn't widen them.
+    for start in ('mail-*', 'ours', '*'):
+        got, want = ([], []) , None
+        for n, (s, auth) in enumerate(((all_records, ann), (only_visible, ADMIN))):
+            r = call(s, auth, 'POST', f'/{start}/_search?scroll=1m', {'size': 9, 'sort': ['number']})[1]
+            while r['hits']['hits']: got[n].append(plain({**r, '_scroll_id': 0})); r = call(s, auth, 'POST', '/_search/scroll', {'scroll_id': r['_scroll_id'], 'scroll': '1m'})[1]
+        assert got[0] == got[1] and got[0]; seen += len(got[0])
+    # Changing names: only with the right for both the alias and the index. Templates are for keys that may do everything.
+    writer, _ = key(all_records, 'writer', [{'names': ['log-*'], 'privileges': ['manage', 'write', 'read']}])
+    assert call(all_records, writer, 'PUT', '/log-1', {'aliases': {'log-now': {}}})[0] == 200 and call(all_records, writer, 'PUT', '/log-now/_doc/1', {'a': 1})[0] == 201
+    add = lambda index, alias: ('POST', '/_aliases', {'actions': [{'add': {'index': index, 'alias': alias}}]})
+    refused = [add('mail-3', 'log-all'), add('log-1', 'mail-9'), add('log-1,mail-3', 'log-all'), ('PUT', '/log-2', {'aliases': {'mails': {}}}), ('PUT', '/mail-3/_alias/log-all', None), ('POST', '/_aliases', {'actions': [{'remove_index': {'index': 'mail-3'}}]}), ('POST', '/_aliases', {'actions': [{'add': {'index': 'log-1', 'alias': 'log-x'}}, {'remove': {'index': 'mail-1', 'alias': 'ours'}}]}),
+               ('DELETE', '/mail-1/_alias/ours', None), ('DELETE', '/mail-3', None), ('PUT', '/mails/_doc/1', {}), ('PUT', '/_index_template/t', {'index_patterns': ['log-*']}), ('GET', '/_index_template', None), ('PUT', '/_component_template/t', {'template': {}}), ('DELETE', '/_index_template/t', None), ('POST', '/_index_template/_simulate_index/log-9', None)]
+    for method, path, body in refused:
+        status, r = call(all_records, writer, method, path, body); assert status == 403, (method, path, status, r)
+        status, r = call(all_records, ann, method, path, body); assert status == 403, (method, path, status, r)
+    # Nothing of a list that was refused halfway has happened. A pattern is only for the indexes it may change.
+    assert set(names(all_records, 'GET', '/_alias', None)['log-1']['aliases']) == {'log-now'} and names(all_records, *add('*', 'log-every'), auth=writer) and [*names(all_records, 'GET', '/_alias/log-every', None)] == ['log-1']
+    assert call(all_records, writer, 'POST', '/*/_delete_by_query', {'query': {'match_all': {}}})[1]['deleted'] == 1 and names(all_records, 'GET', '/mail-*/_count', None)['count'] == 300
+    print(f'{seen} answers about several indexes the same as without the hidden ones, {2 * len(refused)} requests refused')

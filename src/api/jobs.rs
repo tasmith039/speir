@@ -2,8 +2,6 @@
 //! reads the records as they were when it began, a batch at a time, and only takes the write lock for one batch, so
 //! other writes go on in between. With `wait_for_completion=false` it carries on by itself, and `_tasks` says how far it is.
 use super::*;
-use crate::contexts::{self, invalid};
-use crate::search::{Frozen, Page, Paging};
 use std::sync::Condvar;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -124,30 +122,24 @@ impl Tasks {
     }
 }
 
-/// Reads the records of a job, one source after another.
-struct Reader { from: Vec<(Frozen, Page)>, body: Value }
+/// Reads the records of a job.
+struct Reader { page: Page, body: Value }
 impl Reader {
     /// Also returns how many records there are.
     fn new(job: &Job, slice: Option<(u64, u64)>) -> Res<(Self, u64)> {
-        let (mut from, mut total) = (vec![], 0);
-        for f in &job.from {
-            let mut page = Page::new(Paging::Scroll, slice, None);
-            let mut count = job.read.clone();
-            count["size"] = json!(0);
-            f.page(&count, &mut page)?;
-            total += page.total.unwrap_or(0);
-            from.push((f.clone(), page));
-        }
-        from.reverse();
-        Ok((Reader { from, body: job.read.clone() }, total))
+        let mut page = Page::new(Paging::Scroll, slice, None);
+        let mut count = job.read.clone();
+        count["size"] = json!(0);
+        search::search(&job.from, &count, &mut page)?;
+        let total = page.total.unwrap_or(0);
+        Ok((Reader { page, body: job.read.clone() }, total))
     }
-    fn next(&mut self, size: usize) -> Res<Vec<Value>> {
+    fn next(&mut self, from: &[Frozen], size: usize) -> Res<Vec<Value>> {
         self.body["size"] = json!(size);
-        while let Some((f, page)) = self.from.last_mut() {
-            if let Value::Array(hits) = f.page(&self.body, page)?["hits"]["hits"].take() && !hits.is_empty() { return Ok(hits) }
-            self.from.pop();
-        }
-        Ok(vec![])
+        let mut found = search::search(from, &self.body, &mut self.page)?;
+        // Elasticsearch doesn't go on without the records of an index that can't be read.
+        if let Some(why) = found["_shards"]["failures"].get(0) { return Err(EsError::new(400, "search_phase_execution_exception", format!("[{}]: {}", why["index"].as_str().unwrap_or_default(), why["reason"]["reason"].as_str().unwrap_or_default()))) }
+        Ok(match found["hits"]["hits"].take() { Value::Array(hits) => hits, _ => vec![] })
     }
 }
 
@@ -176,16 +168,15 @@ impl Engine {
         let mut job = Job { kind: if update { Kind::Update } else { Kind::Delete }, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: p.get("pipeline").map(str::to_string), to: None };
         job.common(p, o, batch, o.get("slice"))?;
         // Reading as well, because the query and the numbers in the answer say something about the records.
-        let ix = self.index(who, i, Need::Write).and_then(|_| self.index(who, i, Need::Read)).and_then(|ix| ix.check_open().map(|_| ix));
-        match ix {
-            Err(e) if p.ignores(&e)? => {}
-            ix => { let ix = ix?; ix.refresh()?; job.from.push(Frozen::new(ix, None)?) }
-        }
+        let of = self.reach(i, Options::new(p)?, &|n| who.to(n, Need::Write).and_then(|_| who.to(n, Need::Read)))?;
+        for v in &of { v.ix.refresh()? }
+        job.from = frozen(of)?;
+        self.makes_sense(&job.from, &job.read)?;
         self.run(who, job, format!("{} [{i}]", if update { "update-by-query" } else { "delete-by-query" }), p)
     }
 
     pub(super) fn reindex(self: &Arc<Self>, who: &Access, body: &Value, p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["refresh", "wait_for_completion", "max_docs", "slices", "requests_per_second", "scroll"])?;
+        p.check(path, &["refresh", "wait_for_completion", "require_alias", "max_docs", "slices", "requests_per_second", "scroll"])?;
         let object = |v: &Value, name: &str, known: &[&str], missing: &[&str]| -> Res<Map<String, Value>> {
             let o = v.as_object().ok_or_else(|| EsError::parse(format!("[reindex] failed to parse field [{name}]: it must be an object")))?;
             for k in o.keys() {
@@ -206,7 +197,6 @@ impl Engine {
         if names.is_empty() { wrong.push("use _all if you really want to copy from all existing indexes".to_string()) }
         if to.is_empty() { wrong.push("index must be specified".into()) }
         let routing = match text("routing")? { None | Some("keep") => Routing::Keep, Some("discard") => Routing::Discard, Some(r) if r.starts_with('=') => Routing::Is(r[1..].into()), Some(_) => { wrong.push("routing must be unset, [keep], [discard] or [=<some new value>]".into()); Routing::Keep } };
-        if names.contains(&to) { wrong.push(format!("reindex cannot write into an index its reading from [{to}]")) }
         let version = match text("version_type")? { None | Some("internal") => None, Some("external" | "external_gt") => Some(false), Some("external_gte") => Some(true), Some(v) => return Err(EsError::bad(format!("No version type match [{v}]"))) };
         let op = match text("op_type")? { None | Some("index") => OpType::Index, Some("create") => OpType::Create, Some(v) => return Err(EsError::bad(format!("opType must be 'create' or 'index', found: [{v}]"))) };
         if op == OpType::Create && version.is_some() { wrong.push("create operations only support internal versioning. use index instead".into()) }
@@ -214,15 +204,15 @@ impl Engine {
         let mut read = json!({});
         for k in ["query", "sort", "_source"] { if let Some(v) = source.get(k).filter(|v| !v.is_null()) { read[k] = v.clone() } }
         if read["_source"] == json!(false) { return Err(EsError::bad("_source:false is not supported in this context")) }
-        if names.len() > 1 && !read["sort"].is_null() { return Err(EsError::unsupported("[sort] with several indexes in [source]")) }
         let mut job = Job { kind: Kind::Reindex, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: text("pipeline")?.map(str::to_string), to: None };
         job.common(p, &o, whole(source.get("size"), "size")?, source.get("slice"))?;
-        for name in &names {
-            let view = self.view(who, name, Need::Read)?;
-            view.ix.check_open()?;
-            view.ix.refresh()?;
-            job.from.push(Frozen::new(view.ix, view.only)?);
-        }
+        let of = self.views(who, &names.join(","), Need::Read, Options::new(p)?)?;
+        // The index that it goes to, if there is one already.
+        let there = if p.flag("require_alias")? || self.names().has(&to) { Some(self.target(who, &to, false, p.flag("require_alias")?)?.ix.name.clone()) } else { None };
+        if let Some(to) = there.filter(|to| of.iter().any(|v| v.ix.name == *to)) { invalid(&[format!("reindex cannot write into an index its reading from [{to}]")])? }
+        for v in &of { v.ix.refresh()? }
+        job.from = frozen(of)?;
+        self.makes_sense(&job.from, &job.read)?;
         who.to(&to, Need::Write)?;
         let about = format!("reindex from [{}] to [{to}]", names.join(", "));
         job.to = Some(Dest { index: to, op, routing, version });
@@ -266,7 +256,7 @@ impl Engine {
                 let whole = left.min(page as u64) as usize;
                 let (mut room, mut bytes, mut hits, before) = (whole, 0, vec![], task.written(n));
                 while room > 0 {
-                    let more = reader.next(if job.sorted { room } else { room.min(READ) })?;
+                    let more = reader.next(&job.from, if job.sorted { room } else { room.min(READ) })?;
                     if more.is_empty() { break }
                     room -= more.len();
                     for h in &more { bytes += size(&h["_source"]) }
@@ -280,7 +270,9 @@ impl Engine {
                 page = if page == whole { job.batch } else { page - whole };
             }
         }
-        if job.refresh && let Some(ix) = match &job.to { Some(d) => self.find(&d.index).ok(), None => job.from.first().map(|f| f.index.clone()) } { ix.refresh()? }
+        if job.refresh {
+            match &job.to { Some(d) => if self.names().has(&d.index) { self.target(who, &d.index, false, false)?.ix.refresh()? }, None => for f in &job.from { f.index.refresh()? } }
+        }
         let mut out = json!({"took": task.started.elapsed().as_millis() as u64, "timed_out": false});
         if let (Some(out), Value::Object(counted)) = (out.as_object_mut(), task.counted(human)) { out.extend(counted) }
         let status = failures.iter().filter_map(|f| f["status"].as_u64()).max().unwrap_or(200) as u16;
@@ -289,19 +281,30 @@ impl Engine {
     }
 
     /// Write some of the records.
-    fn batch(&self, who: &Access, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, failures: &mut Vec<Value>) {
-        let name = job.to.as_ref().map_or_else(|| job.from[0].index.name.clone(), |d| d.index.clone());
+    fn batch(&self, who: &Access, job: &Job, task: &Task, slice: usize, hits: Vec<Value>, failures: &mut Vec<Value>) {
+        if let Some(d) = &job.to {
+            let to = self.target(who, &d.index, true, false).and_then(|t| t.ix.check_open().map(|_| t));
+            return match to { Ok(to) => self.write(job, task, slice, hits, &to, failures), Err(e) => for h in hits { failures.push(json!({"index": d.index, "id": h["_id"], "cause": e.body(), "status": e.status})) } }
+        }
+        let mut by_index: BTreeMap<&str, (Target, Vec<Value>)> = BTreeMap::new();
+        for h in hits {
+            let f = job.from.iter().find(|f| h["_index"] == f.index.name.as_str()).expect("it was read from one of them");
+            by_index.entry(&f.index.name).or_insert_with(|| (Target { ix: f.index.clone(), alias: String::new(), routing: None }, vec![])).1.push(h);
+        }
+        for (to, hits) in by_index.into_values() { self.write(job, task, slice, hits, &to, failures) }
+    }
+    /// The part of a batch that goes to one index.
+    fn write(&self, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, to: &Target, failures: &mut Vec<Value>) {
+        let (ix, name) = (&to.ix, to.ix.name.as_str());
         let mut failed = |id: &Value, e: EsError| {
             let conflict = e.kind == "version_conflict_engine_exception";
             if conflict { task.count(slice, |c| c.conflicts += 1) }
             if !(conflict && job.proceed) { failures.push(json!({"index": name, "id": id, "cause": e.body(), "status": e.status})) }
         };
-        let ix = match &job.to { Some(d) => self.index_for_writing(who, &d.index), None => Ok(job.from[0].index.clone()) };
-        let ix = match ix.and_then(|ix| ix.check_open().map(|_| ix)) { Ok(ix) => ix, Err(e) => { for h in &hits { failed(&h["_id"], e.clone()) } return } };
         // Before taking the write lock: a processor can be slow.
         let mut refused = HashMap::new();
-        if job.kind != Kind::Delete && let Some(pipeline) = pipeline(job.pipeline.as_deref(), &ix) {
-            let docs: Vec<Incoming> = hits.iter().map(|h| Incoming { index: &name, id: h["_id"].as_str().unwrap_or_default(), source: &h["_source"] }).collect();
+        if job.kind != Kind::Delete && let Some(pipeline) = pipeline(job.pipeline.as_deref(), ix) {
+            let docs: Vec<Incoming> = hits.iter().map(|h| Incoming { index: name, id: h["_id"].as_str().unwrap_or_default(), source: &h["_source"] }).collect();
             for (n, done) in self.processors.run(&pipeline, &docs).into_iter().enumerate() { match done { Ok(v) => hits[n]["_source"] = v, Err(e) => { refused.insert(n, e); } } }
         }
         let mut w = match ix.begin() { Ok(w) => w, Err(e) => { for h in &hits { failed(&h["_id"], e.clone()) } return } };
@@ -312,7 +315,7 @@ impl Engine {
             let done = match &job.to {
                 None if job.kind == Kind::Delete => w.delete(id, How { routing: own.or(Some("")), ..as_it_was() }),
                 None => w.put(id, &h["_source"], OpType::Index, as_it_was()),
-                Some(d) => w.put(id, &h["_source"], d.op, How { routing: match &d.routing { Routing::Keep => own, Routing::Discard => None, Routing::Is(r) => Some(r) }, if_seq: None, version: d.version.map(|same| (h["_version"].as_u64().unwrap_or(1), same)) }),
+                Some(d) => to.routed(match &d.routing { Routing::Keep => own, Routing::Discard => None, Routing::Is(r) => Some(r) }).and_then(|routing| w.put(id, &h["_source"], d.op, How { routing, if_seq: None, version: d.version.map(|same| (h["_version"].as_u64().unwrap_or(1), same)) })),
             };
             match done { Ok(w) => task.count(slice, |c| match w.result { "created" => c.created += 1, "deleted" => c.deleted += 1, _ => c.updated += 1 }), Err(e) => failed(&h["_id"], e) }
         }

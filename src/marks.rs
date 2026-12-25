@@ -2,7 +2,7 @@
 use crate::asks::Places;
 use crate::error::Res;
 use crate::mapping::{FieldDef, Type};
-use crate::query::{Ctx, Q};
+use crate::query::{Ctx, Q, is_never};
 use std::ops::{Bound, Range};
 use std::sync::Arc;
 use tantivy::query::{EmptyQuery, Occur, Query};
@@ -86,7 +86,7 @@ impl Ctx<'_> {
     /// What was marked for a query, as one thing.
     pub fn together(&self, q: &Q, mut marks: Vec<Mark>) -> Vec<Mark> {
         // What can't be found is as good as not there.
-        if !self.marking() || marks.is_empty() && q.is::<EmptyQuery>() { return vec![] }
+        if !self.marking() || marks.is_empty() && (q.is::<EmptyQuery>() || is_never(q)) { return vec![] }
         match marks.as_slice() { [] => marks.push(Mark::Other(q.box_clone().into())), [m] if !matches!(m, Mark::In(..)) => {} _ => marks = vec![Mark::Part(q.box_clone().into(), marks)] }
         marks
     }

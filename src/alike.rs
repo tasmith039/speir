@@ -116,7 +116,7 @@ impl Ctx<'_> {
             match self.mapping.field(name) {
                 Some(f) => Some((f.path.clone(), Some(f))),
                 None if analyzer.is_some() => Some((name.clone(), None)),
-                None => return Err(EsError::bad(format!("No analyzer configured for field {name}"))),
+                None => return Err(EsError::bad(format!("No analyzer configured for field {name}")).alone()),
             }
         } else { None };
         let split = |s: &str| -> Res<Vec<String>> {

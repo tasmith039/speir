@@ -145,8 +145,7 @@ impl Engine {
     pub(super) fn reload(&self, who: &Access, name: &str, r: &Request, p: &Params, path: &str) -> Res<Response> {
         p.check(path, &["resource"])?;
         if !r.body.is_empty() { return Err(EsError::bad(format!("request [{} {path}] does not support having a body", r.method))) }
-        let of = match self.index(who, name, Need::Manage) { Err(e) if p.ignores(&e)? => vec![], ix => vec![ix?] };
-        for i in &of { i.check_open()? }
+        let of: Vec<_> = self.views(who, name, Need::Manage, Options::new(p)?)?.into_iter().map(|v| v.ix).collect();
         let _one_at_a_time = self.creating.lock().unwrap();
         Response::ok(self.reloaded(&of, p.get("resource"))?)
     }

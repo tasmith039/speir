@@ -248,6 +248,7 @@ agg('filters, unnamed', {'filters': {'filters': [{'term': {'category': 'Toys'}},
 agg('missing', {'missing': {'field': 'brand'}})
 agg('avg on a keyword', {'avg': {'field': 'category'}})
 agg('terms on text', {'terms': {'field': 'title'}})
+for f in ('price', 'in_stock'): agg(f'date_histogram on {f}', {'date_histogram': {'field': f, 'fixed_interval': '1s'}})
 agg('percentiles', {'percentiles': {'field': 'price', 'percents': [50]}}, supported=False)
 agg('top_hits', {'top_hits': {'size': 1}}, supported=False)
 
@@ -275,7 +276,7 @@ shown('GET', 1)
 case('doc: GET missing', 'GET', f'{I}/_doc/99')
 case('doc: GET ?_source_includes', 'GET', f'{I}/_doc/1?_source_includes=addr.*', None, lambda r: r['_source'])
 case('doc: _mget', 'POST', f'{I}/_mget', {'ids': ['1', '99']}, lambda r: [[d['_id'], d['found'], d.get('_source')] for d in r['docs']])
-case('doc: POST without an id', 'POST', f'{I}_auto/_doc', {'a': 1}, lambda r: [r['result'], len(r['_id'])])
+case('doc: POST without an id', 'POST', f'{I}_auto/_doc?refresh=true', {'a': 1}, lambda r: [r['result'], len(r['_id'])])
 case('doc: _create', 'PUT', f'{I}/_create/3', {'name': 'New', 'n': 3}, written)
 case('doc: _create existing', 'PUT', f'{I}/_create/3', {'name': 'x'})
 shown('unchanged by the conflict', 3)
@@ -325,7 +326,7 @@ case('doc: _reindex again', 'POST', '/_reindex?refresh=true', {'source': {'index
 case('doc: _reindex, by version', 'POST', '/_reindex?refresh=true', {'source': {'index': 'things', '_source': ['name']}, 'dest': {'index': 'copy', 'version_type': 'external_gte'}}, lambda r: [r['updated'], r['version_conflicts']])
 case('doc: _reindex, what it copied', 'POST', '/copy/_search', {'size': 100, 'sort': [{'name.keyword': {'order': 'asc', 'unmapped_type': 'keyword'}}, '_doc'], 'version': True}, lambda r: sorted([h['_id'], h['_version'] if h['_id'] not in ('1', '3') else 'was deleted once', h['_source']] for h in r['hits']['hits']))
 case('doc: _reindex into itself', 'POST', '/_reindex', {'source': {'index': 'things'}, 'dest': {'index': 'things'}})
-case('doc: _reindex from a pattern', 'POST', '/_reindex', {'source': {'index': 'thing*'}, 'dest': {'index': 'copy'}}, supported=False)
+case('doc: _reindex from a pattern', 'POST', '/_reindex?refresh=true', {'source': {'index': 'thing*'}, 'dest': {'index': 'copy'}}, whole)
 case('doc: _reindex, remote', 'POST', '/_reindex', {'source': {'index': 'things', 'remote': {'host': 'http://localhost:1'}}, 'dest': {'index': 'copy'}}, supported=None)
 case('doc: the copy goes', 'DELETE', '/copy')
 # ---- the rest of the API --------------------------------------------------------------------------------------------
@@ -360,8 +361,6 @@ case('doc: strict mapping, unknown field', 'PUT', '/strict/_doc/1', {'b': 1})
 case('index: dynamic false', 'PUT', '/loose', {'mappings': {'dynamic': False, 'properties': {'a': {'type': 'keyword'}}}})
 case('doc: dynamic false, unknown field', 'PUT', '/loose/_doc/1?refresh=true', {'a': 'x', 'b': 1}, written)
 finds('dynamic false, not searchable', {'term': {'b': 1}}, '/loose')
-case('api: _aliases', 'POST', '/_aliases', {'actions': [{'add': {'index': 'things', 'alias': 'al'}}]}, supported=False)
-case('api: _index_template', 'PUT', '/_index_template/t1', {'index_patterns': ['tt-*'], 'template': {'mappings': {'properties': {'a': {'type': 'keyword'}}}}}, supported=False)
 case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}})
 case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}})
 for t in ('search_as_you_type', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
@@ -454,6 +453,7 @@ def showing(q=found, **o): return {'nested': {**q['nested'], 'inner_hits': o}}
 inside('inner_hits', showing())
 inside('inner_hits, options', showing(name='it', size=1, _source=['parts.word'], sort=[{'parts.n': 'desc'}], fields=['parts.key'], docvalue_fields=['parts.day']), {'sort': ['id']})
 inside('inner_hits, from', showing(**{'from': 1}))
+inside('inner_hits, the number of the write', showing(version=True, size=1, docvalue_fields=['_seq_no']), {'docvalue_fields': ['_seq_no'], 'sort': ['id'], 'size': 20})
 inside('inner_hits, named queries', {'bool': {'must': [showing(name='z')], 'filter': [{'range': {'id': {'gte': 9, '_name': 'late'}}}], 'should': [{'nested': {'path': 'parts', 'query': {'term': {'parts.key': {'value': 'sugar', '_name': 'sweet'}}}, 'inner_hits': {}}}]}})
 inside('inner_hits, twice the same name', {'bool': {'must': [showing(), showing()]}})
 inside('inner_hits, too many', showing(size=101))
@@ -697,12 +697,77 @@ case('index: a set when storing', 'PUT', W, {'settings': {'analysis': {'filter':
 case('index: DELETE', 'DELETE', I)
 case('index: DELETE missing', 'DELETE', I)
 
+# ---- several indexes, aliases, templates ----------------------------------------------------------------------------
+# Logs by month and by app. `level` is a keyword in two of them, `ms` has two types of number, `extra` exists in one only.
+def everything(r):
+    """The whole answer, with the names of the indexes and how many were searched."""
+    if isinstance(r, dict) and 'shard' in r: return [r['index'], r['reason']['type'], r['reason']['reason']]
+    if isinstance(r, dict): return {k: everything(v) for k, v in r.items() if k not in ('took', 'terminated_early', '_scroll_id', 'pit_id', 'index_uuid', 'uuid', 'creation_date', 'version', 'provided_name', 'modified_date_millis', 'created_date_millis')}
+    return [everything(v) for v in r] if isinstance(r, list) else r
+def logs(name, body, ix='sv-*', get=everything, **kw): case(f'several: {name}', 'POST', f'/{ix}/_search', {'track_total_hits': True, **body}, get, **kw)
+one_shard = {'number_of_shards': 1, 'number_of_replicas': 0}
+case('template: a component', 'PUT', '/_component_template/sv-common', {'template': {'mappings': {'properties': {'at': {'type': 'date'}, 'level': {'type': 'keyword'}, 'msg': {'type': 'text'}}}}, '_meta': {'by': 'tests'}}, whole)
+case('template: an index template', 'PUT', '/_index_template/sv', {'index_patterns': ['sv-*'], 'priority': 900, 'composed_of': ['sv-common'], 'template': {'settings': one_shard, 'mappings': {'properties': {'ms': {'type': 'integer'}}}, 'aliases': {'sv_all': {}, 'sv_errors': {'filter': {'term': {'level': 'error'}}}}}}, whole)
+case('template: a clash', 'PUT', '/_index_template/sv2', {'index_patterns': ['sv-0*'], 'priority': 900})
+case('template: a missing component', 'PUT', '/_index_template/sv2', {'index_patterns': ['svx-*'], 'composed_of': ['nope']})
+case('template: a wrong mapping', 'PUT', '/_component_template/sv-wrong', {'template': {'mappings': {'properties': {'a': {'type': 'nope'}}}}})
+case('template: GET', 'GET', '/_index_template/sv', None, everything); case('template: GET a component', 'GET', '/_component_template/sv-*', None, everything)
+case('template: GET missing', 'GET', '/_index_template/nope'); case('template: GET two', 'GET', '/_index_template/sv,sv2'); case('template: HEAD', 'HEAD', '/_index_template/sv'); case('template: HEAD missing', 'HEAD', '/_index_template/nope')
+case('template: _simulate_index', 'POST', '/_index_template/_simulate_index/sv-9', None, lambda r: [r['template']['mappings'], r['template']['aliases']])
+case('template: DELETE a component in use', 'DELETE', '/_component_template/sv-common')
+r = random.Random(7)
+def entry(i, app): return {'at': f'2025-{1 + i % 6:02}-{1 + i % 28:02}T{i % 24:02}:00:00Z', 'level': r.choice(['info', 'info', 'warn', 'error']), 'msg': ' '.join(r.choices('disk full slow query started stopped timeout retry user login'.split(), k=r.randint(2, 7))), 'ms': r.randint(1, 900), 'app': app}
+case('several: made by the template', 'POST', '/_bulk?refresh=true', lines(*(x for i in range(120) for x in ({'index': {'_index': f'sv-{i % 2 + 1}', '_id': str(i)}}, entry(i, 'web')))), bulk, NDJSON)
+case('several: its mapping', 'GET', '/sv-1/_mapping', None, whole); case('several: its aliases', 'GET', '/sv-1/_alias', None, whole)
+case('several: a third index', 'PUT', '/sv-3', {'settings': one_shard, 'mappings': {'properties': {'ms': {'type': 'double'}, 'extra': {'type': 'integer'}, 'level': {'type': 'text', 'fielddata': False}}}}, whole)
+case('several: ...with records', 'POST', '/sv-3/_bulk?refresh=true', lines(*(x for i in range(120, 160) for x in ({'index': {'_id': str(i)}}, {**entry(i, 'jobs'), 'ms': i / 8, 'extra': i % 5, 'at': f'2026-01-{1 + i % 28:02}T00:00:00Z'}))), bulk, NDJSON)
+two = 'sv-1,sv-2'
+logs('match', {'query': {'match': {'msg': 'disk timeout'}}}); logs('a list of names', {'query': {'match': {'msg': 'disk'}}}, two)
+logs('sorted', {'sort': [{'at': 'desc'}, {'ms': 'asc'}], 'size': 25}); logs('sorted, from', {'sort': ['ms', 'at'], 'size': 7, 'from': 40})
+logs('sorted by index', {'sort': [{'_index': 'desc'}, {'at': 'asc'}], 'size': 12}); logs('search_after', {'sort': ['ms', 'at'], 'size': 7, 'search_after': [40, '2025-02-01']})
+logs('a field that one index has', {'sort': [{'extra': 'asc'}, 'at'], 'size': 5}); logs('...unmapped_type', {'sort': [{'extra': {'order': 'desc', 'unmapped_type': 'integer'}}, 'at'], 'size': 60})
+logs('_index', {'query': {'term': {'_index': 'sv-2'}}, 'sort': ['at'], 'size': 4}); logs('_index, a pattern', {'query': {'wildcard': {'_index': 'sv-*2'}}, 'size': 3})
+logs('indices_boost', {'indices_boost': [{'sv-2': 3}, {'sv-*': 0.5}], 'query': {'match': {'msg': 'login'}}}); logs('collapse', {'collapse': {'field': 'app.keyword', 'inner_hits': {'name': 'last', 'size': 2, 'sort': [{'at': 'desc'}]}}, 'sort': ['at']})
+logs('highlight', {'query': {'match': {'msg': 'slow query'}}, 'highlight': {'fields': {'msg': {}}}, 'size': 5}); logs('suggest', {'suggest': {'s': {'text': 'tiemout', 'term': {'field': 'msg'}}}, 'size': 0})
+logs('a range of dates that skips an index', {'query': {'range': {'at': {'gte': '2026-01-05'}}}, 'sort': ['at'], 'size': 5}); logs('...that skips all of them', {'query': {'range': {'at': {'gte': '2030-01-01'}}}, 'sort': ['at']})
+logs('an error in one index', {'sort': [{'level': 'asc'}, 'at'], 'size': 3}, get=lambda r: [r['_shards']['failed'], len(r['_shards']['failures']), r['_shards']['failures'][0]['index'], total(r), ordered(r)]); logs('an error in all', {'sort': ['msg']})
+logs('terms', {'size': 0, 'aggs': {'a': {'terms': {'field': 'app.keyword'}, 'aggs': {'s': {'stats': {'field': 'ms'}}}}}}); logs('_index as terms', {'size': 0, 'aggs': {'a': {'terms': {'field': '_index'}}}})
+logs('terms on two types', {'size': 0, 'aggs': {'a': {'terms': {'field': 'ms', 'size': 5, 'order': {'_key': 'desc'}}}}}); logs('date_histogram', {'size': 0, 'aggs': {'a': {'date_histogram': {'field': 'at', 'calendar_interval': 'month'}, 'aggs': {'m': {'avg': {'field': 'ms'}}, 'c': {'cardinality': {'field': 'app.keyword'}}}}}})
+logs('range, filters, missing', {'size': 0, 'aggs': {'r': {'range': {'field': 'ms', 'ranges': [{'to': 100}, {'from': 100}]}}, 'f': {'filters': {'filters': {'web': {'term': {'app.keyword': 'web'}}, 'disk': {'match': {'msg': 'disk'}}}}}, 'm': {'missing': {'field': 'extra'}}, 'h': {'histogram': {'field': 'ms', 'interval': 200}}}})
+logs('a name that is missing', {}, 'sv-1,nope'); logs('a pattern without any, and a name', {'size': 0}, 'sv-1,sv-n*'); logs('a pattern without any', {}, 'nope-*'); logs('left out', {'size': 0}, 'sv-*,-sv-1')
+case('several: ignore_unavailable', 'POST', '/sv-1,nope/_search?ignore_unavailable=true', {'size': 0}, everything); case('several: allow_no_indices=false', 'POST', '/nope-*/_search?allow_no_indices=false', {'size': 0})
+case('several: _count', 'POST', '/sv-*/_count', {'query': {'match': {'msg': 'retry'}}}, everything); case('several: _msearch', 'POST', '/_msearch', lines({'index': 'sv-*'}, {'size': 1, 'sort': ['at', 'ms']}, {'index': ['sv-1', 'sv-3']}, {'size': 0, 'track_total_hits': True}), lambda r: [[total(x), sources(x)] for x in r['responses']], NDJSON)
+case('several: _settings of none', 'PUT', '/nope-*/_settings?allow_no_indices=true', {'index': {'refresh_interval': '2s'}}, whole); case('several: _field_caps', 'GET', '/sv-*/_field_caps?fields=ms,level,extra', None, everything); case('several: _mget', 'POST', '/_mget', {'docs': [{'_index': 'sv-1', '_id': '0'}, {'_index': 'sv-3', '_id': '121'}, {'_index': 'sv-3', '_id': '0'}]}, lambda r: [[d['_index'], d['found'], d.get('_source')] for d in r['docs']])
+case('several: _update_by_query', 'POST', '/sv-*/_update_by_query?refresh=true', {'query': {'term': {'extra': 3}}}, whole); case('several: _delete_by_query', 'POST', '/sv-*/_delete_by_query?refresh=true', {'query': {'term': {'extra': 4}}}, whole); logs('...what is left', {'size': 0})
+logs('function_score on a field that one index has', {'query': {'function_score': {'field_value_factor': {'field': 'extra'}}}, 'size': 3})
+# Nothing to search is no reason to accept what makes no sense.
+logs('no index, unknown query', {'query': {'nope': {}}}, 'nope-*'); logs('no index, unknown aggregation', {'sort': ['x'], 'aggs': {'a': {'nope': {}}}}, 'nope-*'); logs('no index, unknown fields', {'sort': ['x'], 'query': {'nested': {'path': 'y', 'query': {'match_all': {}}}}, 'aggs': {'a': {'terms': {'field': 'z'}}}}, 'nope-*')
+case('several: no index, _count', 'POST', '/nope-*/_count', {'query': {'nope': {}}}); case('several: no index, _delete_by_query', 'POST', '/nope-*/_delete_by_query', {'query': {'nope': {}}})
+# Aliases: one of the template's has a filter. The rest are made here.
+def alias(name, *actions, **kw): case(f'alias: {name}', 'POST', '/_aliases', {'actions': list(actions)}, whole, **kw)
+logs('through an alias', {'size': 3, 'sort': ['at', 'ms']}, 'sv_all'); logs('through a filter', {'size': 3, 'sort': ['at', 'ms']}, 'sv_errors'); logs('an index and its filter', {'size': 0}, 'sv_errors,sv-1')
+alias('add', {'add': {'index': 'sv-3', 'alias': 'sv_jobs'}}, {'add': {'indices': ['sv-1', 'sv-2'], 'alias': 'sv_web', 'is_write_index': False}}); logs('an alias of two', {'size': 0}, 'sv_web')
+case('alias: write through one', 'PUT', '/sv_jobs/_doc/a?refresh=true', {'msg': 'through the alias'}, lambda r: [r['_index'], r['result']]); case('alias: write to two', 'PUT', '/sv_web/_doc/a', {'msg': 'x'})
+alias('the one to write to', {'add': {'index': 'sv-2', 'alias': 'sv_web', 'is_write_index': True}}); case('alias: ...write', 'PUT', '/sv_web/_doc/a?refresh=true', {'msg': 'x'}, lambda r: [r['_index'], r['result']])
+case('alias: GET a record', 'GET', '/sv_jobs/_doc/a', None, lambda r: [r['_index'], r['_source']]); case('alias: GET a record through two', 'GET', '/sv_web/_doc/a')
+case('alias: GET', 'GET', '/_alias/sv_*', None, everything); case('alias: HEAD', 'HEAD', '/_alias/sv_web'); case('alias: HEAD missing', 'HEAD', '/_alias/nope'); case('alias: GET missing', 'GET', '/_alias/sv_web,nope')
+for n in ('-sv_web,sv*,-sv_all', 'nope,-n*', 'sv_web,-sv_web', 'nope,also', 'sv_*,-sv_web,nope'): case(f'alias: GET {n}', 'GET', f'/sv-*/_alias/{n}', None, everything)
+alias('must_exist when adding', {'add': {'index': 'sv-1', 'alias': 'x', 'must_exist': True}}); alias('must_exist when removing an index', {'remove_index': {'index': 'sv-1', 'must_exist': True}})
+case('alias: text for true', 'PUT', '/sv-5', {'aliases': {'x': {'is_write_index': 'true'}}}); case('alias: a number for routing', 'PUT', '/sv-5', {'aliases': {'x': {'routing': 5}}})
+case('alias: PUT with a filter', 'PUT', '/sv-3/_alias/sv_odd', {'filter': {'terms': {'extra': [1, 3]}}}, whole); logs('...search it', {'size': 0}, 'sv_odd'); case('alias: a wrong filter', 'PUT', '/sv-3/_alias/sv_bad', {'filter': {'nope': {}}}); case('alias: named like an index', 'PUT', '/sv-3/_alias/sv-1')
+case('index: named like an alias', 'PUT', '/sv_web'); case('index: DELETE an alias', 'DELETE', '/sv_web'); alias('remove one that is missing', {'remove': {'index': 'sv-1', 'alias': 'nope'}})
+alias('swap an index', {'add': {'index': 'sv-2', 'alias': 'sv_now'}}, {'remove_index': {'index': 'sv-1'}}); logs('...after', {'size': 0}, 'sv_web'); case('alias: ...the index is gone', 'HEAD', '/sv-1')
+case('alias: DELETE', 'DELETE', '/sv-3/_alias/sv_odd', None, whole); case('alias: ...is gone', 'HEAD', '/_alias/sv_odd'); case('alias: in the settings of an index', 'PUT', '/sv-4', {'settings': one_shard, 'aliases': {'sv_new': {'is_hidden': True}}}, whole); case('alias: ...shown', 'GET', '/sv-4', None, lambda r: r['sv-4']['aliases'])
+case('alias: of a data stream', 'PUT', '/_index_template/sv-stream', {'index_patterns': ['svs-*'], 'data_stream': {}}, supported=False)
+case('template: DELETE', 'DELETE', '/_index_template/sv', None, whole); case('template: DELETE the component', 'DELETE', '/_component_template/sv-common', None, whole); case('template: DELETE missing', 'DELETE', '/_index_template/sv')
+case('index: DELETE two', 'DELETE', '/sv-2,sv-3', None, whole)
+
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words sv-1 sv-2 sv-3 sv-4'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
-    c('DELETE', '/_index_template/t1'); [c('DELETE', f'/_synonyms/{s}') for s in ('things', 'more')]
+    [c('DELETE', f'/{t}') for t in ('_index_template/sv', '_index_template/sv-stream', '_component_template/sv-common')]; [c('DELETE', f'/_synonyms/{s}') for s in ('things', 'more')]
     assert c('PUT', P, MAPPING)[0] == 200
     body = ''.join(lines({'index': {'_id': d['id']}}, d) for d in products())
     s, r = c('POST', f'{P}/_bulk?refresh=true', body, NDJSON)

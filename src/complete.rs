@@ -119,7 +119,7 @@ impl Near {
 enum Look { Start(String), Near(Near), Like(regex::Regex) }
 
 /// What a `completion` suggestion asks for.
-pub struct Complete { field: String, analyzer: Option<String>, size: usize, unique: bool, fuzzy: Option<Opts<'static>>, flags: Flags }
+pub struct Complete { field: String, analyzer: Option<String>, pub size: usize, pub unique: bool, fuzzy: Option<Opts<'static>>, flags: Flags }
 pub struct Found { pub text: String, pub score: f32, pub at: DocAddress, seq: u64 }
 /// Inputs that are looked for the same way and weigh the same: where the index has them, and each one's place and text.
 type Alike = Vec<(usize, TermInfo, usize, String)>;
@@ -172,8 +172,8 @@ impl Complete {
 
     /// The best records, each with the best of its inputs that start like the text.
     pub fn find(&self, ctx: &Ctx, text: &str, regex: bool) -> Res<Vec<Found>> {
-        let f = ctx.mapping.field(&self.field).ok_or_else(|| EsError::bad(format!("no mapping found for field [{}]", self.field)))?;
-        if !matches!(f.ty, Type::Completion { .. }) { return Err(EsError::bad(format!("Field [{}] is not a completion suggest field", self.field))) }
+        let f = ctx.mapping.field(&self.field).ok_or_else(|| EsError::bad(format!("no mapping found for field [{}]", self.field)).alone())?;
+        if !matches!(f.ty, Type::Completion { .. }) { return Err(EsError::bad(format!("Field [{}] is not a completion suggest field", self.field)).alone()) }
         let Some(look) = self.look(ctx, &f, text, regex)? else { return Ok(vec![]) };
         let mut room = self.size.saturating_mul(2).max(100);
         loop {

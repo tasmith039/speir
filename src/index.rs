@@ -37,6 +37,8 @@ pub struct Index {
     state: Mutex<State>,
     /// How many nested objects have a value in a field, and how many different ones they have together.
     objects: Mutex<HashMap<(SegmentId, String), (u64, u64)>>,
+    /// The aliases that it has, for queries on `_index`.
+    known_as: RwLock<Vec<String>>,
 }
 
 /// The Tantivy index in one of `<index>/data*`. `meta.json` names the current one.
@@ -139,10 +141,20 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     sync_dir(path.parent().unwrap())
 }
 
+type Ready<'a> = &'a dyn Fn(&Arc<Index>) -> Res<()>;
+
 impl Index {
-    pub fn create(root: &Path, name: &str, uuid: &str, mapping: Mapping) -> Res<Self> {
-        let dir = root.join(name);
-        // Build it beside its final place, so a crash can't leave half an index.
+    /// `ready` is the last thing that has to work before there is an index.
+    pub fn create(root: &Path, name: &str, uuid: &str, mapping: Mapping, ready: Option<Ready>) -> Res<Self> {
+        let tmp = Self::prepare(root, name, uuid, &mapping, ready)?;
+        fs::rename(&tmp, root.join(name))?;
+        sync_dir(root)?;
+        Self::open(root, name)
+    }
+    /// Whether an index like this could be created.
+    pub fn try_out(root: &Path, name: &str, mapping: &Mapping, ready: Ready) -> Res<()> { Ok(fs::remove_dir_all(Self::prepare(root, name, "", mapping, Some(ready))?)?) }
+    /// Build it beside its final place, so a crash can't leave half an index.
+    fn prepare(root: &Path, name: &str, uuid: &str, mapping: &Mapping, ready: Option<Ready>) -> Res<PathBuf> {
         let tmp = root.join(format!(".new-{name}"));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("data-1"))?;
@@ -151,13 +163,12 @@ impl Index {
         (meta["uuid"], meta["data"]) = (json!(uuid), json!("data-1"));
         write_atomically(&tmp.join("meta.json"), &serde_json::to_vec_pretty(&meta).map_err(EsError::internal)?)?;
         tantivy::Index::create_in_dir(tmp.join("data-1"), mapping.schema())?;
-        fs::rename(&tmp, &dir)?;
-        sync_dir(root)?;
-        Self::open(root, name)
+        if let Some(ready) = ready && let Err(e) = Self::open_in(tmp.clone(), name).and_then(|ix| ready(&Arc::new(ix))) { let _ = fs::remove_dir_all(&tmp); return Err(e) }
+        Ok(tmp)
     }
 
-    pub fn open(root: &Path, name: &str) -> Res<Self> {
-        let dir = root.join(name);
+    pub fn open(root: &Path, name: &str) -> Res<Self> { Self::open_in(root.join(name), name) }
+    fn open_in(dir: PathBuf, name: &str) -> Res<Self> {
         let meta: Value = serde_json::from_slice(&fs::read(dir.join("meta.json"))?).map_err(EsError::internal)?;
         let (mapping, rebuild) = Mapping::load(&meta).map_err(|e| EsError::internal(format!("[{name}]: {}", e.reason)))?;
         let data = meta["data"].as_str().ok_or_else(|| EsError::internal(format!("[{name}] has no data folder in its meta.json")))?;
@@ -170,7 +181,7 @@ impl Index {
         let payload = core.tantivy.load_metas()?.payload.unwrap_or_else(|| "0:0".into());
         let (generation, next_seq) = payload.split_once(':').and_then(|(g, s)| Some((g.parse().ok()?, s.parse().ok()?))).ok_or_else(|| EsError::internal(format!("[{name}] has an unreadable commit marker {payload:?}")))?;
         let state = State { writer: None, wal: None, generation, next_seq, pending: HashMap::new(), pending_bytes: 0, dirty: false, last_write: Instant::now(), failed: None, deleted: false, replaying: false };
-        let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state), objects: Mutex::default() };
+        let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state), objects: Mutex::default(), known_as: RwLock::default() };
         if rebuild {
             eprintln!("[{name}] was written by an earlier version of Speir, so it's being rebuilt");
             index.rebuild(&mut *index.state.lock().unwrap(), (*index.mapping()).clone(), true)?;
@@ -192,6 +203,9 @@ impl Index {
         Ok(s)
     }
 
+    pub fn set_known_as(&self, aliases: Vec<String>) { *self.known_as.write().unwrap() = aliases }
+    /// Whether it's called something: its own name, or that of an alias.
+    pub fn is_called(&self, f: impl Fn(&str) -> bool) -> bool { f(&self.name) || self.known_as.read().unwrap().iter().any(|a| f(a)) }
     pub fn is_closed(&self) -> bool { self.closed.load(Ordering::Relaxed) }
     pub fn check_open(&self) -> Res<()> {
         if !self.is_closed() { return Ok(()) }
@@ -650,7 +664,7 @@ impl Write_<'_> {
     }
 }
 
-pub fn conflict(index: &str, why: String) -> EsError { EsError { index: Some(index.into()), ..EsError::new(409, "version_conflict_engine_exception", why) } }
+pub fn conflict(index: &str, why: String) -> EsError { EsError::new(409, "version_conflict_engine_exception", why).of(index) }
 pub fn needs_routing(index: &str, id: &str) -> EsError { EsError::new(400, "routing_missing_exception", format!("routing is required for [{index}]/[{id}]")) }
 fn check_id(id: &str) -> Res<()> {
     if id.is_empty() || id.len() > 512 { return Err(EsError::bad(if id.is_empty() { "if _id is specified it must not be empty".to_string() } else { format!("id is too long, must be no longer than 512 bytes but was: {}", id.len()) })) }
@@ -676,7 +690,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("speir-index-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         for round in 0..5 {
-            let index = Index::create(&root, &format!("i{round}"), "u", Mapping::create(None, None).unwrap()).unwrap();
+            let index = Index::create(&root, &format!("i{round}"), "u", Mapping::create(None, None).unwrap(), None).unwrap();
             let put = |ids: Vec<String>| { let mut w = index.begin().unwrap(); for id in ids { w.put(&id, &json!({"v": 1}), OpType::Index, How::default()).unwrap(); } w.finish(true).unwrap(); };
             for file in 0..9 {
                 put((0..20).map(|n| format!("{file}-{n}")).collect());

@@ -4,7 +4,7 @@ use crate::error::{EsError, Res};
 use crate::index::Index;
 use crate::keys::{self, Access};
 use crate::search::{Frozen, Page};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -20,8 +20,7 @@ pub struct Contexts { open: Mutex<HashMap<String, Arc<Context>>> }
 pub struct Context {
     /// The API key that opened it. No other key can use it.
     owner: Option<String>,
-    /// `None` when the index wasn't there, and that was to be ignored.
-    pub of: Option<Frozen>,
+    pub of: Vec<Frozen>,
     until: Mutex<(Instant, Duration)>,
     pub scroll: Option<Mutex<Scroll>>,
     /// How many records the last search in a point in time found, so its next page doesn't count them again.
@@ -38,7 +37,7 @@ impl Context {
 impl Contexts {
     fn all(&self) -> MutexGuard<'_, HashMap<String, Arc<Context>>> { self.open.lock().unwrap_or_else(|e| e.into_inner()) }
 
-    pub fn open(&self, who: &Access, of: Option<Frozen>, keep: Duration, scroll: Option<Scroll>) -> Res<String> {
+    pub fn open(&self, who: &Access, of: Vec<Frozen>, keep: Duration, scroll: Option<Scroll>) -> Res<String> {
         let mut all = self.all();
         if all.len() >= MOST { return Err(EsError::new(429, "too_many_scroll_contexts_exception", format!("Trying to create too many scroll contexts or points in time. Must be less than or equal to: [{MOST}]. Close the ones that aren't used any more"))) }
         let id = keys::random(ID_BYTES)?;
@@ -57,7 +56,7 @@ impl Contexts {
     }
     pub fn close_scrolls(&self) -> usize { let mut all = self.all(); let before = all.len(); all.retain(|_, c| c.scroll.is_none()); before - all.len() }
     /// The index is gone or closed.
-    pub fn forget(&self, index: &Arc<Index>) { self.all().retain(|_, c| c.of.as_ref().is_none_or(|f| !Arc::ptr_eq(&f.index, index))) }
+    pub fn forget(&self, index: &Arc<Index>) { self.all().retain(|_, c| !c.of.iter().any(|f| Arc::ptr_eq(&f.index, index))) }
     /// Runs every second. One that is being used right now stays.
     pub fn tick(&self) {
         let now = Instant::now();
@@ -110,9 +109,6 @@ pub fn invalid(reasons: &[String]) -> Res<()> {
     if reasons.is_empty() { return Ok(()) }
     Err(EsError::new(400, "action_request_validation_exception", format!("Validation Failed: {}", reasons.iter().enumerate().map(|(i, r)| format!("{}: {r};", i + 1)).collect::<Vec<_>>().join(""))))
 }
-
-/// What a search says when there's nothing to search.
-pub fn nothing(max_score: Value) -> Value { json!({"took": 0, "timed_out": false, "_shards": {"total": 0, "successful": 0, "skipped": 0, "failed": 0}, "hits": {"total": {"value": 0, "relation": "eq"}, "max_score": max_score, "hits": []}}) }
 
 #[cfg(test)]
 mod tests {

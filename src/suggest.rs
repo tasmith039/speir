@@ -8,11 +8,13 @@ use crate::fields::single;
 use crate::mapping::{Kind, Type};
 use crate::query::{Ctx, Opts};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashSet};
 use tantivy::DocAddress;
 
-/// Everything that was asked for, by name. `hits` says what there is to show of some records.
-pub fn run(ctx: &Ctx, v: &Value, hits: &dyn Fn(&[DocAddress]) -> Res<Vec<Value>>) -> Res<Map<String, Value>> {
+/// Everything that was asked for, by name. `hits` says what there is to show of some records. With `more` to come from
+/// other indexes, `merge` still has to choose between them.
+pub fn run(ctx: &Ctx, v: &Value, more: bool, hits: &dyn Fn(&[DocAddress]) -> Res<Vec<Value>>) -> Res<Map<String, Value>> {
     let o = v.as_object().ok_or_else(|| EsError::parse("[suggest] must be an object"))?;
     let string = |v: &Value| match v { Value::String(s) => Ok(s.clone()), Value::Number(_) | Value::Bool(_) => Ok(v.to_string()), _ => Err(EsError::parse("[text] in [suggest] must be a string")) };
     let shared = o.get("text").map(string).transpose()?;
@@ -35,7 +37,7 @@ pub fn run(ctx: &Ctx, v: &Value, hits: &dyn Fn(&[DocAddress]) -> Res<Vec<Value>>
         let near = if kind == "term" { Ok(Near::parse(options)?) } else { Err(Complete::parse(options)?) };
         let shown = shown.ok_or_else(|| EsError::bad("The required text option is missing"))?;
         out.insert(name.clone(), match near {
-            Ok(near) => near.suggest(ctx, &shown)?,
+            Ok(near) => near.suggest(ctx, &shown, more)?,
             Err(complete) => {
                 let (start, regex) = match prefix.or(text) { Some(t) => (t, false), None => regex.map_or_else(|| (shown.clone(), false), |r| (r, true)) };
                 let found = complete.find(ctx, &start, regex)?;
@@ -43,6 +45,41 @@ pub fn run(ctx: &Ctx, v: &Value, hits: &dyn Fn(&[DocAddress]) -> Res<Vec<Value>>
                 json!([{"text": shown, "offset": 0, "length": shown.encode_utf16().count(), "options": options}])
             }
         });
+    }
+    Ok(out)
+}
+
+/// One answer to `asked` from those that several indexes gave.
+pub fn merge(asked: &Value, mut found: Vec<Map<String, Value>>) -> Res<Map<String, Value>> {
+    if found.len() < 2 { return Ok(found.pop().unwrap_or_default()) }
+    let mut out = found.remove(0);
+    for (name, entries) in &mut out {
+        let entries = entries.as_array_mut().expect("a suggestion is a list");
+        for other in &mut found {
+            let other = match other[name].take() { Value::Array(a) => a, _ => vec![] };
+            if other.len() != entries.len() || other.iter().zip(&*entries).any(|(a, b)| a["text"] != b["text"]) { return Err(EsError::new(500, "illegal_state_exception", "Can't merge suggest result, this might be caused by suggest calls across multiple indices with different analysis chains.")) }
+            for (entry, mut other) in entries.iter_mut().zip(other) { if let (Some(all), Value::Array(more)) = (entry["options"].as_array_mut(), other["options"].take()) { all.extend(more) } }
+        }
+        let parsed = |k: &str| asked[name][k].as_object();
+        for entry in entries {
+            let options = entry["options"].as_array_mut().expect("it has options");
+            if let Some(near) = parsed("term").map(Near::parse).transpose()? {
+                let mut words: BTreeMap<String, Value> = BTreeMap::new();
+                for o in options.drain(..) {
+                    let word = o["text"].as_str().unwrap_or_default().to_string();
+                    match words.get_mut(&word) { None => { words.insert(word, o); } Some(same) => same["freq"] = json!(same["freq"].as_u64().unwrap_or(0) + o["freq"].as_u64().unwrap_or(0)) }
+                }
+                options.extend(words.into_values());
+                let of = |o: &Value| (o["score"].as_f64().unwrap_or(0.0) as f32, o["freq"].as_u64().unwrap_or(0));
+                options.sort_by(|a, b| { let ((sa, ca), (sb, cb)) = (of(a), of(b)); near.order((sa, ca, a["text"].as_str().unwrap_or_default()), (sb, cb, b["text"].as_str().unwrap_or_default())) });
+                options.truncate(near.size);
+            } else if let Some(complete) = parsed("completion").map(Complete::parse).transpose()? {
+                let score = |o: &Value| o["_score"].as_f64().unwrap_or(0.0);
+                options.sort_by(|a, b| score(b).total_cmp(&score(a)).then_with(|| a["text"].as_str().cmp(&b["text"].as_str())));
+                if complete.unique { let mut seen = HashSet::new(); options.retain(|o| seen.insert(o["text"].to_string())) }
+                options.truncate(complete.size);
+            }
+        }
     }
     Ok(out)
 }
@@ -90,8 +127,8 @@ impl Near {
     }
 
     /// For each word of the text, the words that might have been meant.
-    fn suggest(&self, ctx: &Ctx, text: &str) -> Res<Value> {
-        let f = ctx.mapping.field(&self.field).ok_or_else(|| EsError::bad(format!("no mapping found for field [{}]", self.field)))?;
+    fn suggest(&self, ctx: &Ctx, text: &str, more: bool) -> Res<Value> {
+        let f = ctx.mapping.field(&self.field).ok_or_else(|| EsError::bad(format!("no mapping found for field [{}]", self.field)).alone())?;
         if f.key.is_some() { return Err(EsError::unsupported(format!("suggestions from [{}], a key of a [flattened] field", self.field))) }
         let analyzer = match (&self.analyzer, &f.ty) {
             (Some(a), _) => Some(ctx.mapping.analyzers.get(a).map_err(|_| EsError::bad(format!("analyzer [{a}] doesn't exists")))?),
@@ -107,7 +144,7 @@ impl Near {
         };
         let words = words.into_iter().map(|(word, offset, length)| {
             let mut found = if f.indexed && matches!(f.kind(), Kind::Text | Kind::Keyword) { self.near(ctx, &f, &word)? } else { vec![] };
-            found.truncate(self.kept.min(self.size));
+            found.truncate(if more { self.kept } else { self.kept.min(self.size) });
             Ok(json!({"text": word, "offset": offset, "length": length, "options": found.into_iter().map(|o| json!({"text": o.word, "score": single(o.score), "freq": o.count})).collect::<Vec<_>>()}))
         });
         Ok(Value::Array(words.collect::<Res<_>>()?))
@@ -141,10 +178,11 @@ impl Near {
             for o in look(self.edits)? { all.entry(o.word.clone()).or_insert(o); }
             found = all.into_values().collect();
         }
-        found.sort_by(|a, b| {
-            let (score, count) = (b.score.total_cmp(&a.score), b.count.cmp(&a.count));
-            if self.by_count { count.then(score) } else { score.then(count) }.then_with(|| a.word.cmp(&b.word))
-        });
+        found.sort_by(|a, b| self.order((a.score, a.count, &a.word), (b.score, b.count, &b.word)));
         Ok(found)
+    }
+    fn order(&self, a: (f32, u64, &str), b: (f32, u64, &str)) -> Ordering {
+        let (score, count) = (b.0.total_cmp(&a.0), b.1.cmp(&a.1));
+        if self.by_count { count.then(score) } else { score.then(count) }.then_with(|| a.2.cmp(b.2))
     }
 }

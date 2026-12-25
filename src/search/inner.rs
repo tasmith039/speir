@@ -8,7 +8,7 @@ pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Co
 
 impl Inner {
     /// `test` says which objects match, and `names` are the parts of it that have a [_name].
-    pub fn parse(o: &Map<String, Value>, path: &str, test: Test, names: Vec<Condition>, m: &Mapping) -> Res<Self> {
+    pub fn parse(o: &Map<String, Value>, path: &str, test: Test, names: Vec<Condition>, index: &str, m: &Mapping) -> Res<Self> {
         const KEYS: [&str; 9] = ["name", "ignore_unmapped", "from", "size", "track_scores", "sort", "_source", "version", "seq_no_primary_term"];
         if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str()) && !Fetch::KEYS.contains(&k.as_str())) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in the [inner_hits] of [nested]"))) }
         let number = |k: &str, d: usize| o.get(k).map_or(Ok(d), |v| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as usize).ok_or_else(|| EsError::parse(format!("[inner_hits] failed to parse field [{k}]"))));
@@ -23,7 +23,7 @@ impl Inner {
         fetch.check(m, Some(path))?;
         let mut source = SourceFilter::of(o, &fetch)?;
         source.off |= fetch.nothing();
-        let (sort, track_scores) = (parse_sort(o.get("sort"), m, Some(path))?, yes("track_scores")?);
+        let (sort, track_scores) = (parse_sort(o.get("sort"), index, m, Some(path))?, yes("track_scores")?);
         // Without either, it gives some queries a best score of 0.
         if track_scores && !sort.is_empty() && !sort.iter().any(|s| matches!(s.by, By::Score)) { return Err(EsError::unsupported("[track_scores] in [inner_hits] that aren't sorted by score")) }
         Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, version: yes("version")?, source, fetch })
@@ -33,7 +33,7 @@ impl Inner {
     pub(super) fn hits(&self, index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, names: &Names) -> Res<Value> {
         let reader = searcher.segment_reader(at.segment_ord);
         let mut hits: Vec<Hit> = vec![];
-        for (object, score) in Objects::open(&self.test, self.count.as_deref(), reader)?.of(at.doc_id) { hits.push(Hit { keys: vec![], addr: at, score, seq: object as u64, group: None }) }
+        for (object, score) in Objects::open(&self.test, self.count.as_deref(), reader)?.of(at.doc_id) { hits.push(Hit::new(vec![], at, score, object as u64, None)) }
         let total = hits.len();
         let by_score = self.sort.is_empty();
         let mut max = Value::Null;
@@ -48,14 +48,15 @@ impl Inner {
             let (own, source) = index.source(searcher, at)?;
             let mut objects = vec![];
             objects_at(&source, &self.path, &mut objects);
-            let version = reader.fast_fields().u64(mapping::VERSION)?.first(at.doc_id).unwrap_or(0);
+            let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
+            let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
             for h in hits {
                 let object = objects.get(h.seq as usize).cloned().unwrap_or(json!({}));
                 // As if it were the only one in the record.
                 let alone = self.path.rsplit('.').fold(object, |v, part| json!({part: v}));
                 let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": self.path, "offset": h.seq}, "_score": if by_score { single(h.score) } else { Value::Null }});
                 if self.version { hit["_version"] = json!(version) }
-                self.fetch.add(m, &About { index: &index.name, id: &own, version, seq: 0, routing: None, ignored: &[] }, &alone, Some(&self.path), &mut hit)?;
+                self.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[] }, &alone, Some(&self.path), &mut hit)?;
                 if let Some(s) = self.source.apply(alone) { hit["_source"] = self.path.split('.').try_fold(&s, |v, part| v.get(part)).cloned().unwrap_or(json!({})) }
                 if !by_score { hit["sort"] = h.keys.iter().zip(&self.sort).map(|(k, s)| sort_json(k, s)).collect() }
                 names.of_object(reader, at.doc_id, &self.path, h.seq as i64)?.show(&mut hit);
