@@ -23,7 +23,7 @@ The last column is differences that are known: 8 tests want a record not to be f
 
 ## The steps
 
-The last column counts the tests that ask for nothing beyond that step and the ones before it. It's a forecast of how many could pass, from reading what each test uses. It's too high: 2,042 were forecast for the last finished step, and there are 1,453, because tests also want details that don't show from reading them.
+The last column says how many of the refused tests stop at something from that step. Some of them stop again at the next thing they need, so it's the most that a step can add. (This page used to have a forecast from reading what each test uses. It said 2,042 for the last finished step, and there are 1,453.)
 
 | | Step | What it adds | Work | Tests |
 | --- | --- | --- | --- | --- |
@@ -36,20 +36,30 @@ The last column counts the tests that ask for nothing beyond that step and the o
 | ✓ | **Maps, IP addresses and ranges** | `geo_point` and `geo_shape`, distances, boxes and shapes, `ip`, range fields, map grids | done | |
 | ✓ | **Vectors** | `dense_vector` (whole numbers, rounded to a byte, half a byte or a bit), `knn` as a search, a query and with a filter, `sparse_vector`, `rank_feature`, `pinned`, and combining several kinds of search with `rrf` and `linear` | done | |
 | | Today: **an ordinary app can switch without changes** | | | 1,453 (54%) |
-| 1 | **Scripts** | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 3 to 5 hours | 2,191 (82%) |
-| 2 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 2,201 (82%) |
-| | **Everything that fits a small server** | | **4 to 7 hours** | |
+| 1 | **Scripts** (started) | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 2 to 4 hours | about 130 |
+| 2 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 12 |
+| | **Everything that fits a small server** | | **3 to 6 hours** | |
 
 The hours are for Claude Code, which [wrote Speir](README.md#built-with-ai), working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Reviewing it and trying it with real apps comes on top.
 
 What's left is for apps that need that one thing. A single thing can be taken out of its step.
+
+Few tests wait for these two steps, but apps do use them. Of the 1,156 tests that are refused, this is what the others stop at first:
+
+| What they ask for | Tests | |
+| --- | --- | --- |
+| Storage modes for logs and metrics, sorted indexes, data streams | 367 | [stays out](#what-stays-out) |
+| `doc_values` on `binary` and `text` fields | 122 | not planned yet |
+| Cluster settings, `_cat`, old templates (`_template`), `profile` | 116 | mostly stays out |
+| `nested` fields inside other `nested` fields | 55 | not planned yet |
+| Many small things, such as `match_only_text`, `hdr` percentiles, `explain` in `_analyze` and single index settings | about 350 | not planned yet |
 
 Two of the steps cost more than the others. Vectors are large: a million of 384 numbers take 0.4 GB with each number rounded to a byte, and searching them quickly means that the system keeps that in memory (Speir's own memory hardly grows). Scripts run for every record they score. Both do nothing for an index that doesn't use them.
 
 ## What stays out
 
 - **More than one server**: shards, replicas, cluster settings, cross-cluster search. If one machine isn't enough, use Elasticsearch.
-- **Metrics and logs at scale**: data streams, rollover, lifecycle policies, time series mode. These and Elasticsearch's space-saving storage modes are most of the 485 tests that no step reaches.
+- **Metrics and logs at scale**: data streams, rollover, lifecycle policies, time series mode. These and Elasticsearch's space-saving storage modes are what 367 of the refused tests ask for.
 - **Kibana**, ES|QL, SQL, EQL, machine learning, watches.
 - **Users and roles.** API keys can already limit [who sees what](README.md#who-sees-what), and your app knows its users.
 - **Snapshots to a repository.** Copying the data folder does the same. Doing that without stopping the server is on the list below.
