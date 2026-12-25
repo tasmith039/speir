@@ -11,7 +11,7 @@ One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MI
 - **[Processors](#processors)**: turn files into records while saving them, such as Outlook messages.
 - **[Built with AI](#built-with-ai)**: who wrote it, and the thinking behind that.
 
-**A prototype.** It passes the tests below, but no app has run on it for real yet. Keep your data somewhere you can index it from again. A new version opens the data of the ones before it.
+**Young.** It passes the tests below, and since December 2026 the recipe app Mealie searches 114,000 recipes with it, on one home server. Keep your data somewhere you can index it from again. A new version opens the data of the ones before it.
 
 ```bash
 docker run -d --name speir -p 127.0.0.1:9200:9200 -v speir:/data --memory 512m ghcr.io/tasmith039/speir

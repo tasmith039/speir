@@ -75,7 +75,7 @@ These aren't about Elasticsearch, but a stranger would miss them sooner than a m
 | --- | --- |
 | A backup you can make while it runs | 1 hour |
 | Counting a field with millions of different values without running out of memory | 1 hour |
-| Two real apps running on it for a month. Nothing else finds what the tests don't. The recipe app Mealie is planned as one: a trial with the searches it needs, over 114,000 recipes, took 2 to 6 ms (24 to 37 ms with typos) and 67 MB of memory | a month |
+| Two real apps running on it for a month. Nothing else finds what the tests don't. The recipe app Mealie is the first, since 2026-12-25, with 114,000 recipes | a month |
 
 ## Check the numbers
 
