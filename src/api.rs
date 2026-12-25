@@ -1,4 +1,5 @@
 //! The HTTP API: routes, parameters and response shapes.
+use crate::analysis::Analyzers;
 use crate::contexts::{self, Contexts, Scroll, invalid};
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch};
@@ -688,26 +689,48 @@ impl Engine {
     }
 
     fn analyze(&self, ix: Option<&Index>, b: &Value) -> Res<Response> {
-        if let Some(k) = b.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["analyzer", "text", "field", "normalizer"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_analyze]"))) }
+        const PARTS: [&str; 3] = ["tokenizer", "filter", "char_filter"];
+        if let Some(k) = b.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["analyzer", "text", "field", "normalizer"].contains(&k.as_str()) && !PARTS.contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_analyze]"))) }
+        let cant = |why: &str| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: {why};"));
         let mapping = ix.map(|i| i.mapping());
-        let texts = match &b["text"] { Value::String(s) => vec![s.as_str()], Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), _ => return Err(EsError::bad("[text] is missing")) };
+        let texts = match &b["text"] { Value::String(s) => vec![s.as_str()], Value::Array(a) if !a.is_empty() => a.iter().filter_map(Value::as_str).collect(), _ => return Err(cant("text is missing")) };
+        let parts = PARTS.iter().any(|k| !b[*k].is_null());
+        if parts && !b["analyzer"].is_null() { return Err(cant("tokenizer/analyze should be null if analyzer is specified")) }
+        if parts && !b["normalizer"].is_null() && !b["tokenizer"].is_null() { return Err(cant("tokenizer/analyze should be null if normalizer is specified")) }
         let field = b["field"].as_str().and_then(|f| mapping.as_ref()?.field(f));
-        let normalizer = match (b["normalizer"].as_str(), field.as_ref().map(|f| &f.ty)) { (Some(n), _) => Some(n), (None, Some(crate::mapping::Type::Keyword { normalizer, .. })) if b["analyzer"].is_null() => normalizer.as_deref(), _ => None };
+        let normalizer = match (b["normalizer"].as_str(), field.as_ref().map(|f| &f.ty)) { (Some(n), _) => Some(n), (None, Some(crate::mapping::Type::Keyword { normalizer, .. })) if b["analyzer"].is_null() && !parts => normalizer.as_deref(), _ => None };
         if let Some(n) = normalizer {
-            let m = mapping.as_ref().ok_or_else(|| EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: index is required if normalizer is specified;"))?;
+            let m = mapping.as_ref().ok_or_else(|| cant("index is required if normalizer is specified"))?;
             if !m.analyzers.has_normalizer(n) { return Err(EsError::bad(format!("failed to find normalizer under [{n}]"))) }
-            let tokens: Vec<Value> = texts.iter().enumerate().map(|(i, t)| json!({"token": m.analyzers.normalize(n, t), "start_offset": 0, "end_offset": t.encode_utf16().count(), "type": "word", "position": i})).collect();
+            let mut from = 0;
+            let tokens: Vec<Value> = texts.iter().enumerate().map(|(i, t)| { let start = from; let end = start + t.encode_utf16().count(); from = end + 1; json!({"token": m.analyzers.normalize(n, t), "start_offset": start, "end_offset": end, "type": "word", "position": i * 101}) }).collect();
             return Response::ok(json!({"tokens": tokens}));
         }
-        let of_field = field.map(|f| match &f.ty { crate::mapping::Type::Text { analyzer, .. } => analyzer.clone(), _ => "keyword".into() });
-        let name = b["analyzer"].as_str().map(str::to_string).or(of_field).unwrap_or_else(|| "standard".into());
-        let name = if b["analyzer"].is_null() && b["field"].is_null() && let Some(m) = &mapping { m.analyzers.usual().into() } else { name };
-        let analyzer = match &mapping { Some(m) => m.analyzers.get(&name), None => crate::analysis::Analyzers::from_settings(None)?.get(&name) }.map_err(|e| EsError::bad(e.reason))?;
-        let tokens: Vec<Value> = texts.iter().flat_map(|text| {
-            // Offsets count UTF-16 units, as Java and JavaScript strings do.
+        let analyzer = if parts {
+            // Without a tokenizer the text stays in one piece.
+            let settings = mapping.as_ref().map_or(Value::Null, |m| m.settings.clone());
+            let some = |k: &str| b.get(k).filter(|v| !v.is_null());
+            Analyzers::described(&settings, some("char_filter"), some("tokenizer"), some("filter"))?
+        } else {
+            let of_field = field.map(|f| match &f.ty { crate::mapping::Type::Text { analyzer, .. } => analyzer.clone(), _ => "keyword".into() });
+            let usual = || mapping.as_ref().filter(|_| b["field"].is_null()).map_or("standard", |m| m.analyzers.usual()).to_string();
+            let name = b["analyzer"].as_str().map(str::to_string).or(of_field).unwrap_or_else(usual);
+            let found = match &mapping { Some(m) => m.analyzers.get(&name), None => Analyzers::default().get(&name) };
+            found.map_err(|e| if e.kind == "mapper_parsing_exception" { EsError::bad(format!("failed to find {}analyzer [{name}]", if mapping.is_none() { "global " } else { "" })) } else { EsError::bad(e.reason) })?
+        };
+        // Each text goes on where the one before it ended. Offsets count UTF-16 units, as Java and JavaScript strings do.
+        let (mut tokens, mut place, mut from) = (vec![], 0, 0);
+        for text in texts {
+            let words = analyzer.words(text);
             let units = |to: usize| text[..to].encode_utf16().count();
-            crate::analysis::tokens(&analyzer, text).into_iter().map(move |t| json!({"token": t.text, "start_offset": units(t.offset_from), "end_offset": units(t.offset_to), "type": "<ALPHANUM>", "position": t.position}))
-        }).collect();
+            for w in &words.list {
+                let mut t = json!({"token": w.text, "start_offset": from + units(w.start), "end_offset": from + units(w.end), "type": w.kind, "position": place + w.place});
+                if w.len > 1 { t["positionLength"] = json!(w.len) }
+                tokens.push(t);
+            }
+            place += words.next + analyzer.gap().unwrap_or(100) as i32;
+            from += text.encode_utf16().count() + 1;
+        }
         Response::ok(json!({"tokens": tokens}))
     }
 

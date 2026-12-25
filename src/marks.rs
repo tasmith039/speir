@@ -1,4 +1,5 @@
 //! What a query looks for in the text of a record, kept while the query is built, so that `highlight` can show it.
+use crate::asks::Places;
 use crate::error::Res;
 use crate::mapping::{FieldDef, Type};
 use crate::query::{Ctx, Q};
@@ -38,9 +39,9 @@ pub enum Find {
     /// Words within a number of typos.
     Near { word: String, edits: u8, prefix: usize, transpositions: bool },
     Between(Bound<String>, Bound<String>),
-    /// The word at each position, and how far apart they may be. With a number, the last is only the start of one, and stands
-    /// for that many words at most.
-    Phrase(Vec<(usize, String)>, u32, Option<usize>),
+    /// The words that will do at each position, and how far apart they may be. With a number, the last is only the start of
+    /// one, and stands for that many words at most.
+    Phrase(Places, u32, Option<usize>),
     Rule(crate::intervals::Rule),
 }
 

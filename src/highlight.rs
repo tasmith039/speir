@@ -120,7 +120,7 @@ struct Piece<'m> { occur: Occur, inner: Vec<Node<'m>>, of: Option<Whole<'m>>, fi
 struct Whole<'m>(&'m dyn Query, OnceCell<Vec<bool>>);
 /// `only` is set when Lucene takes a pattern for a plain word. It loses sight of the `loose` ones next to a phrase.
 struct Leaf<'m> { field: &'m str, key: String, test: Test<'m>, only: Option<&'m str>, loose: bool }
-enum Test<'m> { Words(HashSet<&'m str>), Like(Regex), Near(DFA, String), Between(&'m Bound<String>, &'m Bound<String>), Phrase(&'m [(usize, String)], i64, Option<usize>), Rule(&'m Rule) }
+enum Test<'m> { Words(HashSet<&'m str>), Like(Regex), Near(DFA, String), Between(&'m Bound<String>, &'m Bound<String>), Phrase(&'m [(usize, Vec<String>)], i64, Option<usize>), Rule(&'m Rule) }
 
 /// Lucene takes alternatives inside of alternatives apart, and a query that's all there is in a [bool] out of it.
 /// With the query they were in when that's not known, for fields that aren't being shown.
@@ -292,7 +292,7 @@ struct Match { from: (i64, i64), start: usize, end: usize, key: String, often: u
 impl Test<'_> {
     /// Whether this has anything to do with a word.
     fn asks(&self, w: &str) -> bool {
-        match self { Test::Phrase(parts, ..) => parts.iter().any(|(_, x)| x == w), Test::Rule(r) => { let mut words = HashSet::new(); r.words(&mut words); words.contains(w) } _ => self.takes(w) }
+        match self { Test::Phrase(parts, ..) => parts.iter().any(|(_, x)| x.iter().any(|x| x == w)), Test::Rule(r) => { let mut words = HashSet::new(); r.words(&mut words); words.contains(w) } _ => self.takes(w) }
     }
     /// Whether one word is all it takes, and this is one.
     fn takes(&self, w: &str) -> bool {
@@ -346,8 +346,8 @@ impl Leaf<'_> {
             Test::Phrase(parts, slop, prefix) => {
                 let lists = places(parts, usize::MAX, prefix.is_some(), tokens);
                 // The start of a word at the end of a phrase is shown wherever it is, and counts once more as part of the phrase.
-                // Its words aren't found there when they have letters that take three bytes or more.
-                let ends: Vec<&Token> = lists.last().filter(|_| prefix.is_some()).map_or(&[][..], |(_, l)| l).iter().filter(|t| lists.len() == 1 || t.word.chars().all(|c| c < '\u{800}')).copied().collect();
+                // Its words aren't found there when what's typed isn't plain ASCII, or when what comes after isn't Latin-1.
+                let ends: Vec<&Token> = lists.last().filter(|_| prefix.is_some()).map_or(&[][..], |(_, l)| l).iter().filter(|t| lists.len() == 1 || parts.last().is_some_and(|(_, words)| words.iter().any(|w| w.is_ascii() && t.word.strip_prefix(w.as_str()).is_some_and(|rest| rest.chars().all(|c| c <= '\u{FF}'))))).copied().collect();
                 out.extend(ends.iter().map(|t| Match { from: (t.position, t.position), start: t.start, end: t.end, key: self.key.clone(), often: ends.len() }));
                 if under {
                     if !phrases { for (_, l) in &lists[..lists.len() - prefix.is_some() as usize] { used.extend(l) } }
@@ -387,12 +387,13 @@ impl Leaf<'_> {
 }
 
 /// Where the words of a phrase are. The last may be the start of one, and then stands for the first `most` words there are.
-fn places<'t>(parts: &[(usize, String)], most: usize, prefix: bool, tokens: &'t [Token]) -> Vec<(i64, Vec<&'t Token>)> {
-    parts.iter().enumerate().map(|(i, (offset, word))| {
-        if !prefix || i + 1 < parts.len() { return (*offset as i64, tokens.iter().filter(|t| t.word == *word).collect()) }
-        let ends: BTreeSet<&str> = tokens.iter().map(|t| t.word.as_str()).filter(|w| w.starts_with(word)).collect();
+fn places<'t>(parts: &[(usize, Vec<String>)], most: usize, prefix: bool, tokens: &'t [Token]) -> Vec<(i64, Vec<&'t Token>)> {
+    parts.iter().enumerate().map(|(i, (offset, words))| {
+        let starts = |t: &str| words.iter().any(|w| t.starts_with(w.as_str()));
+        if !prefix || i + 1 < parts.len() { return (*offset as i64, tokens.iter().filter(|t| words.contains(&t.word)).collect()) }
+        let ends: BTreeSet<&str> = tokens.iter().map(|t| t.word.as_str()).filter(|w| starts(w)).collect();
         let last = if ends.len() > most { ends.iter().nth(most) } else { None };
-        (*offset as i64, tokens.iter().filter(|t| t.word.starts_with(word) && last.is_none_or(|l| t.word.as_str() < *l)).collect())
+        (*offset as i64, tokens.iter().filter(|t| starts(&t.word) && last.is_none_or(|l| t.word.as_str() < *l)).collect())
     }).collect()
 }
 

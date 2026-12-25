@@ -183,7 +183,7 @@ fn any_order(nodes: &[Node], slop: i64, out: &mut Vec<Span>) {
 
 /// `field` is the one whose length counts for the score. `wordless` finds the records that have it without any words.
 #[derive(Clone, Debug)]
-pub struct Spans { pub field: Field, pub rule: Rule, pub wordless: Term }
+pub struct Spans { pub field: Field, pub lengths: Field, pub rule: Rule, pub wordless: Term }
 impl Query for Spans {
     fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
         let mut words = BTreeSet::new();
@@ -197,7 +197,7 @@ impl Weight for SpansWeight {
     fn scorer(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Scorer>> {
         let Some(node) = self.query.rule.open(reader)? else { return Ok(Box::new(tantivy::query::EmptyScorer)) };
         let empty = reader.inverted_index(self.query.wordless.field())?.read_postings(&self.query.wordless, IndexRecordOption::Basic)?;
-        let mut s = SpansScorer { node, empty, norms: reader.get_fieldnorms_reader(self.query.field)?, bm25: self.bm25.map(|b| b.boosted(boost)), doc: 0 };
+        let mut s = SpansScorer { node, empty, norms: reader.get_fieldnorms_reader(self.query.lengths)?, bm25: self.bm25.map(|b| b.boosted(boost)), doc: 0 };
         s.find(0);
         Ok(Box::new(s))
     }
@@ -249,9 +249,11 @@ impl Ctx<'_> {
         let part = self.span(name, body)?;
         Ok(boosted(self.span_query(&part)?, span_boost(name, body)?))
     }
+    /// Words of one field, by where they are.
+    pub fn in_places(&self, f: &FieldDef, rule: Rule) -> Res<Q> { self.span_query(&Part { rule, field: f.path.clone(), def: Some(Arc::new(f.clone())), scored: None }) }
     fn span_query(&self, p: &Part) -> Res<Q> {
         let Some(f) = p.scored.as_ref().or(p.def.as_ref()).filter(|_| !matches!(p.rule, Rule::Nothing)) else { return Ok(none()) };
-        self.scored(f, None, Box::new(Spans { field: self.slot(f)?, rule: p.rule.clone(), wordless: Term::from_field_text(self.searcher.schema().get_field(mapping::FIELDS)?, &mapping::wordless(&f.path)) }))
+        self.scored(f, None, Box::new(Spans { field: self.slot(f)?, lengths: self.lengths(f)?, rule: p.rule.clone(), wordless: Term::from_field_text(self.searcher.schema().get_field(mapping::FIELDS)?, &mapping::wordless(&f.path)) }))
     }
     /// A part of another span query.
     fn inner(&self, o: &Opts, outer: &str, key: &str) -> Res<Part> {

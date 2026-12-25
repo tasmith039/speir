@@ -2,7 +2,7 @@
 //!
 //! Each input is one word in the index: the way it's looked for, its weight, its place in the list and the text itself,
 //! with zeros between them. Which inputs a typo finds, and what they score, follows Apache Lucene (see NOTICE).
-use crate::analysis::{Analyzers, tokens};
+use crate::analysis::Analyzers;
 use crate::error::{EsError, Res};
 use crate::fields::single;
 use crate::mapping::{FieldDef, Type, keyword};
@@ -23,19 +23,18 @@ const TAKEN: [char; 3] = ['\0', '\u{1e}', NEXT];
 
 /// The way an input is looked for: its words as the analyzer leaves them. A word that it drops leaves its place empty.
 fn form(analyzers: &Analyzers, analyzer: &str, spaces: bool, gaps: bool, text: &str) -> Res<Option<String>> {
-    let analyzer = analyzers.get(analyzer)?;
-    let words = tokens(&analyzer, text);
-    let Some(last) = words.last().map(|t| t.position) else { return Ok(None) };
-    // Dropped words at the end: see where one more word would go.
-    let end = if gaps { tokens(&analyzer, &format!("{text} zz")).last().map_or(last, |t| t.position.max(last + 1) - 1) } else { last };
+    let words = analyzers.get(analyzer)?.words(text);
+    let Some(last) = words.list.last().map(|w| w.place) else { return Ok(None) };
+    // Dropped words at the end count too.
+    let end = if gaps { words.next.max(last + 1) - 1 } else { last };
     let (mut out, mut at) = (String::new(), 0);
-    for (i, t) in words.iter().enumerate() {
-        let steps = if gaps { t.position - at } else { (i > 0) as usize };
+    for (i, t) in words.list.iter().enumerate() {
+        let steps = if gaps { (t.place - at) as usize } else { (i > 0) as usize };
         if spaces { out.extend(std::iter::repeat_n(NEXT, steps)) }
         out.push_str(&t.text);
-        at = t.position;
+        at = t.place;
     }
-    if spaces { out.extend(std::iter::repeat_n(NEXT, end - at)) }
+    if spaces { out.extend(std::iter::repeat_n(NEXT, (end - at) as usize)) }
     Ok(Some(out))
 }
 

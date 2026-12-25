@@ -3,8 +3,11 @@ Copyright (c) 2026 the Speir contributors
 
 Some parts of Speir follow two projects under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
 how it picks the passages for highlighting (src/highlight.rs), which words it suggests (src/suggest.rs), which words
-more_like_this looks for (src/alike.rs), how span queries match (src/spans.rs), how patterns are read (src/regexp.rs), and
-which completions a typo finds (src/complete.rs). The code was written anew in Rust.
+more_like_this looks for (src/alike.rs), how span queries match (src/spans.rs), how patterns are read (src/regexp.rs),
+which completions a typo finds (src/complete.rs), what a text with synonyms asks for (src/asks.rs), and how text becomes
+words: the tokenizers, filters, synonyms and languages in src/analysis. The code was written anew in Rust, except
+src/analysis/light.rs, which a script translated from Lucene's Java, and the word lists in src/analysis/lists, which are
+Lucene's.
 
 Apache Lucene
 Copyright 2001-2026 The Apache Software Foundation
@@ -12,3 +15,42 @@ This product includes software developed at The Apache Software Foundation (http
 
 Elasticsearch 7.10
 Copyright 2009-2020 Elasticsearch
+
+From Lucene's own notice: the German, Spanish, Finnish, French, Hungarian, Italian, Portuguese, Russian and Swedish light
+stemmers are based on BSD-licensed reference implementations by Jacques Savoy and Ljiljana Dolamic, and the Arabic, Persian,
+Romanian, Bulgarian, Hindi and Bengali stop words are BSD-licensed lists by Jacques Savoy
+(http://members.unine.ch/jacques.savoy/clef/index.html). The stop words of most other languages are Snowball's.
+
+Snowball
+The stemmers in src/analysis/snowball were made by the Snowball compiler (https://snowballstem.org), with its runtime in
+src/analysis/snowball.rs. Its license:
+
+Copyright (c) 2001, Dr Martin Porter
+Copyright (c) 2004,2005, Richard Boulton
+Copyright (c) 2013, Yoshiki Shibukawa
+Copyright (c) 2006,2007,2009,2010,2011,2014-2019, Olly Betts
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+  1. Redistributions of source code must retain the above copyright notice,
+     this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+  3. Neither the name of the Snowball project nor the names of its contributors
+     may be used to endorse or promote products derived from this software
+     without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

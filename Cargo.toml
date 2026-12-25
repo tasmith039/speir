@@ -16,6 +16,7 @@ levenshtein_automata = "0.2"
 memmap2 = "0.9"
 mimalloc = { version = "0.1", default-features = false }
 libmimalloc-sys = { version = "0.1", features = ["extended"] }
+regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "unicode", "hybrid"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 sha2 = { version = "0.11", default-features = false }
@@ -25,6 +26,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time",
 unicode-segmentation = "1"
 ureq = { version = "3.6", default-features = false }
 unicode-general-category = "1"
+fancy-regex = { version = "0.22", default-features = false, features = ["std", "unicode"] }
 
 [profile.release]
 lto = "thin"

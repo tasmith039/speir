@@ -362,8 +362,8 @@ case('doc: dynamic false, unknown field', 'PUT', '/loose/_doc/1?refresh=true', {
 finds('dynamic false, not searchable', {'term': {'b': 1}}, '/loose')
 case('api: _aliases', 'POST', '/_aliases', {'actions': [{'add': {'index': 'things', 'alias': 'al'}}]}, supported=False)
 case('api: _index_template', 'PUT', '/_index_template/t1', {'index_patterns': ['tt-*'], 'template': {'mappings': {'properties': {'a': {'type': 'keyword'}}}}}, supported=False)
-case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
-case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}}, supported=False)
+case('index: synonyms', 'PUT', '/syn', {'settings': {'analysis': {'filter': {'syn': {'type': 'synonym', 'synonyms': ['tv, television']}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['lowercase', 'syn']}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}})
+case('index: edge_ngram', 'PUT', '/ngram', {'settings': {'analysis': {'tokenizer': {'e': {'type': 'edge_ngram', 'min_gram': 2, 'max_gram': 8}}, 'analyzer': {'a': {'tokenizer': 'e'}}}}, 'mappings': {'properties': {'t': {'type': 'text', 'analyzer': 'a'}}}})
 for t in ('search_as_you_type', 'geo_point', 'dense_vector'): case(f'index: {t} field', 'PUT', f'/type-{t.replace("_", "-")}', {'mappings': {'properties': {'t': {'type': t}}}}, supported=False)
 
 # ---- lists with an order, objects in lists --------------------------------------------------------------------------

@@ -1,0 +1,3 @@
+# Made by a program: see NOTICE.
+src/analysis/snowball/*.rs linguist-generated
+src/analysis/light.rs linguist-generated

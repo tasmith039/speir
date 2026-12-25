@@ -84,11 +84,13 @@ impl Ctx<'_> {
         let mut out = vec![];
         for (f, boost) in fields {
             let is_text = matches!(f.ty, Type::Text { .. });
-            if is_text && self.words(f, &o)?.is_empty() { continue }
+            if is_text && self.asks(f, &o)?.words.is_empty() { continue }
             let plain = is_text && !["phrase", "phrase_prefix", "bool_prefix"].contains(&h.kind.as_str());
             let t = if plain && fields.len() == 1 {
-                let mut words = self.words(f, &o)?.iter().map(|(_, w)| Ok((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.word(f, w))?))).collect::<Res<Vec<_>>>()?;
-                if words.len() == 1 { words.remove(0).1 } else { Tree::Each(words) }
+                let (all, many) = self.asks(f, &o)?.anywhere(false, way_phrases(&o)?)?;
+                let how = crate::query::How { slop: 0, ..crate::query::How::of(&o)? };
+                let mut parts = all.iter().map(|a| Ok((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.ask(f, a, &how))?))).collect::<Res<Vec<_>>>()?;
+                if many { Tree::Each(parts) } else { parts.remove(0).1 }
             } else {
                 self.sure(|| lenient(match h.kind.as_str() { "phrase" => self.phrase(f, &o, false), "phrase_prefix" => self.phrase(f, &o, true), "bool_prefix" => self.bool_prefix(f, &o), _ => self.match_field(f, &o) }, h.lenient))?
             };
@@ -100,7 +102,7 @@ impl Ctx<'_> {
     fn leaf(&self, build: impl FnOnce() -> Res<Option<Q>>) -> Res<Option<Tree>> { let (q, marks) = self.taking(build)?; Ok(q.map(|q| { let marks = self.together(&q, marks); Tree::One(q, marks) })) }
     fn sure(&self, build: impl FnOnce() -> Res<Q>) -> Res<Tree> { let (q, marks) = self.taking(build)?; let marks = self.together(&q, marks); Ok(Tree::One(q, marks)) }
     fn no_text(&self, fields: &Fields, o: &Opts) -> Res<bool> {
-        for (f, _) in fields { if !matches!(f.ty, Type::Text { .. }) || !self.words(f, o)?.is_empty() { return Ok(false) } }
+        for (f, _) in fields { if !matches!(f.ty, Type::Text { .. }) || !self.asks(f, o)?.words.is_empty() { return Ok(false) } }
         Ok(true)
     }
     fn phrase_in(&self, h: &How, fields: &Fields, text: &str, slop: u64) -> Res<Option<Q>> {
@@ -113,7 +115,7 @@ impl Ctx<'_> {
             // `quote_field_suffix`: another field with the exact words, for what's in quotes.
             let exact = h.suffix.as_ref().and_then(|s| self.mapping.field(&format!("{}{s}", f.path)));
             let f = exact.as_ref().unwrap_or(f);
-            if matches!(f.ty, Type::Text { .. }) && self.words(f, &o)?.is_empty() { continue }
+            if matches!(f.ty, Type::Text { .. }) && self.asks(f, &o)?.words.is_empty() { continue }
             out.push(boosted(self.part(|| lenient(self.phrase(f, &o, false), h.lenient))?, *boost));
         }
         Ok(first_or(out, h.phrase_tie))
@@ -129,10 +131,11 @@ impl Ctx<'_> {
             let q = self.taking(|| Ok(Some(if h.analyze && matches!(f.ty, Type::Text { .. }) {
                 let mut o = h.opts.clone();
                 o.insert("query".into(), json!(start));
-                let words = self.words(f, &o)?;
-                let Some(((_, last), rest)) = words.split_last() else { return Ok(None) };
-                let mut parts = rest.iter().map(|(_, w)| Ok((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.word(f, w))?))).collect::<Res<Vec<_>>>()?;
-                parts.push((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.like(f, "prefix", last, false))?));
+                let asks = self.asks(f, &o)?;
+                if asks.stacked() { return Err(EsError::unsupported("[analyze_wildcard] with several words in one place")) }
+                let Some((last, rest)) = asks.words.split_last() else { return Ok(None) };
+                let mut parts = rest.iter().map(|w| Ok((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.word(f, &w.text))?))).collect::<Res<Vec<_>>>()?;
+                parts.push((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.like(f, "prefix", &last.text, false))?));
                 lenient(Tree::Each(parts).build(self, None), h.lenient)?
             } else { lenient(self.like(f, "prefix", &self.letters(h, f, start), false), h.lenient)? })))?;
             let (Some(q), marks) = q else { continue };
@@ -161,7 +164,7 @@ impl Ctx<'_> {
         let named = o.get("fields").filter(|f| *f != &json!([])).or(o.get("default_field"));
         let (fields, every) = match self.fields_of(named, query) { Ok((f, every)) => (Ok(f), every), Err(e) if named.is_none() => (Err(e), true), Err(e) => return Err(e) };
         let mut opts = Map::new();
-        for k in ["analyzer", "operator", "slop"] { if let Some(v) = o.get(if k == "operator" { "default_operator" } else { k }).filter(|v| !v.is_null()) { opts.insert(k.into(), v.clone()); } }
+        for k in ["analyzer", "operator", "slop", "auto_generate_synonyms_phrase_query"] { if let Some(v) = o.get(if k == "operator" { "default_operator" } else { k }).filter(|v| !v.is_null()) { opts.insert(k.into(), v.clone()); } }
         let and = match o.get("default_operator").map(|v| v.as_str().unwrap_or_default().to_lowercase()).as_deref() { None | Some("or") => false, Some("and") => true, Some(x) => return Err(EsError::parse(format!("[default_operator] must be and/or, got [{x}]"))) };
         let mut quoted = Map::new();
         if let Some(a) = o.get("quote_analyzer").or(o.get("analyzer")).filter(|v| !v.is_null()) { quoted.insert("analyzer".into(), a.clone()); }
@@ -206,7 +209,9 @@ impl Ctx<'_> {
         if text.trim() == "*" { return Ok(constant(all(), boost(o)?)) }
         let chars: Vec<char> = text.chars().collect();
         let tree = Simple { ctx: self, how: &how, flags }.group(&chars)?;
-        Ok(boosted(match tree { Some(t) => t.build(self, o.get("minimum_should_match"))?, None => none() }, boost(o)?))
+        // Only what isn't boosted as a whole is taken apart for this.
+        let min = o.get("minimum_should_match").filter(|_| !matches!(tree, Some(Tree::Boost(..))));
+        Ok(boosted(match tree { Some(t) => t.build(self, min)?, None => none() }, boost(o)?))
     }
 }
 

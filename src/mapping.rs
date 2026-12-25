@@ -3,7 +3,7 @@
 //! A Tantivy schema can't change after the index is created, but Elasticsearch adds fields as they appear. So each
 //! index gets a pool of spare, numbered fields ("slots") of five kinds, and the mapping says which slot holds which
 //! field. When the slots run out, the index is rebuilt with twice as many (see `Index::grow`).
-use crate::analysis::Analyzers;
+use crate::analysis::{Analyzers, Lengths};
 use crate::dates::{self, Format};
 use crate::error::{EsError, Res};
 use serde_json::{Map, Value, json};
@@ -23,7 +23,7 @@ pub const FIELDS: &str = "_field_names";
 /// Names that Elasticsearch keeps for itself.
 pub const METADATA: [&str; 11] = [ID, SOURCE, VERSION, SEQ, ROUTING, IGNORED, FIELDS, "_index", "_doc_count", "_tier", "_nested_path"];
 /// What `meta.json` and the schema look like. Indexes with an earlier number are rebuilt when they're opened.
-pub const FORMAT: u64 = 2;
+pub const FORMAT: u64 = 3;
 /// The same limit as Elasticsearch, against records that use data as field names.
 const MAX_FIELDS: usize = 1000;
 const MAX_KEYWORD_BYTES: usize = 32_766;
@@ -36,6 +36,9 @@ impl Kind {
         match self { Kind::Text => 't', Kind::Keyword => 'k', Kind::Int => 'i', Kind::Float => 'f', Kind::Completion => 'c' }
     }
 }
+/// Slots with the lengths of texts that can have several words in one place. After 't' in the alphabet, as each record's
+/// slots are written in that order and these need the text to have been read.
+const LENGTHS: char = 'w';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Precision { Double, Single, Half, Scaled(f64) }
@@ -70,6 +73,8 @@ pub struct FieldDef {
     pub ty: Type,
     /// `None` when it isn't stored in any form that can be searched: the value is only returned with the record.
     pub slot: Option<String>,
+    /// For a text that can have several words in one place, the slot with its length.
+    pub lengths: Option<String>,
     /// For a `flattened` field, the slot with `key\0value`. For one key of it, which key.
     keyed: Option<String>,
     pub key: Option<String>,
@@ -91,13 +96,14 @@ pub struct FieldDef {
 fn objects_of(path: &str) -> String { format!("_object:{path}") }
 fn count_of(nested: &str) -> String { format!("_objects:{nested}") }
 fn keys_of(path: &str) -> String { format!("_keys:{path}") }
+fn lengths_of(path: &str) -> String { format!("_lengths:{path}") }
 /// Stored with the names of a record's fields when it has this text field, but with no words in it, such as "".
 pub fn wordless(path: &str) -> String { format!("_wordless:{path}") }
-const OURS: [&str; 4] = ["_object:", "_objects:", "_keys:", "_wordless:"];
+const OURS: [&str; 5] = ["_object:", "_objects:", "_keys:", "_lengths:", "_wordless:"];
 
 impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
-        FieldDef { path: path.into(), ty, slot: None, keyed: None, key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
+        FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
     }
     pub fn kind(&self) -> Kind {
         match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Float(_) => Kind::Float, _ => Kind::Int }
@@ -412,12 +418,13 @@ static META_FIELDS: LazyLock<[Arc<FieldDef>; 2]> = LazyLock::new(|| [IGNORED, RO
 impl Mapping {
     pub fn create(mappings: Option<&Value>, settings: Option<&Value>) -> Res<Self> {
         let settings = normalise_settings(settings)?;
-        let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(settings.get("analysis"))?, settings, fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
+        let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(&settings)?, settings, fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
         m.merge(mappings.filter(|v| !v.is_null()).unwrap_or(&json!({})))?;
         // Spare slots for fields that turn up later.
         for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8, 0]) {
             m.pool.insert(kind.prefix(), m.used(kind.prefix()) + spare);
         }
+        m.pool.insert(LENGTHS, m.used(LENGTHS));
         Ok(m)
     }
 
@@ -427,11 +434,11 @@ impl Mapping {
         if format > FORMAT { return Err(EsError::internal(format!("this index was written by a newer version of Speir (its format is {format}, and this version knows {FORMAT})"))) }
         let map = |k: &str| meta[k].as_object().cloned().unwrap_or_default();
         let mut m = Mapping {
-            json: json!({}), analyzers: Analyzers::from_settings(meta["settings"].get("analysis"))?, settings: meta["settings"].clone(), fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(),
+            json: json!({}), analyzers: Analyzers::from_settings(&meta["settings"])?, settings: meta["settings"].clone(), fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(),
             slots: map("slots").into_iter().map(|(k, v)| (k, v.as_str().unwrap_or_default().to_string())).collect(),
             pool: map("pool").into_iter().map(|(k, v)| (k.chars().next().unwrap_or('?'), v.as_u64().unwrap_or(0) as usize)).collect(),
         };
-        for kind in Kind::ALL { m.pool.entry(kind.prefix()).or_insert(0); }
+        for kind in Kind::ALL.iter().map(|k| k.prefix()).chain([LENGTHS]) { m.pool.entry(kind).or_insert(0); }
         let full = m.merge(&meta["mappings"])?;
         Ok((m, full || format < FORMAT))
     }
@@ -455,6 +462,7 @@ impl Mapping {
                 slots.entry(name).or_insert_with(|| format!("{kind}{n}")).clone()
             };
             if def.slot.is_some() { def.slot = Some(slot(def.path.clone(), def.kind().prefix())) }
+            if let (Type::Text { analyzer, .. }, Some(_)) = (&def.ty, &def.slot) && self.analyzers.get(analyzer)?.stacks() { def.lengths = Some(slot(lengths_of(&def.path), LENGTHS)) }
             if let (Type::Flattened { .. }, Some(_)) = (&def.ty, &def.slot) { def.keyed = Some(slot(keys_of(&def.path), 'k')) }
             if let Some(nested) = &def.nested { slot(objects_of(&def.path), 'i'); slot(count_of(nested), 'i'); }
         }
@@ -476,7 +484,7 @@ impl Mapping {
         self.fields = found.fields.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
         let full = self.pool.iter().any(|(kind, room)| self.used(*kind) > *room);
         if full {
-            let counts: Vec<_> = self.pool.iter().map(|(kind, room)| (*kind, (room * 2).max(self.used(*kind) + 8))).collect();
+            let counts: Vec<_> = self.pool.iter().map(|(kind, room)| (*kind, if *kind == LENGTHS { self.used(LENGTHS) } else { (room * 2).max(self.used(*kind) + 8) })).collect();
             self.pool.extend(counts);
         }
         Ok(full)
@@ -510,10 +518,10 @@ impl Mapping {
         let ty = match name {
             "text" => {
                 let analyzer = def["analyzer"].as_str().unwrap_or(self.analyzers.usual()).to_string();
-                let search_analyzer = def["search_analyzer"].as_str().unwrap_or(&analyzer).to_string();
-                self.analyzers.get(&analyzer)?;
+                let search_analyzer = def["search_analyzer"].as_str().unwrap_or(if def["analyzer"].is_null() { self.analyzers.usual_search() } else { &analyzer }).to_string();
                 self.analyzers.get(&search_analyzer)?;
-                let gap = def["position_increment_gap"].as_u64().unwrap_or(100) as usize;
+                let own = self.analyzers.for_storing(&analyzer)?.gap();
+                let gap = def["position_increment_gap"].as_u64().map_or(own.unwrap_or(100), |n| n as usize);
                 if gap >= 1_000_000 { return Err(EsError::mapping(format!("[position_increment_gap] on [{path}] is too large"))) }
                 Type::Text { analyzer, search_analyzer, gap }
             }
@@ -536,7 +544,8 @@ impl Mapping {
                 if nested.is_some() { return Err(EsError::unsupported(format!("a [completion] field in a nested one, as [{path}] is"))) }
                 let analyzer = def["analyzer"].as_str().unwrap_or("simple").to_string();
                 let search_analyzer = def["search_analyzer"].as_str().unwrap_or(&analyzer).to_string();
-                for a in [&analyzer, &search_analyzer] { self.analyzers.get(a)?; }
+                self.analyzers.for_storing(&analyzer)?;
+                for a in [&analyzer, &search_analyzer] { if self.analyzers.get(a)?.stacks() { return Err(EsError::unsupported(format!("the analyzer [{a}] for the completion field [{path}], because it can put several words in one place"))) } }
                 Type::Completion { analyzer, search_analyzer, spaces: def["preserve_separators"] != false, gaps: def["preserve_position_increments"] != false, longest: def["max_input_length"].as_u64().unwrap_or(50) as usize }
             }
             _ => { let (name, min, max) = INTS.into_iter().find(|i| i.0 == name).expect("checked before"); Type::Int { name, min, max } }
@@ -574,6 +583,7 @@ impl Mapping {
                 match kind {
                     't' => b.add_text_field(&name, TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(&name).set_index_option(IndexRecordOption::WithFreqsAndPositions))),
                     'k' => b.add_text_field(&name, keyword.clone().set_fast(None)),
+                    'w' => b.add_text_field(&name, TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(&name).set_index_option(IndexRecordOption::Basic))),
                     'c' => b.add_text_field(&name, keyword.clone()),
                     'i' => b.add_i64_field(&name, INDEXED | FAST),
                     _ => b.add_f64_field(&name, INDEXED | FAST),
@@ -586,11 +596,13 @@ impl Mapping {
     /// Point each text slot at its field's analyzer.
     pub fn register_analyzers(&self, manager: &tantivy::tokenizer::TokenizerManager) -> Res<()> {
         for i in 0..self.pool.get(&'t').copied().unwrap_or(0) {
-            manager.register(&format!("t{i}"), self.analyzers.for_lists("standard", 100)?);
+            manager.register(&format!("t{i}"), self.analyzers.for_lists("standard", 100, None)?);
         }
         for f in self.fields.values() {
             if let (Type::Text { analyzer, gap, .. }, Some(slot)) = (&f.ty, &f.slot) {
-                manager.register(slot, self.analyzers.for_lists(analyzer, *gap)?);
+                let number = |s: &str| s[1..].parse::<usize>().unwrap_or(0);
+                manager.register(slot, self.analyzers.for_lists(analyzer, *gap, f.lengths.as_ref().map(|_| number(slot)))?);
+                if let Some(l) = &f.lengths { manager.register(l, tantivy::tokenizer::TextAnalyzer::from(Lengths(number(slot)))); }
             }
         }
         Ok(())
@@ -671,6 +683,7 @@ pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
                 let nested = k.split('.').skip(1).collect::<Vec<_>>().into_iter().rev().fold(v, |v, part| json!({part: v}));
                 deep_merge(out.entry("analysis").or_insert(json!({})), &nested);
             }
+            "max_ngram_diff" | "max_shingle_diff" => { let s = text(&v); if !v.is_null() && s.as_str().and_then(|s| s.parse::<u32>().ok()).is_none() { return Err(EsError::bad(format!("Failed to parse value [{v}] for setting [index.{k}]"))) } out.insert(k.into(), s); }
             "default_pipeline" if v.is_string() || v.is_null() => { out.insert(k.into(), v); }
             "mapping.ignore_malformed" | "mapping.coerce" => { if !v.is_null() { flag(&v, k)?; } out.insert(k.into(), text(&v)); }
             "soft_deletes.enabled" if text(&v) != "true" => return Err(EsError::bad("Creating indices with soft-deletes disabled is no longer supported. Please do not specify a value for setting [index.soft_deletes.enabled].")),

@@ -1,5 +1,6 @@
-//! Phrases scored the way Lucene does it, for the two kinds Tantivy scores differently: words that may be apart
-//! (`slop`: the further apart, the less a match counts), and phrases whose last word is only the start of a word.
+//! Words and phrases scored the way Lucene does it, where Tantivy has nothing for it or scores them differently: words
+//! that may be apart (`slop`: the further apart, the less a match counts), phrases with several words that will do in one
+//! place, synonyms, and everything in a field whose length isn't its number of words.
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use tantivy::fieldnorm::FieldNormReader;
@@ -10,7 +11,7 @@ use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError, Ter
 
 /// At least two positions, each with the words that may be there.
 #[derive(Clone, Debug)]
-pub struct Phrase { pub field: Field, pub parts: Vec<(usize, Vec<Term>)>, pub slop: u32 }
+pub struct Phrase { pub field: Field, pub lengths: Field, pub parts: Vec<(usize, Vec<Term>)>, pub slop: u32 }
 
 impl Query for Phrase {
     fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
@@ -35,6 +36,12 @@ impl Bm25 {
         }
         Ok(Bm25 { weight: idf as f32 * 2.2, average: stats.total_num_tokens(field)? as f32 / docs as f32 })
     }
+    /// For words that count as one: as rare as the most common of them.
+    fn as_one(stats: &dyn Bm25StatisticsProvider, field: Field, words: &[Term]) -> tantivy::Result<Self> {
+        let mut most: Option<(u64, &Term)> = None;
+        for t in words { let n = stats.doc_freq(t)?; if most.is_none_or(|m| n > m.0) { most = Some((n, t)) } }
+        Bm25::new(stats, field, most.map(|m| m.1).into_iter())
+    }
     pub fn boosted(self, boost: f32) -> Self { Bm25 { weight: self.weight * boost, ..self } }
     /// In this form to round like Lucene.
     pub fn score(self, often: f32, length: u32) -> f32 { self.weight - self.weight / (1.0 + often * (1.0 / (1.2 * (0.25 + 0.75 * length as f32 / self.average)))) }
@@ -52,7 +59,7 @@ impl Weight for PhraseWeight {
             parts.push(Part { offset: *offset as i64, postings, positions: vec![] });
         }
         let bm25 = self.bm25.map(|b| b.boosted(boost));
-        let mut scorer = PhraseScorer { parts, slop: self.phrase.slop as i64, norms: reader.get_fieldnorms_reader(self.phrase.field)?, bm25, doc: 0, frequency: 0.0, buffer: vec![] };
+        let mut scorer = PhraseScorer { parts, slop: self.phrase.slop as i64, norms: reader.get_fieldnorms_reader(self.phrase.lengths)?, bm25, doc: 0, frequency: 0.0, buffer: vec![] };
         scorer.find(0);
         Ok(Box::new(scorer))
     }
@@ -127,6 +134,55 @@ impl DocSet for PhraseScorer {
 impl Scorer for PhraseScorer {
     fn score(&mut self) -> Score {
         self.bm25.map_or(1.0, |b| b.score(self.frequency, self.norms.fieldnorm(self.doc)))
+    }
+}
+
+/// Any of these words, which count as if they were the same one. Also a single word, when the length of its field is kept
+/// apart.
+#[derive(Clone, Debug)]
+pub struct Same { pub field: Field, pub lengths: Field, pub words: Vec<Term> }
+impl Query for Same {
+    fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
+        let bm25 = match scoring { EnableScoring::Enabled { statistics_provider: stats, .. } => Some(Bm25::as_one(stats, self.field, &self.words)?), _ => None };
+        Ok(Box::new(SameWeight { query: self.clone(), bm25 }))
+    }
+}
+struct SameWeight { query: Same, bm25: Option<Bm25> }
+impl Weight for SameWeight {
+    fn scorer(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Scorer>> {
+        let index = reader.inverted_index(self.query.field)?;
+        let mut postings = vec![];
+        for t in &self.query.words { postings.extend(index.read_postings(t, if self.bm25.is_some() { IndexRecordOption::WithFreqs } else { IndexRecordOption::Basic })?) }
+        if postings.is_empty() { return Ok(Box::new(EmptyScorer)) }
+        let doc = postings.iter().map(|p| p.doc()).min().unwrap_or(TERMINATED);
+        Ok(Box::new(SameScorer { postings, norms: reader.get_fieldnorms_reader(self.query.lengths)?, bm25: self.bm25.map(|b| b.boosted(boost)), doc }))
+    }
+    fn explain(&self, reader: &SegmentReader, doc: DocId) -> tantivy::Result<Explanation> {
+        let mut scorer = self.scorer(reader, 1.0)?;
+        if scorer.doc() > doc || scorer.seek(doc) != doc { return Err(TantivyError::InvalidArgument(format!("document {doc} doesn't match"))) }
+        Ok(Explanation::new("words", scorer.score()))
+    }
+}
+struct SameScorer { postings: Vec<SegmentPostings>, norms: FieldNormReader, bm25: Option<Bm25>, doc: DocId }
+impl DocSet for SameScorer {
+    fn advance(&mut self) -> DocId {
+        if self.doc == TERMINATED { return TERMINATED }
+        let now = self.doc;
+        self.doc = self.postings.iter_mut().map(|p| if p.doc() == now { p.advance() } else { p.doc() }).min().unwrap_or(TERMINATED);
+        self.doc
+    }
+    fn seek(&mut self, target: DocId) -> DocId {
+        if target > self.doc { self.doc = self.postings.iter_mut().map(|p| if p.doc() < target { p.seek(target) } else { p.doc() }).min().unwrap_or(TERMINATED) }
+        self.doc
+    }
+    fn doc(&self) -> DocId { self.doc }
+    fn size_hint(&self) -> u32 { self.postings.iter().map(|p| p.size_hint()).max().unwrap_or(0) }
+}
+impl Scorer for SameScorer {
+    fn score(&mut self) -> Score {
+        let Some(bm25) = self.bm25 else { return 1.0 };
+        let often: u32 = self.postings.iter().filter(|p| p.doc() == self.doc).map(|p| p.term_freq()).sum();
+        bm25.score(often as f32, self.norms.fieldnorm(self.doc))
     }
 }
 

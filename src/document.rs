@@ -22,6 +22,7 @@ impl Mapping {
             let def = self.own(path).expect("texts are of mapped fields");
             if let Type::Text { analyzer, .. } = &def.ty && def.nested.is_none() && !self.analyzers.any_words(analyzer, values)? { p.names.insert(wordless(path)); }
             p.doc.add_text(schema.get_field(def.slot()?)?, if let [one] = values.as_slice() { one.clone() } else { join_values(values) });
+            if let Some(l) = &def.lengths { p.doc.add_text(schema.get_field(l)?, "") }
         }
         for (slot, words) in &p.words { let f = schema.get_field(slot)?; for w in words { p.doc.add_text(f, w) } }
         for (nested, n) in &p.counts { if let Some(slot) = self.count_slot(nested) { p.doc.add_i64(schema.get_field(slot)?, *n) } }
