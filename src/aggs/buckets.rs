@@ -174,6 +174,8 @@ impl Agg<'_> {
         let most = self.whole_number("max_docs_per_value", 1)?.unwrap_or(1);
         let values = if diverse {
             let w = self.fields(self.body)?;
+            let mut of = w.fields.iter();
+            self.over.each(|_| match of.next().and_then(Option::as_ref) { Some(f) if f.ty == Type::Ip => Err(self.wrong(f)), _ => Ok(()) })?;
             Some(self.columns(&w)?)
         } else { None };
         let mut kept = nothing_like(self.docs);

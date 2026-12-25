@@ -73,6 +73,7 @@ impl Mapping {
             (Type::Bool, Typed::Int(n)) => json!(n != 0),
             (Type::Unsigned, Typed::Int(n)) => json!(signed(n)),
             (Type::Float(Precision::Single | Precision::Half), Typed::Float(n)) => single(n as f32),
+            (Type::Ip, Typed::Str(s)) => json!(crate::ip::text(&s)),
             (_, Typed::Str(s)) => json!(s),
             (_, Typed::Int(n)) => json!(n),
             (_, Typed::Float(n)) => json!(n),
@@ -117,7 +118,7 @@ impl Fetch {
         }
         for w in &self.columns {
             if w.pattern == "*" || [ID, SOURCE, FIELDS, "_tier"].contains(&w.pattern.as_str()) { return Err(EsError::bad(format!("Fielddata is not supported on [{}]", w.pattern))) }
-            for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(EsError::unsupported(format!("a [format] for [{name}] of type [{}] in [docvalue_fields]", f.type_name()))) } if f.nested.is_none() || within.is_some() { f.values()?; } }
+            for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(if f.ty == Type::Ip { EsError::bad(format!("Field [{name}] of type [ip] does not support custom formats")).alone() } else { EsError::unsupported(format!("a [format] for [{name}] of type [{}] in [docvalue_fields]", f.type_name())) }) } if f.nested.is_none() || within.is_some() { f.values()?; } }
         }
         Ok(())
     }
@@ -207,6 +208,7 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
     typed.sort_by(|a, b| match (a, b) { (Typed::Str(a), Typed::Str(b)) => a.cmp(b), (Typed::Int(a), Typed::Int(b)) => a.cmp(b), (Typed::Float(a), Typed::Float(b)) => a.total_cmp(b), _ => std::cmp::Ordering::Equal });
     if f.kind() == Kind::Keyword { typed.dedup() }
     Ok(typed.into_iter().map(|t| match (&f.ty, t) {
+        (Type::Ip, Typed::Str(s)) => json!(crate::ip::text(&s)),
         (_, Typed::Str(s)) => json!(s),
         (ty, Typed::Float(n)) => json!(crate::columns::scale(ty).map_or(n, |s| crate::columns::steps(n, s))),
         (Type::Bool, Typed::Int(n)) => json!(n != 0),

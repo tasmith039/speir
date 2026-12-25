@@ -283,7 +283,7 @@ impl Ctx<'_> {
                 let from = match self.mapping.field(&field) {
                     None if missing.is_none() => return Err(EsError::new(400, "query_shard_exception", format!("failed to create query: Unable to find a field mapper for field [{field}]. No 'missing' value defined."))),
                     None => None,
-                    Some(f) if matches!(f.ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary) => return Err(cant(format!("[field_value_factor] needs numbers, and [{field}] is of type [{}]", f.type_name()))),
+                    Some(f) if matches!(f.ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Ip) => return Err(cant(format!("[field_value_factor] needs numbers, and [{field}] is of type [{}]", f.type_name()))),
                     Some(f) => Some(self.numbers(&f, false)?),
                 };
                 What::Field { from, name: field, factor: number(b, "factor")?.unwrap_or(1.0) as f32 as f64, modifier, missing }
@@ -296,7 +296,7 @@ impl Ctx<'_> {
                     Some(n) => {
                         let f = self.mapping.field(n).ok_or_else(|| cant(format!("Field [{n}] is not mapped on [{}] and cannot be used as a source of random numbers.", self.index.name)))?;
                         let numbers = self.numbers(&f, false)?;
-                        if let Type::Unsigned | Type::DateNanos(_) = f.ty { return Err(EsError::unsupported(format!("[random_score] from [{n}] of type [{}]", f.type_name()))) }
+                        if let Type::Unsigned | Type::DateNanos(_) | Type::Ip = f.ty { return Err(EsError::unsupported(format!("[random_score] from [{n}] of type [{}]", f.type_name()))) }
                         if let Type::Keyword { .. } | Type::Flattened { .. } = f.ty { Texts::Words(f.clone(), numbers.slot) } else { Texts::Numbers(numbers) }
                     }
                 };

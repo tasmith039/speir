@@ -16,6 +16,7 @@ pub use values::record_of;
 
 mod buckets;
 mod composite;
+mod ips;
 mod metrics;
 mod pipeline;
 mod terms;
@@ -174,6 +175,8 @@ fn result(a: &Agg) -> Res<Value> {
         "top_hits" => a.top_hits(),
         "top_metrics" => a.top_metrics(),
         "range" | "date_range" => a.range(),
+        "ip_range" => a.ip_range(),
+        "ip_prefix" => a.ip_prefix(),
         "histogram" => a.histogram(),
         "date_histogram" => a.date_histogram(),
         "auto_date_histogram" => a.auto_date_histogram(),

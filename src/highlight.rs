@@ -5,7 +5,7 @@ use crate::analysis::tokens;
 use crate::breaks::Breaks;
 use crate::error::{EsError, Res};
 use crate::intervals::Rule;
-use crate::mapping::{FieldDef, Kind, Mapping, Type};
+use crate::mapping::{FieldDef, Mapping, Type};
 use crate::marks::{Find, Mark};
 use crate::query::{Ctx, object, text};
 use crate::search::scores;
@@ -467,7 +467,7 @@ impl Ready<'_> {
             // A query on nested objects makes Elasticsearch show all words of the query, whatever else has to match.
             let by_word = !a.how.same_field || self.marks[a.marks].iter().any(Node::nested);
             for (name, f) in m.matching(&a.pattern) {
-                let words = matches!(f.kind(), Kind::Text | Kind::Keyword) && f.key.is_none() && !matches!(f.ty, Type::Keyword { wildcard: true, .. } | Type::Flattened { .. });
+                let words = f.has_words() && f.key.is_none() && !matches!(f.ty, Type::Keyword { wildcard: true, .. } | Type::Flattened { .. });
                 if !words && (a.how.no_match == 0 || a.pattern.contains('*')) { continue }
                 let mine: Vec<&(&Leaf, bool)> = leaves.iter().filter(|(l, _)| words && (!a.how.same_field || l.field == f.path)).collect();
                 let any = !mine.is_empty();

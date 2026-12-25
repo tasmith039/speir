@@ -260,7 +260,7 @@ impl Agg<'_> {
     pub fn string_stats(&self) -> Res<Value> {
         self.check_values(&["show_distribution"])?;
         let w = self.fields(self.body)?;
-        if let Some(f) = w.fields.iter().flatten().find(|f| f.kind() != crate::mapping::Kind::Keyword) { return Err(self.wrong(f)) }
+        if let Some(f) = w.fields.iter().flatten().find(|f| f.kind() != crate::mapping::Kind::Keyword || f.ty == crate::mapping::Type::Ip) { return Err(self.wrong(f)) }
         let (mut n, mut total, mut least, mut most, mut letters): (u64, u64, u64, u64, HashMap<char, u64>) = (0, 0, u64::MAX, 0, HashMap::new());
         let mut add = |t: &str, times: u64| {
             if times == 0 { return }
@@ -391,8 +391,8 @@ impl Agg<'_> {
             let mut values = Map::new();
             for (name, cols, family, shown) in &metrics {
                 let v = match &*cols[segment].col {
-                    Col::Text(c) => match c.of(d).min() { Some(o) => json!(c.text(o)?), None => Value::Null },
-                    Col::Same(One::Text(t)) => json!(t),
+                    Col::Text(c) => match c.of(d).min() { Some(o) => One::Text(c.text(o)?).json(*family), None => Value::Null },
+                    Col::Same(one @ One::Text(_)) => one.json(*family),
                     // Of several values, it's the average.
                     Col::Int(c, scale) => {
                         let (n, sum) = c.of(d).fold((0, 0i64), |(n, sum), v| (n + 1, sum.wrapping_add(v)));

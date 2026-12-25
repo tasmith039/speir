@@ -49,7 +49,7 @@ enum Miss { First, Last, Number(u64), Word(String) }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pick { Min, Max, Sum, Avg, Median }
 #[derive(Clone, Debug, PartialEq)]
-enum Out { Score, Raw, Int, Small, Flag, Unsigned, Float, Single, Text, Date { formats: Vec<Format>, nanos: bool, shown: bool } }
+enum Out { Score, Raw, Int, Small, Flag, Unsigned, Float, Single, Text, Ip, Date { formats: Vec<Format>, nanos: bool, shown: bool } }
 
 /// A sort value that can be compared between segments. `rank` puts records with no value first or last.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -120,12 +120,13 @@ fn sort_fields(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>
             },
         };
         let first = match opts.get("missing") { None => Some(false), Some(v) if v == "_last" => Some(false), Some(v) if v == "_first" => Some(true), Some(_) => None };
-        let text = |ty: &Type| matches!(ty, Type::Keyword { .. } | Type::Flattened { .. });
+        let text = |ty: &Type| matches!(ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Ip);
         let mut field = match &ty {
             None => SortField { by, desc, missing: Miss::Last, pick, out: Out::Raw },
             Some(t) if text(t) => {
                 if ![Pick::Min, Pick::Max].contains(&pick) { return Err(EsError::bad(format!("we only support MIN, MAX as sort modes on keywords, such as [{name}]"))) }
-                SortField { by, desc, pick, out: Out::Text, missing: match first { Some(true) => Miss::First, Some(false) => Miss::Last, None => Miss::Word(mapping::plain_text(&opts["missing"]).ok_or_else(|| EsError::parse("bad [missing] in [sort]"))?) } }
+                if *t == Type::Ip && first.is_none() { return Err(EsError::bad("addr is of illegal length").alone()) }
+                SortField { by, desc, pick, out: if *t == Type::Ip { Out::Ip } else { Out::Text }, missing: match first { Some(true) => Miss::First, Some(false) => Miss::Last, None => Miss::Word(mapping::plain_text(&opts["missing"]).ok_or_else(|| EsError::parse("bad [missing] in [sort]"))?) } }
             }
             Some(t) => {
                 let (out, min, max) = numbers(t);
@@ -135,7 +136,7 @@ fn sort_fields(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>
             }
         };
         if let Some(f) = opts.get("format").filter(|f| !f.is_null()) {
-            let Out::Date { formats, shown, .. } = &mut field.out else { return Err(EsError::unsupported(format!("[format] in [sort] on [{name}], which isn't a date"))) };
+            let Out::Date { formats, shown, .. } = &mut field.out else { if field.out == Out::Ip { return Err(EsError::bad(format!("Field [{name}] of type [ip] does not support custom formats")).alone()) } return Err(EsError::unsupported(format!("[format] in [sort] on [{name}], which isn't a date"))) };
             (*formats, *shown) = (dates::parse_formats(f.as_str())?, true);
         }
         out.push(field);
@@ -155,7 +156,7 @@ fn after_number(v: &Value, out: &Out, dates_too: bool) -> Option<u64> {
     let huge = v.as_u64().is_some_and(|n| n > i64::MAX as u64);
     Some(match out {
         Out::Score => u64::from((v.as_f64()? as f32).to_bits()),
-        Out::Raw | Out::Text => v.as_u64()?,
+        Out::Raw | Out::Text | Out::Ip => v.as_u64()?,
         Out::Int => i64_key(int(v)?),
         // The last value over several indexes can be from one where the field has larger numbers. As text, that's an error.
         Out::Small | Out::Flag | Out::Date { .. } if huge => return None,
@@ -174,7 +175,7 @@ fn parse_after(v: &Value, sort: &[SortField]) -> Res<Vec<Key>> {
     vals.iter().zip(sort).enumerate().map(|(i, (v, s))| {
         let bad = || EsError::bad(if let Out::Date { .. } = s.out { format!("failed to parse date field [{v}] in [search_after]") } else { format!("Failed to parse search_after value for field {}: {v}", i + 1) }).alone();
         if v.is_null() { return Ok(match s.missing { Miss::Number(n) => Key { rank: 1, value: KeyValue::Number(n) }, Miss::First => Key { rank: 0, value: KeyValue::None }, _ => Key { rank: 2, value: KeyValue::None } }) }
-        Ok(Key { rank: 1, value: if s.out == Out::Text { KeyValue::Text(mapping::plain_text(v).ok_or_else(bad)?) } else { KeyValue::Number(after_number(v, &s.out, true).ok_or_else(bad)?) } })
+        Ok(Key { rank: 1, value: if s.out == Out::Ip { KeyValue::Text(crate::ip::word(crate::ip::parse(&mapping::plain_text(v).ok_or_else(bad)?).map_err(EsError::alone)?)) } else if s.out == Out::Text { KeyValue::Text(mapping::plain_text(v).ok_or_else(bad)?) } else { KeyValue::Number(after_number(v, &s.out, true).ok_or_else(bad)?) } })
     }).collect()
 }
 
@@ -361,11 +362,11 @@ fn by_keys(a: &Hit, b: &Hit, sort: &[SortField]) -> Ordering {
 }
 
 fn sort_json(k: &Key, s: &SortField) -> Value {
-    let n = match &k.value { KeyValue::None => return Value::Null, KeyValue::Text(t) => return json!(t), KeyValue::Number(n) => *n };
+    let n = match &k.value { KeyValue::None => return Value::Null, KeyValue::Text(t) if s.out == Out::Ip => return json!(crate::ip::text(t)), KeyValue::Text(t) => return json!(t), KeyValue::Number(n) => *n };
     let float = |v: Value, f: f64| if f.is_finite() { v } else { json!(if f > 0.0 { "Infinity" } else { "-Infinity" }) };
     match &s.out {
         Out::Score => single(f32::from_bits(n as u32)),
-        Out::Raw | Out::Text => json!(n),
+        Out::Raw | Out::Text | Out::Ip => json!(n),
         Out::Int | Out::Small | Out::Flag => json!(key_i64(n)),
         Out::Unsigned => json!(signed(key_i64(n))),
         Out::Float => float(json!(key_f64(n)), key_f64(n)),
@@ -916,6 +917,7 @@ fn comparable(parts: &mut [Part], asked: Option<&Value>) -> Res<()> {
         let has = |f: &dyn Fn(&Out) -> bool| outs.iter().any(f) && !outs.iter().all(f);
         let name = || { let one = match asked { Some(Value::Array(a)) => a.get(k), one => one }; one.and_then(|v| v.as_str().or_else(|| v.as_object()?.keys().next().map(String::as_str))).unwrap_or_default() };
         if has(&|o| *o == Out::Unsigned) { return Err(EsError::bad("Can't do sort across indices, as a field has [unsigned_long] type in one index, and different type in another index!")) }
+        if has(&|o| *o == Out::Ip) { return Err(EsError::unsupported(format!("sorting by [{}], an ip in one index and something else in another", name()))) }
         if has(&|o| *o == Out::Text) { return Err(EsError::bad(format!("Can't sort on field [{}]; the field has incompatible sort types: text in one index, and numbers in another", name()))) }
         if !has(&float) && !has(&|o| *o == Out::Float) { continue }
         for p in &mut parts {

@@ -209,7 +209,7 @@ fn check_in(spec: &Value, parent: Option<&Def>) -> Res<()> {
     }
     Ok(())
 }
-const MULTI: [&str; 12] = ["terms", "multi_terms", "rare_terms", "significant_terms", "significant_text", "composite", "range", "date_range", "histogram", "date_histogram", "auto_date_histogram", "filters"];
+const MULTI: [&str; 14] = ["terms", "multi_terms", "rare_terms", "significant_terms", "significant_text", "composite", "range", "date_range", "ip_range", "ip_prefix", "histogram", "date_histogram", "auto_date_histogram", "filters"];
 
 /// Each one after those that it needs.
 fn in_order<'p, 'a>(spec: &Map<String, Value>, pipes: &'p [Pipe<'a>]) -> Res<Vec<&'p Pipe<'a>>> {

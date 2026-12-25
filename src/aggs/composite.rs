@@ -137,6 +137,7 @@ impl Source<'_> {
         let text = || v.as_str().map_or_else(|| v.to_string(), str::to_string);
         let number = || values::number(v).ok_or_else(|| bad(format!("For input string: \"{}\"", text())));
         let one = match &self.what {
+            _ if self.family == Family::Ip => One::Text(crate::ip::word(crate::ip::parse(&text()).map_err(|e| bad(e.reason))?)),
             _ if self.family == Family::Text => One::Text(v.as_str().ok_or_else(|| bad(format!("invalid value, expected string, got {v}")))?.into()),
             What::Even(step) => One::float((number()? / step).floor() * step),
             _ => match &self.shown {

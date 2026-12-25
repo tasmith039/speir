@@ -178,7 +178,7 @@ pub fn top_by(of: &[Counted], sort: &Value, size: usize, docs: &Matches, spans: 
             if let Some(p) = &f.nested { return Err(EsError::new(400, "query_shard_exception", format!("it is mandatory to set the [nested] context on the nested sort field: [{p}.{}].", name.rsplit('.').next().unwrap_or(name)))) }
         }
         let mut s = sort_fields(Some(sort), index, &c.at.mapping, None)?;
-        if let Some(s) = s.first() && matches!(s.out, Out::Text) { return Err(EsError::unsupported(format!("[top_metrics] sorted by [{name}]"))) }
+        if let Some(s) = s.first() && matches!(s.out, Out::Text | Out::Ip) { return Err(EsError::unsupported(format!("[top_metrics] sorted by [{name}]"))) }
         if s.len() != 1 { return Err(EsError::parse("[sort] must contain exactly one sort")) }
         if let By::Doc = s[0].by { return Err(EsError::unsupported("[top_metrics] sorted by [_doc]")) }
         if level.path().is_some() { if let By::Number(..) = s[0].by { s[0].by = By::Nothing } }

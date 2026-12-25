@@ -19,6 +19,7 @@ mod index;
 mod info;
 mod ingest;
 mod intervals;
+mod ip;
 mod keys;
 mod mapping;
 mod heap;

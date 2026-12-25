@@ -53,6 +53,8 @@ pub enum Type {
     Unsigned,
     Float(Precision),
     Bool,
+    /// Kept as a word: see ip.rs.
+    Ip,
     Date(Vec<Format>),
     /// Nanoseconds since 1970.
     DateNanos(Vec<Format>),
@@ -109,14 +111,14 @@ impl FieldDef {
     /// A field that isn't mapped, with the type that a request gives it.
     pub fn unmapped(path: &str, ty: Type) -> Self { Self::new(path, ty) }
     pub fn kind(&self) -> Kind {
-        match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Float(_) => Kind::Float, _ => Kind::Int }
+        match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Ip => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Float(_) => Kind::Float, _ => Kind::Int }
     }
     pub fn type_name(&self) -> &'static str {
         if self.key.is_some() { return "flattened" }
         match &self.ty {
             Type::Text { .. } => "text", Type::Keyword { wildcard: true, .. } => "wildcard", Type::Keyword { .. } => "keyword", Type::Int { name, .. } => name, Type::Unsigned => "unsigned_long",
             Type::Float(Precision::Double) => "double", Type::Float(Precision::Single) => "float", Type::Float(Precision::Half) => "half_float", Type::Float(Precision::Scaled(_)) => "scaled_float",
-            Type::Bool => "boolean", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary", Type::Completion { .. } => "completion",
+            Type::Bool => "boolean", Type::Ip => "ip", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary", Type::Completion { .. } => "completion",
         }
     }
     /// The formats of a date field, and whether it holds nanoseconds.
@@ -148,7 +150,9 @@ impl FieldDef {
         f
     }
     /// Whether matches score 1 however rare they are.
-    pub fn unranked(&self) -> bool { !self.indexed || matches!(self.ty, Type::Keyword { wildcard: true, .. }) }
+    pub fn unranked(&self) -> bool { !self.indexed || matches!(self.ty, Type::Keyword { wildcard: true, .. } | Type::Ip) }
+    /// Whether its values are text, rather than something else that's kept as text.
+    pub fn has_words(&self) -> bool { matches!(self.ty, Type::Text { .. } | Type::Keyword { .. } | Type::Flattened { .. }) }
     /// How a keyword is kept: with its key when it's from a `flattened` field.
     pub fn word(&self, s: &str) -> String { match &self.key { Some(k) => format!("{k}\0{s}"), None => s.into() } }
 }
@@ -245,7 +249,7 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("doc_values", _) if !["text", "wildcard", "alias"].contains(&ty) => unless(true),
         ("store", _) if !["wildcard", "alias", "flattened"].contains(&ty) => unless(false),
         ("null_value", _) if !["text", "binary", "alias"].contains(&ty) => Ok((!v.is_null()).then_some(v.clone())),
-        ("ignore_malformed", "boolean" | "date" | "date_nanos") => flag(v, key).map(|b| Some(json!(b))),
+        ("ignore_malformed", "boolean" | "date" | "date_nanos" | "ip") => flag(v, key).map(|b| Some(json!(b))),
         ("ignore_malformed" | "coerce", _) if is_number(ty) => flag(v, key).map(|b| Some(json!(b))),
         ("eager_global_ordinals", "text" | "keyword" | "flattened") => unless(false),
         ("similarity", "text" | "keyword" | "flattened") => one_of(&["BM25"], ""),
@@ -271,12 +275,12 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
 
 /// Parameters of a field that a later mapping may change.
 const CHANGEABLE: [&str; 10] = ["max_input_length", "ignore_above", "copy_to", "ignore_malformed", "coerce", "search_analyzer", "eager_global_ordinals", "meta", "fields", "path"];
-const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, binary, completion, alias, object and nested";
+const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, binary, completion, alias, object and nested";
 
 /// A field's definition, in the form Elasticsearch shows it.
 fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value> {
     let ty = def.get("type").and_then(Value::as_str).ok_or_else(|| EsError::mapping(format!("The mapper type declared on field [{path}] is missing: No type specified for field [{path}]")))?;
-    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "binary", "completion", "alias"].contains(&ty) { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
+    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "ip", "binary", "completion", "alias"].contains(&ty) { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
     let mut out = Map::new();
     for (k, v) in def {
         if sub && k == "copy_to" { return Err(EsError::mapping(format!("[copy_to] may not be used to copy from a multi-field: [{path}]"))) }
@@ -564,6 +568,7 @@ impl Mapping {
             "half_float" => Type::Float(Precision::Half),
             "scaled_float" => Type::Float(Precision::Scaled(def["scaling_factor"].as_f64().unwrap_or(1.0))),
             "boolean" => Type::Bool,
+            "ip" => Type::Ip,
             "date" => Type::Date(dates::parse_formats(def["format"].as_str())?),
             "date_nanos" => Type::DateNanos(match def["format"].as_str() { None => dates::nanos_formats(), f => dates::parse_formats(f)? }),
             "unsigned_long" => Type::Unsigned,
@@ -583,9 +588,9 @@ impl Mapping {
         let mut f = FieldDef::new(path, ty);
         (f.nested, f.indexed, f.doc_values, f.stored) = (nested.map(str::to_string), yes("index"), yes("doc_values"), def["store"] == true);
         f.copy_to = def["copy_to"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-        if is_number(name) || ["boolean", "date", "date_nanos"].contains(&name) { (f.ignore_malformed, f.coerce) = (by_default("ignore_malformed", false), by_default("coerce", true)) }
+        if is_number(name) || ["boolean", "date", "date_nanos", "ip"].contains(&name) { (f.ignore_malformed, f.coerce) = (by_default("ignore_malformed", false), by_default("coerce", true)) }
         f.null_value = def.get("null_value").cloned();
-        if let Some(v) = &f.null_value { self.convert(&FieldDef { ignore_malformed: false, ..f.clone() }, v).map_err(|e| EsError::mapping(format!("Error parsing [null_value] on field [{path}]: {}", e.reason)))?; }
+        if let Some(v) = &f.null_value { if f.ty == Type::Ip { crate::ip::parse(&plain_text(v).unwrap_or_default()).map(|_| None) } else { self.convert(&FieldDef { ignore_malformed: false, ..f.clone() }, v) }.map_err(|e| EsError::mapping(format!("Error parsing [null_value] on field [{path}]: {}", e.reason)))?; }
         f.slot = (f.indexed || f.doc_values && !matches!(f.ty, Type::Text { .. })).then(String::new).filter(|_| f.ty != Type::Binary);
         Ok(f)
     }
@@ -827,6 +832,7 @@ fn convert(analyzers: &Analyzers, def: &FieldDef, v: &Value) -> Res<Option<Typed
         }
         Type::Float(p) => { let n = p.of(as_number()?); if !n.is_finite() { return Err(bad("out of range:")) } Typed::Float(n) }
         Type::Bool => match v { Value::Bool(b) => Typed::Int(*b as i64), Value::String(s) if s == "true" => Typed::Int(1), Value::String(s) if s == "false" || s.is_empty() => Typed::Int(0), _ => return Err(bad("only [true] or [false] are allowed, not")) },
+        Type::Ip => Typed::Str(crate::ip::word(crate::ip::parse(&as_text()?).map_err(|e| bad(&format!("{} Got", e.reason)))?)),
         Type::Date(formats) => Typed::Int(date(formats)?.ms),
         Type::DateNanos(formats) => Typed::Int(date(formats)?.epoch_nanos().ok_or_else(|| bad("a date with nanoseconds must be from 1970 to 2262, not"))?),
     }))

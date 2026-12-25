@@ -1,5 +1,5 @@
 """Shared by the tests: an HTTP client, and a Speir running on a temporary folder."""
-import http.client, json, os, pathlib, shutil, signal, socket, subprocess, tempfile, threading, time
+import atexit, http.client, json, os, pathlib, shutil, signal, socket, subprocess, tempfile, threading, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 JSON, NDJSON = 'application/json', 'application/x-ndjson'
@@ -38,7 +38,8 @@ class Server:
     def __init__(self, binary=None, env=None):
         self.binary = binary or ROOT / 'target/release/speir'
         self.dir, self.port, self.env = tempfile.mkdtemp(prefix='speir-test-'), free_port(), env or {}
-        self.client = Client(self.port)
+        self.client, self.process = Client(self.port), None
+        atexit.register(self.clean)
 
     def launch(self):
         env = {**os.environ, 'SPEIR_LISTEN': f'127.0.0.1:{self.port}', 'SPEIR_DATA': f'{self.dir}/data', **self.env}
@@ -59,6 +60,8 @@ class Server:
 
     def __enter__(self): return self.start()
 
-    def __exit__(self, *_):
-        if self.process.poll() is None: self.stop()
-        shutil.rmtree(self.dir)
+    def clean(self):
+        if self.process and self.process.poll() is None: self.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def __exit__(self, *_): self.clean()

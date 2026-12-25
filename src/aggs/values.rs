@@ -28,7 +28,7 @@ impl Coded {
 impl One {
     pub fn float(v: f64) -> Self { One::Float(Coded::of(v)) }
     pub fn as_f64(&self) -> f64 { match self { One::Int(n) => *n as f64, One::Float(c) => c.float(), One::Text(_) => f64::NAN } }
-    pub fn json(&self, family: Family) -> Value { match self { One::Text(t) => json!(t), One::Int(n) if family == Family::Unsigned => json!(signed(*n)), One::Int(n) => json!(n), One::Float(c) => json!(c.float()) } }
+    pub fn json(&self, family: Family) -> Value { match self { One::Text(t) if family == Family::Ip => json!(crate::ip::text(t)), One::Text(t) => json!(t), One::Int(n) if family == Family::Unsigned => json!(signed(*n)), One::Int(n) => json!(n), One::Float(c) => json!(c.float()) } }
 }
 
 pub enum Col { Text(Words), Int(Nums<i64>, Scale), Float(Nums<f64>), Empty,
@@ -122,7 +122,7 @@ pub type Fields = Vec<Option<Arc<FieldDef>>>;
 pub enum Lead { First, FirstMapped }
 /// How the values of a field are compared, if it's not the same type everywhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Family { Text, Int, Unsigned, Float }
+pub enum Family { Text, Ip, Int, Unsigned, Float }
 
 /// The part of an aggregation that says which values it's about. Most have one field, and some have one of these for each of several.
 pub struct Wanted<'a> { pub body: &'a Value, pub fields: Fields, pub missing: Option<Value>, words: bool }
@@ -148,7 +148,7 @@ impl<'a> Agg<'a> {
             Some("date") => Type::Date(dates::default_formats()),
             Some("boolean") => Type::Bool,
             Some("string" | "keyword") => Type::Keyword { ignore_above: usize::MAX, normalizer: None, wildcard: false },
-            Some("ip") => return Err(EsError::unsupported("[value_type: ip]")),
+            Some("ip") => Type::Ip,
             _ => return Err(EsError::parse(format!("Unknown value type [{}]", t.as_str().map_or_else(|| t.to_string(), str::to_string)))),
         }) };
         let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { f.values()?; } Ok(f.or_else(|| ty.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
@@ -170,12 +170,13 @@ impl<'a> Agg<'a> {
     pub fn family(&self, w: &Wanted) -> Res<Family> {
         if self.of_index(w.body) { return Ok(Family::Text) }
         let fields = &w.fields;
-        let mut all = fields.iter().flatten().map(|f| match f.kind() { Kind::Keyword => Family::Text, Kind::Float => Family::Float, _ if f.ty == Type::Unsigned => Family::Unsigned, _ => Family::Int });
+        let mut all = fields.iter().flatten().map(|f| match f.kind() { _ if f.ty == Type::Ip => Family::Ip, Kind::Keyword => Family::Text, Kind::Float => Family::Float, _ if f.ty == Type::Unsigned => Family::Unsigned, _ => Family::Int });
         let first = all.next().unwrap_or(if w.words && w.missing.is_some() { Family::Text } else { Family::Int });
         // Elasticsearch writes the large numbers as dates or booleans, and then can't send them.
         if fields.iter().flatten().any(|f| f.ty == Type::Unsigned) && fields.iter().flatten().any(|f| f.ty == Type::Bool || f.date().is_some()) { return Err(EsError::unsupported(format!("[{}] on a field that's an unsigned_long in one index and a date or a boolean in another", self.kind))) }
         let family = all.try_fold(first, |a, b| match (a, b) {
             _ if a == b => Ok(a),
+            (Family::Ip, _) | (_, Family::Ip) => Err(EsError::unsupported(format!("[{}] on a field that's an ip in one index and something else in another", self.kind))),
             (Family::Text, _) | (_, Family::Text) => Err(EsError::bad(format!("Merging/Reducing the aggregations failed when computing the aggregation [{}] because the field you gave in the aggregation query existed as two different types in two different indices", self.name))),
             _ => Ok(Family::Float),
         })?;
@@ -190,6 +191,7 @@ impl<'a> Agg<'a> {
         let mut of = w.fields.iter();
         self.over.each(|c| Ok(Some(match of.next().and_then(Option::as_ref) {
             None if w.words => plain(),
+            Some(f) if f.ty == Type::Ip => One::Text(crate::ip::word(crate::ip::parse(v.as_str().unwrap_or(&v.to_string())).map_err(EsError::alone)?)),
             Some(f) if f.kind() == Kind::Keyword => plain(),
             None => One::float(number(v).ok_or_else(wrong)?),
             Some(f) if f.ty == Type::Unsigned => return Err(EsError::unsupported(format!("[missing] in [{}], on an unsigned_long", self.name))),

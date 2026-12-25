@@ -24,9 +24,10 @@ pub struct Only { include: Option<Rule>, exclude: Option<Rule>, part: Option<(u6
 enum Rule { Like(regex::Regex), List(HashSet<One>) }
 impl Rule { fn has(&self, one: &One) -> bool { match self { Rule::List(l) => l.contains(one), Rule::Like(r) => matches!(one, One::Text(t) if r.is_match(t)) } } }
 impl Only {
-    fn wants(&self, one: &One) -> bool {
+    fn wants(&self, one: &One, family: Family) -> bool {
         if self.include.as_ref().is_some_and(|r| !r.has(one)) || self.exclude.as_ref().is_some_and(|r| r.has(one)) { return false }
         self.part.is_none_or(|(part, of)| match one {
+            One::Text(t) if family == Family::Ip => i64::from(murmur3(&crate::ip::of_word(t).to_be_bytes(), 31) as i32).rem_euclid(of as i64) as u64 == part,
             One::Text(t) => i64::from(murmur3(t.as_bytes(), 31) as i32).rem_euclid(of as i64) as u64 == part,
             One::Int(n) => { let z = *n as u64; let z = (z ^ (z >> 32)).wrapping_mul(0x4cd6_944c_5cc2_0b6d); let z = (z ^ (z >> 29)).wrapping_mul(0xfc12_c5b1_9d32_59e9); ((z ^ (z >> 32)) as i64).rem_euclid(of as i64) as u64 == part }
             One::Float(_) => false,
@@ -261,10 +262,11 @@ impl Agg<'_> {
         let of = |k: &str, v: &Value| -> Res<Rule> {
             match v {
                 Value::String(p) => {
-                    if family != Family::Text { return Err(EsError::bad(format!("Aggregation [{}] cannot support regular expression style include/exclude settings as they can only be applied to string fields. Use an array of numeric values for include/exclude clauses used to filter numeric fields", self.name))) }
+                    if family != Family::Text { return Err(EsError::bad(format!("Aggregation [{}] cannot support regular expression style include/exclude settings as they can only be applied to string fields. Use an array of {}", self.name, if family == Family::Ip { "values for include/exclude clauses" } else { "numeric values for include/exclude clauses used to filter numeric fields" }))) }
                     Ok(Rule::Like(regex::Regex::new(&format!("^(?:{})$", translate(p, Flags::ALL, false)?)).map_err(|e| EsError::bad(format!("[{k}] in [{}]: {e}", self.name)))?))
                 }
                 Value::Array(a) => Ok(Rule::List(a.iter().map(|v| Ok(match f {
+                    _ if family == Family::Ip => One::Text(crate::ip::word(crate::ip::parse(&crate::mapping::plain_text(v).unwrap_or_default()).map_err(EsError::alone)?)),
                     _ if family == Family::Text => One::Text(crate::mapping::plain_text(v).ok_or_else(|| EsError::parse(format!("[{k}] in [{}] must have single values", self.name)))?),
                     Some(f) if f.date().is_some() && v.is_string() => { let formats = match self.shown(w, Lead::FirstMapped)? { Some(Shown::Date(f, _)) => f, _ => vec![] }; One::Int(dates::parse_math(v.as_str().unwrap_or_default(), &formats, self.over.ctxs[0].now, false).map_err(EsError::alone)?.ms) }
                     Some(f) if f.ty == Type::Bool => match self.over.ctxs[0].mapping.convert(f, v) { Ok(Some(Typed::Int(n))) => One::Int(n), _ => return Err(EsError::bad(format!("Cannot parse boolean [{}], expected either [true] or [false]", v.as_str().map_or_else(|| v.to_string(), str::to_string))).alone()) },
@@ -295,7 +297,7 @@ impl Agg<'_> {
         if let Some(h) = self.body.get("collect_mode").filter(|h| !["depth_first", "breadth_first"].iter().any(|k| h == k) && !h.is_null()) { return Err(EsError::parse(format!("no [collect_mode] found for value [{}]", h.as_str().unwrap_or_default()))) }
         self.number("shard_min_doc_count").map(|_| ())
     }
-    fn say(&self, kinds: [&'static str; 5], family: Family, mapped: bool) { self.says.set(if !mapped { kinds[4] } else { match family { Family::Text => kinds[0], Family::Int => kinds[1], Family::Unsigned => kinds[2], Family::Float => kinds[3] } }) }
+    fn say(&self, kinds: [&'static str; 5], family: Family, mapped: bool) { self.says.set(if !mapped { kinds[4] } else { match family { Family::Text | Family::Ip => kinds[0], Family::Int => kinds[1], Family::Unsigned => kinds[2], Family::Float => kinds[3] } }) }
     /// A value with its text beside it, if it has one.
     fn head(&self, one: &One, family: Family, shown: Option<&Shown>) -> Value {
         let mut head = json!({"key": one.json(family)});
@@ -316,7 +318,7 @@ impl Agg<'_> {
         let (cols, shown, only) = (self.columns(&w)?, self.shown(&w, Lead::FirstMapped)?, self.only(&w, family)?);
         let mut counts = self.tally(&cols, self.docs, family, Often::Once)?;
         if min == 0 { for (k, _) in self.tally(&cols, &*self.background_docs()?, family, Often::Once)? { counts.entry(k).or_default(); } }
-        let all: Vec<Candidate<One>> = counts.into_iter().filter(|(k, _)| only.wants(k)).map(|(key, n)| Candidate { key, n, by: vec![] }).collect();
+        let all: Vec<Candidate<One>> = counts.into_iter().filter(|(k, _)| only.wants(k, family)).map(|(key, n)| Candidate { key, n, by: vec![] }).collect();
         let groups = |of: &[Candidate<One>]| self.having_each(&w, &cols, &of.iter().map(|c| &c.key).collect::<Vec<_>>(), family);
         let (top, others, unsure) = self.choose(all, &order, min, groups)?;
         let error = if unsure { -1 } else { 0 };
@@ -347,7 +349,7 @@ impl Agg<'_> {
         self.say(["srareterms", "lrareterms", "lrareterms", "", "umrareterms"], family, mapped);
         if !mapped { return Ok(json!({"buckets": []})) }
         let (cols, shown, only) = (self.columns(&w)?, self.shown(&w, Lead::FirstMapped)?, self.only(&w, family)?);
-        let mut all: Vec<(u64, One)> = self.tally(&cols, self.docs, family, Often::Each)?.into_iter().filter(|(k, n)| *n <= most && only.wants(k)).map(|(k, n)| (n, k)).collect();
+        let mut all: Vec<(u64, One)> = self.tally(&cols, self.docs, family, Often::Each)?.into_iter().filter(|(k, n)| *n <= most && only.wants(k, family)).map(|(k, n)| (n, k)).collect();
         all.sort();
         let groups = self.having_each(&w, &cols, &all.iter().map(|a| &a.1).collect::<Vec<_>>(), family)?;
         // Elasticsearch counts a record twice in all that's inside, too.
@@ -451,12 +453,12 @@ impl Agg<'_> {
         Ok((n, Rc::new(docs)))
     }
     /// The values that stand out, best first, given how many records have each here and in all.
-    fn standing_out(&self, here: HashMap<One, u64>, only: &Only, size: u64, mut background: impl FnMut(&[One]) -> Res<Vec<u64>>) -> Res<Vec<(One, u64, u64, f64)>> {
+    fn standing_out(&self, here: HashMap<One, u64>, family: Family, only: &Only, size: u64, mut background: impl FnMut(&[One]) -> Res<Vec<u64>>) -> Res<Vec<(One, u64, u64, f64)>> {
         let (min, heuristic) = (self.least()?.unwrap_or(3), self.heuristic()?);
         let most = self.whole_number("size", 1)?.unwrap_or(10);
         let some = len(self.docs);
         let (mut keys, mut counts) = (vec![], vec![]);
-        for (k, n) in here { if n >= min && only.wants(&k) { keys.push(k); counts.push(n) } }
+        for (k, n) in here { if n >= min && only.wants(&k, family) { keys.push(k); counts.push(n) } }
         let having = background(&keys)?;
         let mut all: Vec<(One, u64, u64, f64)> = keys.into_iter().zip(counts).zip(having).map(|((k, n), of)| { let s = heuristic(&Found { both: n as f64, some: some as f64, having: of as f64, all: size as f64 })?; Ok((k, n, of, s)) }).filter(|r| r.as_ref().map_or(true, |(.., s)| *s > 0.0)).collect::<Res<_>>()?;
         all.sort_by(|a, b| b.3.total_cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
@@ -497,7 +499,7 @@ impl Agg<'_> {
             self.over.backgrounds.borrow_mut().insert(known, b.clone());
             b
         } };
-        let found = self.standing_out(self.tally(&cols, self.docs, family, Often::Once)?, &only, background.size, |keys| Ok(keys.iter().map(|k| background.counts.get(k).copied().unwrap_or(0)).collect()))?;
+        let found = self.standing_out(self.tally(&cols, self.docs, family, Often::Once)?, family, &only, background.size, |keys| Ok(keys.iter().map(|k| background.counts.get(k).copied().unwrap_or(0)).collect()))?;
         let groups = if self.subs.is_some() { self.having_each(&w, &cols, &found.iter().map(|f| &f.0).collect::<Vec<_>>(), family)? } else { vec![] };
         self.significant(Some(&w), family, found, background.size, groups)
     }
@@ -533,7 +535,7 @@ impl Agg<'_> {
         let only = self.only(&unmapped, Family::Text)?;
         let (size, docs) = self.compared_with()?;
         let every = self.of_records(&docs);
-        let found = self.standing_out(words.into_iter().map(|(w, n)| (One::Text(w), n)).collect(), &only, size, |keys| {
+        let found = self.standing_out(words.into_iter().map(|(w, n)| (One::Text(w), n)).collect(), Family::Text, &only, size, |keys| {
             let queries: Vec<Value> = keys.iter().map(|k| json!({"term": {name: k.json(Family::Text)}})).collect();
             Ok(every.matching(&queries.iter().collect::<Vec<_>>(), false)?.into_iter().map(|f| f.0).collect())
         })?;

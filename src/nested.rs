@@ -5,7 +5,7 @@
 //! somewhere, then each of those is checked object by object.
 use std::ops::Bound;
 use std::sync::Arc;
-use tantivy::columnar::{Column, StrColumn};
+use tantivy::columnar::{Column, StrColumn, TermOrdHit};
 use tantivy::query::{EnableScoring, Explanation, Query, Scorer, Weight};
 use tantivy::schema::IndexRecordOption;
 use tantivy::{DocId, DocSet, Score, SegmentReader, TERMINATED, TantivyError, Term};
@@ -21,6 +21,8 @@ pub enum Test {
     /// Any value at all, given the column that says which object each value came from.
     Exists(String),
     Words(Place, Vec<String>),
+    /// Words in any of these ranges.
+    Between(Place, Vec<(Bound<String>, Bound<String>)>),
     /// Whole numbers, dates and booleans in any of these ranges.
     Ints(Place, Vec<(Bound<i64>, Bound<i64>)>),
     Floats(Place, Vec<(Bound<f64>, Bound<f64>)>),
@@ -106,6 +108,7 @@ enum Check {
     Never,
     Exists(Column<i64>),
     Words(StrColumn, Column<i64>, Vec<u64>),
+    Between(StrColumn, Column<i64>, Vec<(Bound<u64>, Bound<u64>)>),
     Ints(Column<i64>, Column<i64>, Vec<(Bound<i64>, Bound<i64>)>),
     Floats(Column<f64>, Column<i64>, Vec<(Bound<f64>, Bound<f64>)>),
     Every(Vec<Check>),
@@ -137,6 +140,16 @@ impl Check {
                     Check::Words(column, objects, ids)
                 }
             },
+            Test::Between(place, ranges) => {
+                let (Some(column), Some(objects)) = (fast.str(&place.values)?, fast.column_opt(&place.objects)?) else { return Ok(Check::Never) };
+                // The number of a word, or of the first one after it.
+                let at = |w: &String| column.dictionary().term_ord_or_next(w).map(|hit| match hit { TermOrdHit::Exact(o) => (o, true), TermOrdHit::Next(o) => (o, false) });
+                let ranges = ranges.iter().map(|(low, high)| Ok((
+                    match low { Bound::Unbounded => Bound::Unbounded, Bound::Included(w) => Bound::Included(at(w)?.0), Bound::Excluded(w) => { let (o, there) = at(w)?; if there { Bound::Excluded(o) } else { Bound::Included(o) } } },
+                    match high { Bound::Unbounded => Bound::Unbounded, Bound::Excluded(w) => Bound::Excluded(at(w)?.0), Bound::Included(w) => { let (o, there) = at(w)?; if there { Bound::Included(o) } else { Bound::Excluded(o) } } },
+                ))).collect::<tantivy::Result<_>>()?;
+                Check::Between(column, objects, ranges)
+            }
             Test::Ints(place, ranges) => match (fast.column_opt(&place.values)?, fast.column_opt(&place.objects)?) { (Some(v), Some(o)) => Check::Ints(v, o, ranges.clone()), _ => Check::Never },
             Test::Floats(place, ranges) => match (fast.column_opt(&place.values)?, fast.column_opt(&place.objects)?) { (Some(v), Some(o)) => Check::Floats(v, o, ranges.clone()), _ => Check::Never },
             Test::Every(t) => Check::Every(all(t)?),
@@ -151,6 +164,7 @@ impl Check {
             Check::Never => false,
             Check::Exists(objects) => objects.values_for_doc(doc).any(|o| o == object),
             Check::Words(values, objects, ids) => !ids.is_empty() && has(values.ords(), objects, doc, object, |v| ids.contains(&v)),
+            Check::Between(values, objects, ranges) => has(values.ords(), objects, doc, object, |v| within(v, ranges)),
             Check::Ints(values, objects, ranges) => has(values, objects, doc, object, |v| within(v, ranges)),
             Check::Floats(values, objects, ranges) => has(values, objects, doc, object, |v| within(v, ranges)),
             Check::Every(c) => c.iter().all(|c| c.passes(doc, object)),

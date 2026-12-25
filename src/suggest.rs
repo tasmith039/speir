@@ -5,7 +5,7 @@ use crate::analysis::tokens;
 use crate::complete::{Complete, option};
 use crate::error::{EsError, Res};
 use crate::fields::single;
-use crate::mapping::{Kind, Type};
+use crate::mapping::Type;
 use crate::query::{Ctx, Opts};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
@@ -143,7 +143,7 @@ impl Near {
             None => vec![(ctx.normal(&f, text), 0, units(text))],
         };
         let words = words.into_iter().map(|(word, offset, length)| {
-            let mut found = if f.indexed && matches!(f.kind(), Kind::Text | Kind::Keyword) { self.near(ctx, &f, &word)? } else { vec![] };
+            let mut found = if f.indexed && f.has_words() { self.near(ctx, &f, &word)? } else { vec![] };
             found.truncate(if more { self.kept } else { self.kept.min(self.size) });
             Ok(json!({"text": word, "offset": offset, "length": length, "options": found.into_iter().map(|o| json!({"text": o.word, "score": single(o.score), "freq": o.count})).collect::<Vec<_>>()}))
         });
