@@ -2,13 +2,20 @@
 //! the record as it was sent, through the mapping.
 use crate::dates::{self, Format, Moment};
 use crate::error::{EsError, Res};
+use crate::geo::{self, Point};
+use crate::numbers::java_number;
+use crate::ranges::Span;
+use crate::shapes::{self, P, Shape};
 use crate::mapping::*;
 use crate::search::glob;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-struct Wanted { pattern: String, formats: Option<Vec<Format>>, unmapped: bool }
+struct Wanted { pattern: String, formats: Option<Shown>, unmapped: bool }
+/// A [format], which is one for dates or for places.
+#[derive(Clone)]
+pub struct Shown { name: String, dates: Vec<Format> }
 #[derive(Default)]
 pub struct Fetch { fields: Vec<Wanted>, columns: Vec<Wanted>, stored: Option<Vec<String>> }
 /// What else a hit is known by.
@@ -20,7 +27,7 @@ fn list(v: Option<&Value>, what: &str, unmapped: bool) -> Res<Vec<Wanted>> {
         let o = match v { Value::String(s) => return Ok(Wanted { pattern: s.clone(), formats: None, unmapped: false }), Value::Object(o) => o, _ => return Err(EsError::parse(format!("[{what}] must list names, or objects with a [field]"))) };
         if let Some(k) = o.keys().find(|k| !(["field", "format"].contains(&k.as_str()) || unmapped && *k == "include_unmapped")) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in [{what}]"))) }
         let pattern = o.get("field").and_then(Value::as_str).ok_or_else(|| EsError::parse(format!("Required [field] in [{what}]")))?;
-        let formats = match o.get("format") { None | Some(Value::Null) => None, Some(Value::String(s)) if s.contains(['0', '#']) => return Err(EsError::unsupported(format!("the number format [{s}] in [{what}]"))), Some(Value::String(s)) => Some(dates::parse_formats(Some(s))?), Some(f) => return Err(EsError::parse(format!("bad [format] {f} in [{what}]"))) };
+        let formats = match o.get("format") { None | Some(Value::Null) => None, Some(Value::String(s)) if s.contains(['0', '#']) => return Err(EsError::unsupported(format!("the number format [{s}] in [{what}]"))), Some(Value::String(s)) => Some(Shown { name: s.clone(), dates: dates::parse_formats(Some(s)).unwrap_or_default() }), Some(f) => return Err(EsError::parse(format!("bad [format] {f} in [{what}]"))) };
         Ok(Wanted { pattern: pattern.into(), formats, unmapped: o.get("include_unmapped") == Some(&Value::Bool(true)) })
     }).collect()
 }
@@ -49,7 +56,7 @@ fn short_words(v: &Value, limit: usize) -> Option<Value> {
 /// A date's text in the first of these formats, or in the field's own.
 fn date_text(m: Moment, own: &[Format], asked: Option<&[Format]>) -> Value { json!(dates::show(m.ms, m.nanos, asked.unwrap_or(own))) }
 /// A number with 32 bits, without the digits it only gets from being written with 64.
-pub fn single(n: f32) -> Value { n.to_string().parse::<f64>().map_or(Value::Null, |n| json!(n)) }
+pub fn single(n: f32) -> Value { crate::numbers::java_single(n).parse::<f64>().map_or(Value::Null, |n| json!(n)) }
 
 impl Mapping {
     /// Where in a record a field's values come from: itself, and the fields that are copied to it.
@@ -59,8 +66,11 @@ impl Mapping {
         std::iter::once(own.clone()).chain(self.fields().filter(|s| s.copy_to.contains(own)).map(|s| s.path.clone())).collect()
     }
     /// What a field has for one value in the record, or `Err` when it was left out of the index.
-    fn seen(&self, f: &FieldDef, v: &Value, formats: Option<&[Format]>) -> Result<Option<Value>, ()> {
-        let v = if v.is_null() { let Some(n) = &f.null_value else { return Ok(None) }; n } else { v };
+    fn seen(&self, f: &FieldDef, v: &Value, formats: Option<&Shown>) -> Result<Option<Value>, ()> {
+        let formats = formats.map(|f| &f.dates[..]);
+        if let Type::Range(span) = &f.ty { return if v.is_null() { Ok(None) } else { span.as_given(self, f, v, formats).map(Some) } }
+        // (Empty text for a number is listed as left out, though the record doesn't say that it was.)
+        let Some(v) = f.or_null(v) else { return if v.is_null() { Ok(None) } else { Err(()) } };
         if let Type::Flattened { ignore_above, .. } = f.ty && v.is_object() { return Ok(short_words(v, ignore_above)) }
         if matches!(f.ty, Type::Flattened { .. } | Type::Binary | Type::Completion { .. }) || f.key.is_some() && v.is_object() { return Ok(Some(v.clone())) }
         let typed = if f.key.is_some() { self.convert(&f.asked(), v) } else { self.convert(f, v) };
@@ -114,11 +124,20 @@ impl Fetch {
     pub fn check(&self, m: &Mapping, within: Option<&str>) -> Res<()> {
         for w in &self.fields {
             if let Some(n) = [SEQ, FIELDS, SOURCE, "_tier", "_nested_path", "_doc_count", "_feature"].iter().find(|n| **n == w.pattern) { return Err(EsError::bad(format!("error fetching [{n}]: Cannot fetch values for internal field [{n}]."))) }
-            for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(EsError::bad(format!("error fetching [{name}]{}: Field [{name}] of type [{}] doesn't support formats.", if name == w.pattern { String::new() } else { format!(" which matched [{}]", w.pattern) }, f.type_name()))) } }
+            for (name, f) in m.matching(&w.pattern) {
+                let inside = |why: String| EsError::bad(format!("error fetching [{name}]{}: {why}", if name == w.pattern { String::new() } else { format!(" which matched [{}]", w.pattern) }));
+                if let (Type::Point { .. } | Type::Shape { .. }, Some(Shown { name: s, .. })) = (&f.ty, &w.formats) {
+                    if s.starts_with("mvt") { return Err(EsError::unsupported("the format [mvt] in [fields]")) }
+                    if !["geojson", "wkt"].contains(&s.as_str()) { return Err(inside(format!("Unrecognized geometry format [{s}]."))) }
+                    continue
+                }
+                if let (true, Some(s)) = (has_dates(&f), &w.formats) { dates::parse_formats(Some(&s.name))?; continue }
+                if w.formats.is_some() { return Err(EsError::bad(format!("error fetching [{name}]{}: Field [{name}] of type [{}] doesn't support formats.", if name == w.pattern { String::new() } else { format!(" which matched [{}]", w.pattern) }, f.type_name()))) }
+            }
         }
         for w in &self.columns {
             if w.pattern == "*" || [ID, SOURCE, FIELDS, "_tier"].contains(&w.pattern.as_str()) { return Err(EsError::bad(format!("Fielddata is not supported on [{}]", w.pattern))) }
-            for (name, f) in m.matching(&w.pattern) { if w.formats.is_some() && f.date().is_none() { return Err(if f.ty == Type::Ip { EsError::bad(format!("Field [{name}] of type [ip] does not support custom formats")).alone() } else { EsError::unsupported(format!("a [format] for [{name}] of type [{}] in [docvalue_fields]", f.type_name())) }) } if f.nested.is_none() || within.is_some() { f.values()?; } }
+            for (name, f) in m.matching(&w.pattern) { if let (true, Some(s)) = (has_dates(&f), &w.formats) { dates::parse_formats(Some(&s.name))?; } if let Type::Shape { .. } = f.ty { return Err(EsError::unsupported(format!("[docvalue_fields] on [{name}] of type [geo_shape]"))) } if w.formats.is_some() && !has_dates(&f) { return Err(if f.ty == Type::Ip || f.is_special() { EsError::bad(format!("Field [{name}] of type [{}] does not support custom formats", f.type_name())).alone() } else { EsError::unsupported(format!("a [format] for [{name}] of type [{}] in [docvalue_fields]", f.type_name())) }) } if f.nested.is_none() || within.is_some() { f.values()?; } }
         }
         Ok(())
     }
@@ -128,17 +147,27 @@ impl Fetch {
     pub fn add(&self, m: &Mapping, about: &About, source: &Value, within: Option<&str>, hit: &mut Value) -> Res<()> {
         let (mut out, mut left_out) = (json!({}), json!({}));
         for w in &self.fields { self.of_pattern(m, w, about, source, within, &mut out, &mut left_out)? }
+        // Objects that have none of them aren't there. (Until here they are, so that each pattern finds them by their number.)
+        if let Some(o) = out.as_object_mut() { for n in m.nested_paths() { if let Some(Value::Array(a)) = o.get_mut(&n) { a.retain(|v| v != &json!({})); if a.is_empty() { o.shift_remove(&n); } } } }
+        let asked: Vec<String> = self.columns.iter().flat_map(|w| m.matching(&w.pattern)).map(|(name, _)| name).filter(|n| out.get(n).is_some() || left_out.get(n).is_some()).collect();
         for w in &self.columns {
             match w.pattern.as_str() { "_index" => out["_index"] = json!([about.index]), VERSION => out[VERSION] = json!([about.version]), SEQ => out[SEQ] = json!([about.seq]), _ => {} }
             for (name, f) in m.matching(&w.pattern) {
                 if f.nested.as_deref() != within { continue }
-                let v = column(m, &f, about, source, w.formats.as_deref())?;
-                if !v.is_empty() { out[name] = json!(v) }
+                let v = column(m, &f, about, source, w.formats.as_ref())?;
+                // One that's in [fields] too is shown as it is there.
+                if !v.is_empty() && !asked.contains(&name) { out[name] = json!(v) }
             }
         }
         for name in self.stored.iter().flatten() {
             for (name, f) in m.matching(name) {
                 if !f.stored || within.is_some() && f.nested.as_deref() != within { continue }
+                if f.is_special() {
+                    if !matches!(f.ty, Type::Point { .. }) { return Err(EsError::unsupported(format!("[stored_fields] on [{name}] of type [{}]", f.type_name()))) }
+                    let found: Vec<Value> = points(m, &f, source, None, true).into_iter().map(|p| json!(format!("{}, {}", java_number(p.lat), java_number(p.lon)))).collect();
+                    if !found.is_empty() { out[name] = json!(found) }
+                    continue
+                }
                 let (mut all, mut found) = (vec![], vec![]);
                 for path in m.sources(&f) { values_at(source, &path, &mut all) }
                 for v in all { found.extend(m.seen(&f, v, None).ok().flatten()) }
@@ -158,7 +187,7 @@ impl Fetch {
         let mut nested: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
         for (name, f) in &found {
             if let Some(n) = &f.nested { nested.insert(n); continue }
-            let (kept, ignored) = collect(m, f, source, None, w.formats.as_deref());
+            let (kept, ignored) = collect(m, f, source, None, w.formats.as_ref());
             if !kept.is_empty() { out[name] = json!(kept) }
             if !ignored.is_empty() { left_out[name] = json!(ignored) }
         }
@@ -171,7 +200,7 @@ impl Fetch {
             for (i, o) in objects.into_iter().enumerate() {
                 let mut one = json!({});
                 for (name, f) in found.iter().filter(|(_, f)| f.nested.as_deref() == Some(n)) {
-                    let (kept, _) = collect(m, f, o, Some(n), w.formats.as_deref());
+                    let (kept, _) = collect(m, f, o, Some(n), w.formats.as_ref());
                     if !kept.is_empty() { one[name[n.len() + 1..].to_string()] = json!(kept) }
                 }
                 if w.unmapped { let mut more = json!({}); inside(m, &w.pattern, o, n, &mut more); for (k, v) in more.as_object().into_iter().flatten() { one[k[n.len() + 1..].to_string()] = v.clone() } }
@@ -179,32 +208,89 @@ impl Fetch {
             }
             out[n] = json!(list);
         }
-        if let Some(o) = out.as_object_mut() { for n in m.nested_paths() { if let Some(Value::Array(a)) = o.get_mut(&n) { a.retain(|v| v != &json!({})); if a.is_empty() { o.shift_remove(&n); } } } }
         if w.unmapped { unmapped(m, &w.pattern, source, "", out) }
         Ok(())
     }
 }
 
+fn has_dates(f: &FieldDef) -> bool { f.date().is_some() || matches!(f.ty, Type::Range(Span::Date(_))) }
+/// Like `values_at`, but a list of numbers may be one value.
+fn whole_values_at<'v>(v: &'v Value, path: &str, out: &mut Vec<&'v Value>) {
+    match v {
+        _ if path.is_empty() => out.push(v),
+        Value::Array(a) => for v in a { whole_values_at(v, path, out) },
+        Value::Object(o) => for (end, _) in path.match_indices('.').chain([(path.len(), "")]) { if let Some(v) = o.get(&path[..end]) { whole_values_at(v, path[end..].trim_start_matches('.'), out) } },
+        _ => {}
+    }
+}
+/// The points of a field, or the values that aren't one. `whole`: with what stands in for null.
+fn points(m: &Mapping, f: &FieldDef, source: &Value, nested: Option<&str>, whole: bool) -> Vec<Point> {
+    let Type::Point { height } = f.ty else { return vec![] };
+    let mut out = vec![];
+    for path in m.sources(f) {
+        let path = match nested { None => path.as_str(), Some(n) => match path.strip_prefix(n) { Some(p) => &p[1..], None => continue } };
+        let mut found = vec![];
+        whole_values_at(source, path, &mut found);
+        for v in found {
+            out.extend(geo::points(v, height).into_iter().filter_map(|p| match p {
+                Ok(None) => f.null_value.as_ref().filter(|_| whole).and_then(|n| geo::point(n, true).ok()),
+                Ok(Some(p)) if p.valid() => Some(p),
+                Ok(Some(p)) if f.ignore_malformed && !p.lat.is_nan() && !p.lon.is_nan() => Some(p.around()),
+                _ => None,
+            }))
+        }
+    }
+    out
+}
+
 /// A field's values in a record or, given its nested field, in one of its objects. And the ones that were left out.
-pub fn collect(m: &Mapping, f: &FieldDef, source: &Value, nested: Option<&str>, formats: Option<&[Format]>) -> (Vec<Value>, Vec<Value>) {
+pub fn collect(m: &Mapping, f: &FieldDef, source: &Value, nested: Option<&str>, formats: Option<&Shown>) -> (Vec<Value>, Vec<Value>) {
     let (mut kept, mut ignored) = (vec![], vec![]);
+    let show = |s: Shape| if formats.is_some_and(|f| f.name == "wkt") { json!(s.text()) } else { s.json() };
+    if let Type::Point { .. } = f.ty {
+        return (points(m, f, source, nested, false).into_iter().map(|p| show(Shape::Point(P { x: p.lon, y: p.lat, z: None }))).collect(), ignored)
+    }
     for path in m.sources(f) {
         let path = match nested { None => path.as_str(), Some(n) => match path.strip_prefix(n) { Some(p) => &p[1..], None => continue } };
         let mut found = vec![];
         values_at(source, path, &mut found);
+        if let Type::Shape { close, clockwise, .. } = f.ty {
+            for v in found.into_iter().filter(|v| !v.is_null()) {
+                // (Elasticsearch doesn't list the ones it left out, nor those of points.)
+                if let Ok(s) = shapes::for_field(f, v).and_then(|_| shapes::read(v, shapes::How { close, clockwise })?.shown(clockwise)) { kept.push(show(s)) }
+            }
+            continue
+        }
         for v in found { match m.seen(f, v, formats) { Ok(v) => kept.extend(v), Err(()) => ignored.push(v.clone()) } }
     }
     (kept, ignored)
 }
 
 /// The values in the order the index has them: sorted, and each keyword once.
-fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Option<&[Format]>) -> Res<Vec<Value>> {
+fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Option<&Shown>) -> Res<Vec<Value>> {
+    let formats = formats.map(|f| &f.dates[..]);
+    if let Type::Point { .. } = f.ty {
+        let mut codes: Vec<i64> = points(m, f, source, None, true).into_iter().map(Point::code).collect();
+        codes.sort_unstable();
+        let mut shown: Vec<String> = codes.into_iter().map(|c| { let p = Point::of(c); format!("{}, {}", java_number(p.lat), java_number(p.lon)) }).collect();
+        // They are sorted as text.
+        shown.sort();
+        return Ok(shown.into_iter().map(Value::String).collect())
+    }
     if f.path == ROUTING { return Ok(about.routing.map(|r| json!(r)).into_iter().collect()) }
     if f.path == IGNORED { return Ok(about.ignored.iter().map(|r| json!(r)).collect()) }
-    let mut all = vec![];
-    for path in m.sources(f) { values_at(source, &path, &mut all) }
+    // A sub-field of a point has its geohash.
+    let hashes: Vec<Value> = match f.path.rsplit_once('.').and_then(|(p, _)| m.own(p)).filter(|p| matches!(p.ty, Type::Point { .. })) { Some(at) => points(m, at, source, None, true).into_iter().map(|p| json!(geo::hash_text(geo::hash_code(p.code()), 12))).collect(), None => vec![] };
+    let mut all: Vec<&Value> = hashes.iter().collect();
+    if all.is_empty() { for path in m.sources(f) { values_at(source, &path, &mut all) } }
+    if let Type::Range(span) = &f.ty {
+        let mut found: Vec<_> = all.into_iter().filter_map(|v| span.read(m, f, v).ok().flatten()).collect();
+        found.sort_unstable();
+        found.dedup();
+        return Ok(found.into_iter().map(|r| span.shown(r, formats)).collect())
+    }
     if let Type::Flattened { .. } = f.ty { let mut leaves = vec![]; for v in &all { leaves_of(v, &mut leaves) } all = leaves }
-    let mut typed: Vec<Typed> = all.into_iter().filter_map(|v| m.convert(f, if v.is_null() { f.null_value.as_ref()? } else { v }).ok().flatten()).collect();
+    let mut typed: Vec<Typed> = all.into_iter().filter_map(|v| m.convert(f, f.or_null(v)?).ok().flatten()).collect();
     typed.sort_by(|a, b| match (a, b) { (Typed::Str(a), Typed::Str(b)) => a.cmp(b), (Typed::Int(a), Typed::Int(b)) => a.cmp(b), (Typed::Float(a), Typed::Float(b)) => a.total_cmp(b), _ => std::cmp::Ordering::Equal });
     if f.kind() == Kind::Keyword { typed.dedup() }
     Ok(typed.into_iter().map(|t| match (&f.ty, t) {

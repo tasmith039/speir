@@ -58,19 +58,20 @@ impl Ctx<'_> {
             let n = n.as_str().ok_or_else(|| EsError::parse(format!("[{query}] fields must be strings")))?;
             let (name, boost) = match n.split_once('^') { Some((name, b)) => (name, b.parse::<f32>().ok().filter(|b| *b >= 0.0).ok_or_else(|| EsError::parse(format!("bad boost in [{n}]")))?), None => (n, 1.0) };
             wide |= name == "*";
-            for f in self.pattern_fields(name)? {
+            for f in self.pattern_fields(name, !name.contains('*'))? {
                 match out.iter_mut().find(|(have, _)| have.path == f.path) { Some((_, b)) => *b *= boost, None => out.push((f, boost)) }
             }
         }
         Ok((out, wide))
     }
-    fn pattern_fields(&self, name: &str) -> Res<Vec<Arc<FieldDef>>> {
+    /// `any`: also those that have no words.
+    fn pattern_fields(&self, name: &str, any: bool) -> Res<Vec<Arc<FieldDef>>> {
         let pattern = name.contains('*');
         // The same field by another name counts once.
         let mut out: Vec<Arc<FieldDef>> = vec![];
         for (_, f) in self.mapping.matching(name) {
             if f.kind() == Kind::Completion { return Err(EsError::unsupported(format!("words from the [completion] field [{}]{}", f.path, if pattern { ", which is one of these fields; name the fields to search" } else { "" }))) }
-            if (self.nested.is_none() || f.nested == self.nested) && !(pattern && (f.ty == Type::Binary || f.slot.is_none())) && !out.iter().any(|o| o.path == f.path) { out.push(f) }
+            if (self.nested.is_none() || f.nested == self.nested) && !(pattern && (f.ty == Type::Binary || f.slot.is_none())) && (any || !matches!(f.ty, Type::Point { .. } | Type::Shape { .. })) && !out.iter().any(|o| o.path == f.path) { out.push(f) }
         }
         Ok(out)
     }
@@ -440,7 +441,7 @@ impl Classic<'_, '_> {
     /// The fields to look in, or `None` when there's no such field.
     fn fields(&self, field: Option<&str>) -> Res<Option<Fields>> {
         let Some(name) = field else { return Ok(Some(self.how.fields()?.clone()).filter(|f| !f.is_empty())) };
-        Ok(Some(self.ctx.pattern_fields(name)?.into_iter().map(|f| (f, 1.0)).collect::<Fields>()).filter(|f| !f.is_empty()))
+        Ok(Some(self.ctx.pattern_fields(name, false)?.into_iter().map(|f| (f, 1.0)).collect::<Fields>()).filter(|f| !f.is_empty()))
     }
     fn each(&self, field: Option<&str>, build: impl Fn(&Ctx, &How, &Fields) -> Res<Option<Q>>) -> Res<Option<Q>> {
         if let Some(name) = field.filter(|n| mapping::METADATA.contains(n) && self.ctx.mapping.field(n).is_none()) { return Err(EsError::unsupported(format!("this kind of search on [{name}]"))) }

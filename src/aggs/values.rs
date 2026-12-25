@@ -1,12 +1,13 @@
 //! The values that are counted: of a field, in records or in the objects of a nested field, with what stands in for
 //! those that have none.
-use super::{Agg, Level, len};
+use super::{Agg, Level, len, places};
 use crate::columns::{Nums, Words, floats, starts};
 use crate::dates::{self, Format};
 use crate::docs::{BATCH, Docs};
 use crate::error::{EsError, Res};
 use crate::mapping::{self, FieldDef, Kind, Type, Typed, signed};
 use crate::numbers::{Decimal, java_number};
+use crate::ranges::Span;
 use crate::search::Matches;
 use crate::zones::Zone;
 use serde_json::{Value, json};
@@ -31,9 +32,21 @@ impl One {
     pub fn json(&self, family: Family) -> Value { match self { One::Text(t) if family == Family::Ip => json!(crate::ip::text(t)), One::Text(t) => json!(t), One::Int(n) if family == Family::Unsigned => json!(signed(*n)), One::Int(n) => json!(n), One::Float(c) => json!(c.float()) } }
 }
 
-pub enum Col { Text(Words), Int(Nums<i64>, Scale), Float(Nums<f64>), Empty,
+pub enum Col { Text(Words), Int(Nums<i64>, Scale), Float(Nums<f64>), Spans(Spans), Empty,
     /// Every record has this one, such as the name of its index.
     Same(One),
+}
+/// The lowest and highest values of ranges, in two columns.
+pub enum Spans { Numbers(Nums<i64>, Nums<i64>), Words(Words, Words) }
+impl Spans {
+    pub fn has(&self, d: u32) -> bool { match self { Spans::Numbers(l, _) => l.first(d).is_some(), Spans::Words(l, _) => l.has(d) } }
+    /// The different ranges of a record, with numbers in place of words.
+    pub fn of(&self, d: u32) -> Vec<(i64, i64)> {
+        let mut all: Vec<(i64, i64)> = match self { Spans::Numbers(l, h) => l.of(d).zip(h.of(d)).collect(), Spans::Words(l, h) => l.of(d).map(|o| o as i64).zip(h.of(d).map(|o| o as i64)).collect() };
+        if all.len() > 1 { all.sort_unstable(); all.dedup() }
+        all
+    }
+    pub fn text(&self, (a, b): (i64, i64)) -> Res<(String, String)> { Ok(match self { Spans::Numbers(..) => (a.to_string(), b.to_string()), Spans::Words(l, h) => (l.text(a as u64)?, h.text(b as u64)?) }) }
 }
 /// Nanoseconds are counted by the millisecond, as Elasticsearch does.
 #[derive(Clone, Copy)]
@@ -45,14 +58,14 @@ impl Scale {
 /// A field's values in one segment, and what counts for records without any.
 pub struct Vals { pub col: Rc<Col>, pub missing: Option<One> }
 impl Vals {
-    pub fn has(&self, d: u32) -> bool { self.missing.is_some() || match &*self.col { Col::Text(c) => c.has(d), Col::Int(c, _) => c.first(d).is_some(), Col::Float(c) => c.first(d).is_some(), Col::Same(_) => true, Col::Empty => false } }
+    pub fn has(&self, d: u32) -> bool { self.missing.is_some() || match &*self.col { Col::Text(c) => c.has(d), Col::Int(c, _) => c.first(d).is_some(), Col::Float(c) => c.first(d).is_some(), Col::Spans(c) => c.has(d), Col::Same(_) => true, Col::Empty => false } }
     pub fn each_f64(&self, docs: &Docs, mut f: impl FnMut(u32, f64)) {
         let missing = self.missing.as_ref().map(One::as_f64);
         match &*self.col {
             Col::Int(c, scale) => each_value(c, docs, missing, |v| scale.float(v), f),
             Col::Float(c) => each_value(c, docs, missing, |v| v, f),
             Col::Same(v) => { let v = v.as_f64(); for d in docs { f(d, v) } }
-            Col::Text(_) | Col::Empty => {}
+            Col::Text(_) | Col::Spans(_) | Col::Empty => {}
         }
     }
     /// The values of one record.
@@ -64,7 +77,10 @@ impl Vals {
     /// How many values these records have, a word that an object has twice counting once.
     pub fn count(&self, docs: &Docs) -> u64 {
         let mut n = 0;
-        match &*self.col { Col::Text(c) => each_word(c, docs, self.missing.is_some(), |_, _| n += 1), Col::Same(_) => n = docs.len() as u64, _ => self.each_f64(docs, |_, _| n += 1) }
+        match &*self.col { Col::Text(c) => each_word(c, docs, self.missing.is_some(), |_, _| n += 1), Col::Same(_) => n = docs.len() as u64,
+            // The ranges of a record are one value.
+            Col::Spans(c) => n = docs.iter().filter(|d| c.has(*d)).count() as u64,
+            _ => self.each_f64(docs, |_, _| n += 1) }
         n
     }
 }
@@ -151,14 +167,21 @@ impl<'a> Agg<'a> {
             Some("ip") => Type::Ip,
             _ => return Err(EsError::parse(format!("Unknown value type [{}]", t.as_str().map_or_else(|| t.to_string(), str::to_string)))),
         }) };
-        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { f.values()?; } Ok(f.or_else(|| ty.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
+        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { f.values()?; if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| ty.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
         Ok(Wanted { body, fields, missing, words })
+    }
+    /// Whether an aggregation can be of points, shapes and ranges, or only of those.
+    fn fits(&self, f: &FieldDef) -> bool {
+        let plain = ["value_count", "cardinality", "missing"].contains(&self.kind);
+        match f.ty { Type::Point { .. } => plain || places::PLACES.contains(&self.kind), Type::Shape { .. } => self.kind == "geo_bounds", Type::Range(_) => plain || ["histogram", "date_histogram"].contains(&self.kind), _ => !places::PLACES.contains(&self.kind) }
     }
     /// The same for aggregations of numbers.
     pub fn number_fields(&self, body: &'a Value) -> Res<Wanted<'a>> {
         let w = self.fields(body)?;
         let mut of = w.fields.iter();
         self.over.each(|_| match of.next().and_then(Option::as_ref) {
+            Some(f) if self.kind == "histogram" && f.ty == Type::Range(Span::Ip) => Err(EsError::bad("Expected numeric range type but found non-numeric range [ip_range]").alone()),
+            Some(f) if self.kind == "date_histogram" && let Type::Range(s) = &f.ty && !matches!(s, Span::Date(_)) => Err(EsError::bad(format!("Expected date range type but found range type [{}]", s.name())).alone()),
             Some(f) if f.kind() == Kind::Keyword || matches!(f.ty, Type::Bool) && ["date_histogram", "auto_date_histogram"].contains(&self.kind) || ["median_absolute_deviation", "boxplot"].contains(&self.kind) && (f.ty == Type::Bool || f.date().is_some()) => Err(self.wrong(f)),
             _ => Ok(()),
         })?;
@@ -190,6 +213,8 @@ impl<'a> Agg<'a> {
         let wrong = || EsError::new(400, "number_format_exception", format!("For input string: \"{}\"", v.as_str().map_or_else(|| v.to_string(), str::to_string))).alone();
         let mut of = w.fields.iter();
         self.over.each(|c| Ok(Some(match of.next().and_then(Option::as_ref) {
+            Some(f) if matches!(f.ty, Type::Range(_)) => return Err(EsError::bad("Can't apply missing values on a class org.elasticsearch.search.aggregations.support.ValuesSource$Range")),
+            Some(f) if let Type::Point { height } = f.ty => One::Int(crate::geo::point(v, height)?.code()),
             None if w.words => plain(),
             Some(f) if f.ty == Type::Ip => One::Text(crate::ip::word(crate::ip::parse(v.as_str().unwrap_or(&v.to_string())).map_err(EsError::alone)?)),
             Some(f) if f.kind() == Kind::Keyword => plain(),
@@ -213,7 +238,7 @@ impl<'a> Agg<'a> {
         }
         let dates_only = ["date_histogram", "auto_date_histogram", "date_range"].contains(&self.kind);
         let zone = self.zone(w.body)?;
-        match (f.map(|f| (&f.ty, f.date())), asked) {
+        match (f.map(|f| (&f.ty, match &f.ty { Type::Range(Span::Date(own)) => Some((&own[..], false)), _ => f.date() })), asked) {
             (Some((_, Some((own, _)))), None) => Ok(Some(Shown::Date(own.to_vec(), zone))),
             (Some((_, Some(_))), Some(s)) => Ok(Some(Shown::Date(dates::parse_formats(Some(s))?, zone))),
             (None, s) if dates_only => Ok(Some(Shown::Date(dates::parse_formats(s.map(String::as_str))?, zone))),
@@ -252,6 +277,10 @@ impl<'a> Agg<'a> {
                 let cols: Vec<Rc<Col>> = ctx.searcher.segment_readers().iter().zip(segments).map(|(seg, s)| {
                     let ff = seg.fast_fields();
                     let starts = match self.level { Level::Records => None, Level::Objects { first, .. } => match ctx.mapping.objects_slot(f).map(|o| ff.column_opt::<i64>(o)).transpose()?.flatten() { Some(o) => Some(starts(&o, &first[s])), None => return Ok(Rc::new(Col::Empty)) } };
+                    if let (Type::Range(s), [high]) = (&f.ty, &f.sides[..]) {
+                        let both = if *s == Span::Ip { Words::open(seg, f, slot)?.zip(Words::open(seg, f, high)?).map(|(l, h)| Spans::Words(l.within(starts.clone()), h.within(starts))) } else { ff.column_opt::<i64>(slot)?.zip(ff.column_opt::<i64>(high)?).map(|(l, h)| Spans::Numbers(Nums::new(l, starts.clone()), Nums::new(h, starts))) };
+                        return Ok(Rc::new(both.map_or(Col::Empty, Col::Spans)))
+                    }
                     let scale = Scale { nanos: matches!(f.ty, Type::DateNanos(_)), unsigned: f.ty == Type::Unsigned };
                     Ok(Rc::new(match f.kind() { Kind::Keyword => Words::open(seg, f, slot)?.map_or(Col::Empty, |w| Col::Text(w.within(starts))), Kind::Float => floats(seg, slot, &f.ty)?.map_or(Col::Empty, |c| Col::Float(Nums::new(c, starts))), _ => ff.column_opt::<i64>(slot)?.map_or(Col::Empty, |c| Col::Int(Nums::new(c, starts), scale)) }))
                 }).collect::<Res<_>>()?;

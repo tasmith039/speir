@@ -18,13 +18,14 @@ mod buckets;
 mod composite;
 mod ips;
 mod metrics;
+mod places;
 mod pipeline;
 mod terms;
 mod values;
 
 /// In a whole answer, with those inside others. Without a limit one request could use up all the memory.
 const MAX_BUCKETS: usize = 65_536;
-const METRICS: [&str; 18] = ["avg", "min", "max", "sum", "stats", "value_count", "cardinality", "extended_stats", "percentiles", "percentile_ranks", "median_absolute_deviation", "boxplot", "weighted_avg", "string_stats", "top_metrics", "top_hits", "matrix_stats", "rate"];
+const METRICS: [&str; 20] = ["geo_bounds", "geo_centroid", "avg", "min", "max", "sum", "stats", "value_count", "cardinality", "extended_stats", "percentiles", "percentile_ranks", "median_absolute_deviation", "boxplot", "weighted_avg", "string_stats", "top_metrics", "top_hits", "matrix_stats", "rate"];
 
 /// Which of an index's columns: its slot, and the nested field whose objects it's read for.
 type Which = (usize, String, Option<String>);
@@ -177,6 +178,10 @@ fn result(a: &Agg) -> Res<Value> {
         "range" | "date_range" => a.range(),
         "ip_range" => a.ip_range(),
         "ip_prefix" => a.ip_prefix(),
+        "geo_distance" => a.geo_distance(),
+        "geo_bounds" => a.geo_bounds(),
+        "geo_centroid" => a.geo_centroid(),
+        "geohash_grid" | "geotile_grid" => a.grid(),
         "histogram" => a.histogram(),
         "date_histogram" => a.date_histogram(),
         "auto_date_histogram" => a.auto_date_histogram(),

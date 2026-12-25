@@ -2,11 +2,26 @@
 use crate::error::{EsError, Res};
 
 /// A number as Java writes it: 0.5, 1.0, 1.0E7.
-pub fn java_number(v: f64) -> String {
-    if v.is_infinite() { return if v > 0.0 { "Infinity".into() } else { "-Infinity".into() } }
-    if v.is_nan() || v == 0.0 || (1e-3..1e7).contains(&v.abs()) { return format!("{v:?}") }
-    let s = format!("{v:E}");
-    match s.split_once('E') { Some((n, e)) if !n.contains('.') => format!("{n}.0E{e}"), _ => s }
+pub fn java_number(v: f64) -> String { if v.is_finite() && v != 0.0 { spelled(&serde_json::to_string(&v).expect("it's a number")) } else { odd(v) } }
+/// The same for one with 32 bits.
+pub fn java_single(v: f32) -> String { if v.is_finite() && v != 0.0 { spelled(&serde_json::to_string(&v).expect("it's a number")) } else { odd(f64::from(v)) } }
+fn odd(v: f64) -> String { if v.is_infinite() { if v > 0.0 { "Infinity".into() } else { "-Infinity".into() } } else { format!("{v:?}") } }
+/// The digits as JSON has them, in Java's form. (Rust's own `{}` has other last digits for a number right between two.)
+fn spelled(json: &str) -> String {
+    let (sign, s) = json.strip_prefix('-').map_or(("", json), |s| ("-", s));
+    let (n, e) = s.split_once(['e', 'E']).map_or((s, 0), |(n, e)| (n, e.parse::<i32>().unwrap_or(0)));
+    let (whole, part) = n.split_once('.').unwrap_or((n, ""));
+    let all = format!("{whole}{part}");
+    // Where the point is in what's left without the zeros around it.
+    let digits = all.trim_start_matches('0');
+    let point = whole.len() as i32 + e - (all.len() - digits.len()) as i32;
+    let digits = digits.trim_end_matches('0');
+    let zeros = |n: i32| "0".repeat(n.max(0) as usize);
+    let or = |s: &str| if s.is_empty() { "0".to_string() } else { s.to_string() };
+    if !(-2..=7).contains(&point) { return format!("{sign}{}.{}E{}", &digits[..1], or(&digits[1..]), point - 1) }
+    if point <= 0 { return format!("{sign}0.{}{digits}", zeros(-point)) }
+    let at = (point as usize).min(digits.len());
+    format!("{sign}{}{}.{}", &digits[..at], zeros(point - digits.len() as i32), or(&digits[at..]))
 }
 
 /// Java's `DecimalFormat`: digits, grouping, percent, and text around them.
@@ -87,6 +102,8 @@ mod tests {
     use super::*;
     #[test]
     fn as_java_writes_them() {
+        for (v, text) in [(0.0, "0.0"), (-0.0, "-0.0"), (1.0, "1.0"), (-12.5, "-12.5"), (0.001, "0.001"), (0.00099, "9.9E-4"), (9999999.0, "9999999.0"), (1e7, "1.0E7"), (12345678.9, "1.23456789E7"), (1e23, "1.0E23"), (1e-300, "1.0E-300"), (100.0, "100.0"), (0.012, "0.012"), (164.208526611328125, "164.20852661132812"), (f64::NEG_INFINITY, "-Infinity")] { assert_eq!(java_number(v), text) }
+        for (v, text) in [(1.4999999f32, "1.4999999"), (3.4028235e38, "3.4028235E38"), (2.0, "2.0"), (441489.125, "441489.12")] { assert_eq!(java_single(v), text) }
         for (pattern, v, text) in [("#,##0.00", 1390.9, "1,390.90"), ("0.0%", 1390.9, "139090.0%"), ("abc", 1390.9, "abc1391"), ("$#", 355.0, "$355"), ("$#", -355.0, "-$355"), ("0.0", 0.25, "0.2"), ("0.0", 0.35, "0.3"), ("#.##", 0.5, "0.5"), ("#", 0.0, "0"), (".##", 0.5, ".5"),
             ("000.0", 5.0, "005.0"), ("0.##;(0.##)", -2.5, "(2.5)"), ("#,###", 1234567.0, "1,234,567"), ("0.###", 2.0, "2"), ("'#'0", 3.0, "#3"), ("#.", 618.41, "618."), ("0.0", 1e15, "1000000000000000.0")] {
             assert_eq!(Decimal::parse(pattern).unwrap().show(v), text, "{pattern} {v}");

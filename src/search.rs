@@ -6,6 +6,7 @@ use crate::dates::{self, Format};
 use crate::docs::Docs;
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch, single};
+use crate::geo::{self, Point, in_unit};
 use crate::highlight::{Highlight, Ready};
 use crate::index::{Found, Index, needs_routing, words};
 use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, signed, unsigned};
@@ -32,13 +33,27 @@ pub const MAX_WINDOW: usize = 10_000;
 pub type Matches = Vec<Docs>;
 
 #[derive(Clone, Debug)]
-struct SortField { by: By, desc: bool, missing: Miss, pick: Pick, out: Out }
-impl SortField { fn order(by: By) -> Self { SortField { by, desc: false, missing: Miss::Last, pick: Pick::Min, out: Out::Raw } } }
+struct SortField { by: By, desc: bool, missing: Miss, pick: Pick, out: Out, nested: Option<Arc<Whose>> }
+impl SortField { fn order(by: By) -> Self { SortField { by, desc: false, missing: Miss::Last, pick: Pick::Min, out: Out::Raw, nested: None } } }
+/// Which objects of a nested field have the values that count: the slots with their numbers and how many there are, and a test.
+#[derive(Debug)]
+struct Whose { objects: String, count: Option<String>, test: Option<Test> }
+struct Only { objects: Column<i64>, test: Option<Objects> }
+impl Only {
+    /// Whether the object that a record's value is of counts, given the place of the value.
+    fn has(&self, doc: DocId, i: usize) -> bool { self.objects.values_for_doc(doc).nth(i).is_some_and(|o| self.test.as_ref().is_none_or(|t| t.score(doc, o).is_some())) }
+}
+/// Where to measure from, and how.
+#[derive(Debug)]
+struct Far { slot: String, from: Vec<Point>, plane: bool, unit: f64 }
+impl Far { fn to(&self, code: i64) -> impl Iterator<Item = u64> + '_ { let p = Point::of(code); self.from.iter().map(move |o| f64_key(in_unit(if self.plane { geo::flat(*o, p) } else { geo::distance(*o, p) }, self.unit))) } }
 #[derive(Clone, Debug)]
 enum By {
     Score, Doc, Number(String, Option<f64>), Text(Arc<FieldDef>, String), Nothing,
     /// Where a record is stored. Only means something while nothing changes, as in a scroll.
     Place,
+    /// How far a field's points are from others.
+    Far(Arc<Far>),
     /// A field of the objects being sorted, and the slot that says which object each value is of.
     Within(Box<By>, String),
 }
@@ -80,13 +95,59 @@ fn numbers(ty: &Type) -> (Out, u64, u64) {
 }
 
 /// `within`: the nested field whose objects are being sorted, if it isn't records.
-fn parse_sort(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>) -> Res<Vec<SortField>> {
-    let mut out = sort_fields(v, index, m, within)?;
+fn parse_sort(v: Option<&Value>, ctx: &Ctx, within: Option<&str>) -> Res<Vec<SortField>> {
+    let mut out = sort_fields(v, ctx, within)?;
     // Sorting by score alone is the default order.
     if let [SortField { by: By::Score, desc: true, .. }] = out.as_slice() { out.clear() }
     Ok(out)
 }
-fn sort_fields(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>) -> Res<Vec<SortField>> {
+/// The [nested] part of a sort.
+fn whose(v: Option<&Value>, f: Option<&FieldDef>, name: &str, ctx: &Ctx, within: Option<&str>) -> Res<Option<Whose>> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        if let Some(f) = f && let Some(n) = &f.nested && within.is_none() { return Err(EsError::new(400, "query_shard_exception", format!("it is mandatory to set the [nested] context on the nested sort field: [{n}.{}].", name.rsplit('.').next().unwrap_or(name)))) }
+        return Ok(None)
+    };
+    let o = v.as_object().ok_or_else(|| EsError::parse("[nested] in [sort] must be an object"))?;
+    if within.is_some() { return Err(EsError::unsupported("[nested] in the [sort] of objects")) }
+    if let Some(k) = o.keys().find(|k| !["path", "filter"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [nested] in [sort]"))) }
+    let path = o.get("path").and_then(Value::as_str).ok_or_else(|| EsError::bad("[nested] in [sort] needs a [path]"))?;
+    if !ctx.mapping.is_nested(path) { return Err(EsError::new(400, "query_shard_exception", format!("[nested] failed to find nested object under path [{path}]"))) }
+    let test = o.get("filter").filter(|f| !f.is_null()).map(|q| ctx.test(path, q)).transpose()?;
+    let objects = f.filter(|f| f.nested.as_deref() == Some(path)).and_then(|f| ctx.mapping.objects_slot(f)).unwrap_or_default().to_string();
+    Ok(Some(Whose { objects, count: ctx.mapping.count_slot(path).map(str::to_string), test }))
+}
+/// `_geo_distance`: how far the points of a field are.
+fn sort_by_distance(o: &Map<String, Value>, ctx: &Ctx, within: Option<&str>) -> Res<SortField> {
+    const OPTIONS: [&str; 7] = ["order", "mode", "unit", "distance_type", "validation_method", "ignore_unmapped", "nested"];
+    let mut fields = o.iter().filter(|(k, _)| !OPTIONS.contains(&k.as_str()));
+    let (name, at) = fields.next().ok_or_else(|| EsError::bad("Geo distance sorting needs at least one point."))?;
+    if let Some((other, _)) = fields.next() { return Err(EsError::parse(format!("Trying to reset fieldName to [{other}], already set to [{name}]."))) }
+    let word = |k: &str| o.get(k).filter(|v| !v.is_null()).map(|v| v.as_str().unwrap_or_default().to_lowercase());
+    let desc = match word("order").as_deref() { None | Some("asc") => false, Some("desc") => true, Some(s) => return Err(EsError::bad(format!("Unknown SortOrder [{s}]"))) };
+    let pick = match word("mode").as_deref() { None => if desc { Pick::Max } else { Pick::Min }, Some("min") => Pick::Min, Some("max") => Pick::Max, Some("avg") => Pick::Avg, Some("median") => Pick::Median, Some("sum") => return Err(EsError::bad("sort_mode [sum] isn't supported for sorting by geo distance")), Some(s) => return Err(EsError::bad(format!("Unknown SortMode [{s}]"))) };
+    let plane = match word("distance_type").as_deref() { None | Some("arc") => false, Some("plane") => true, Some(s) => return Err(EsError::bad(format!("No geo distance for [{s}]"))) };
+    let unit = o.get("unit").map_or(Ok(1.0), |u| geo::unit(u.as_str().unwrap_or_default()))?;
+    let strict = geo::Strict::parse(o)?;
+    let ignore = o.get("ignore_unmapped").is_some_and(|v| v == true || v == "true");
+    let mut from: Vec<Point> = geo::points(at, true).into_iter().filter_map(Result::transpose).collect::<Res<_>>()?;
+    if from.is_empty() { return Err(EsError::bad("Geo distance sorting needs at least one point.")) }
+    if strict == geo::Strict::Coerce { for p in &mut from { *p = p.around() } }
+    if let Some(p) = from.iter().find(|p| !p.valid()) { return Err(if strict == geo::Strict::Ignore { EsError::unsupported("points that aren't on the map in [_geo_distance]") } else { EsError::new(400, "parse_exception", format!("{} for [GeoDistanceSort] for field [{name}].", p.off_the_map(""))) }) }
+    let f = ctx.mapping.field(name);
+    let nested = whose(o.get("nested"), f.as_deref(), name, ctx, within)?.map(Arc::new);
+    let by = match &f {
+        None if ignore => By::Nothing,
+        None => return Err(EsError::bad(format!("failed to find mapper for [{name}] for geo distance based sort")).alone()),
+        Some(f) if !matches!(f.ty, Type::Point { .. }) => return Err(EsError::bad(format!("unable to apply geo distance sort to field [{name}] of type [{}]", f.type_name())).alone()),
+        Some(_) if within.is_some() => return Err(EsError::unsupported("[_geo_distance] in the [sort] of objects")),
+        // (The shortest way it takes for these is never the plane one.)
+        Some(f) => { let plane = plane && !(unit == 1.0 && !desc && pick == Pick::Min && from.len() == 1 && nested.is_none()); By::Far(Arc::new(Far { slot: f.values()?.into(), from, plane, unit })) }
+    };
+    if nested.is_some() && pick == Pick::Median { return Err(EsError::unsupported("[mode: median] in [sort] together with [nested]")) }
+    Ok(SortField { by, desc, missing: Miss::Number(f64_key(f64::INFINITY)), pick, out: Out::Float, nested })
+}
+fn sort_fields(v: Option<&Value>, ctx: &Ctx, within: Option<&str>) -> Res<Vec<SortField>> {
+    let (index, m) = (ctx.index.name.as_str(), ctx.mapping);
     let list: Vec<&Value> = match v { None | Some(Value::Null) => return Ok(vec![]), Some(Value::Array(a)) => a.iter().collect(), Some(one) => vec![one] };
     let mut out = vec![];
     for item in list {
@@ -95,22 +156,26 @@ fn sort_fields(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>
             Value::Object(o) if o.len() == 1 => { let (k, v) = o.iter().next().unwrap(); (k.as_str(), match v { Value::String(s) => json!({"order": s}), Value::Object(_) => v.clone(), _ => return Err(EsError::parse(format!("malformed [sort] on [{k}]"))) }) }
             _ => return Err(EsError::parse("malformed [sort]: use \"field\", {\"field\": \"asc\"} or {\"field\": {\"order\": …}}")),
         };
-        for k in opts.as_object().unwrap().keys() { if !["order", "missing", "unmapped_type", "mode", "format"].contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [sort]"))) } }
+        if let "_geo_distance" | "_geoDistance" = name { out.push(sort_by_distance(opts.as_object().unwrap(), ctx, within)?); continue }
+        for k in opts.as_object().unwrap().keys() { if !["order", "missing", "unmapped_type", "mode", "format", "nested"].contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [sort]"))) } }
         let desc = match opts["order"].as_str().map(str::to_lowercase).as_deref() { None => name == "_score", Some("asc") => false, Some("desc") => true, Some(o) => return Err(EsError::parse(format!("unknown sort order [{o}]"))) };
         let pick = match opts.get("mode").map(|m| m.as_str().unwrap_or_default().to_lowercase()).as_deref() { None => if desc { Pick::Max } else { Pick::Min }, Some("min") => Pick::Min, Some("max") => Pick::Max, Some("sum") => Pick::Sum, Some("avg") => Pick::Avg, Some("median") => Pick::Median, Some(o) => return Err(EsError::bad(format!("Unknown SortMode [{o}]"))) };
         if let "_score" | "_doc" | "_shard_doc" = name {
             if let Some(k) = opts.as_object().unwrap().keys().find(|k| *k != "order") { return Err(EsError::parse(format!("[{k}] in [sort] on [{name}]"))) }
-            out.push(if name == "_score" { SortField { by: By::Score, desc, missing: Miss::Last, pick, out: Out::Score } } else { SortField { desc, ..SortField::order(By::Doc) } });
+            out.push(if name == "_score" { SortField { by: By::Score, desc, missing: Miss::Last, pick, out: Out::Score, nested: None } } else { SortField { desc, ..SortField::order(By::Doc) } });
             continue;
         }
         // Every record of an index has the same one, so it's like a field that no record has.
-        if name == mapping::INDEX { out.push(SortField { by: By::Nothing, desc, missing: Miss::Word(index.into()), pick, out: Out::Text }); continue }
+        if name == mapping::INDEX { out.push(SortField { by: By::Nothing, desc, missing: Miss::Word(index.into()), pick, out: Out::Text, nested: None }); continue }
         if name == mapping::ID { return Err(EsError::bad("Fielddata access on the _id field is disallowed")) }
         let field = if name == mapping::SEQ { None } else { m.field(name) };
+        let nested = whose(opts.get("nested"), field.as_deref(), name, ctx, within)?;
+        if nested.is_some() && pick == Pick::Median { return Err(EsError::unsupported("[mode: median] in [sort] together with [nested]")) }
         let (by, ty) = match &field {
             _ if name == mapping::SEQ => (By::Number(mapping::SEQ.into(), None), None),
             Some(f) => {
-                let slot = (if within.is_some() { f.values() } else { f.column() })?.to_string();
+                match f.ty { Type::Point { .. } | Type::Shape { .. } => return Err(EsError::bad("can't sort on geo_point or point field without using specific sorting feature, like geo_distance").alone()), Type::Range(_) => return Err(EsError::bad(format!("Sorting by range field [{name}] is not supported")).alone()), _ => {} }
+                let slot = (if within.is_some() || nested.is_some() { f.values() } else { f.column() })?.to_string();
                 let by = if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot, scale(&f.ty)) };
                 (match m.objects_slot(f) { Some(o) if within.is_some() && f.nested.as_deref() == within => By::Within(by.into(), o.into()), _ if within.is_some() => By::Nothing, _ => by }, Some(f.ty.clone()))
             }
@@ -122,19 +187,22 @@ fn sort_fields(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>
         let first = match opts.get("missing") { None => Some(false), Some(v) if v == "_last" => Some(false), Some(v) if v == "_first" => Some(true), Some(_) => None };
         let text = |ty: &Type| matches!(ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Ip);
         let mut field = match &ty {
-            None => SortField { by, desc, missing: Miss::Last, pick, out: Out::Raw },
+            None => SortField { by, desc, missing: Miss::Last, pick, out: Out::Raw, nested: None },
             Some(t) if text(t) => {
                 if ![Pick::Min, Pick::Max].contains(&pick) { return Err(EsError::bad(format!("we only support MIN, MAX as sort modes on keywords, such as [{name}]"))) }
                 if *t == Type::Ip && first.is_none() { return Err(EsError::bad("addr is of illegal length").alone()) }
-                SortField { by, desc, pick, out: if *t == Type::Ip { Out::Ip } else { Out::Text }, missing: match first { Some(true) => Miss::First, Some(false) => Miss::Last, None => Miss::Word(mapping::plain_text(&opts["missing"]).ok_or_else(|| EsError::parse("bad [missing] in [sort]"))?) } }
+                SortField { by, desc, pick, nested: None, out: if *t == Type::Ip { Out::Ip } else { Out::Text }, missing: match first { Some(true) => Miss::First, Some(false) => Miss::Last, None => Miss::Word(mapping::plain_text(&opts["missing"]).ok_or_else(|| EsError::parse("bad [missing] in [sort]"))?) } }
             }
             Some(t) => {
                 let (out, min, max) = numbers(t);
                 if *t == Type::Unsigned && ![Pick::Min, Pick::Max].contains(&pick) { return Err(EsError::unsupported(format!("sorting by the sum, average or median of [{name}], an unsigned_long"))) }
                 let missing = Miss::Number(match first { Some(first) => if first == desc { max } else { min }, None => after_number(&opts["missing"], &out, false).ok_or_else(|| EsError::bad(format!("For input string: {}, as the [missing] value of [{name}]", opts["missing"])))? });
-                SortField { by, desc, missing, pick, out }
+                SortField { by, desc, missing, pick, out, nested: None }
             }
         };
+        // Nothing in the objects of another nested field, or in none, is of this one.
+        if nested.as_ref().is_some_and(|n| n.objects.is_empty()) { field.by = By::Nothing }
+        field.nested = nested.map(Arc::new);
         if let Some(f) = opts.get("format").filter(|f| !f.is_null()) {
             let Out::Date { formats, shown, .. } = &mut field.out else { if field.out == Out::Ip { return Err(EsError::bad(format!("Field [{name}] of type [ip] does not support custom formats")).alone()) } return Err(EsError::unsupported(format!("[format] in [sort] on [{name}], which isn't a date"))) };
             (*formats, *shown) = (dates::parse_formats(f.as_str())?, true);
@@ -181,9 +249,9 @@ fn parse_after(v: &Value, sort: &[SortField]) -> Res<Vec<Key>> {
 
 struct Collect { sort: Vec<SortField>, bases: Vec<u64>, limit: usize, after: Option<Vec<Key>>, keep_all: bool, need_score: bool, min_score: Option<f32>, group: Option<By> }
 
-enum Source { Score, Number(Column<u64>), Text(Words, u64), Place(u64), Nothing }
+enum Source { Score, Number(Column<u64>), Text(Words, u64), Place(u64), Far(Column<i64>, Arc<Far>), Nothing }
 struct SegCollect {
-    sources: Vec<(Source, SortField)>,
+    sources: Vec<(Source, SortField, Option<Only>)>,
     after: Option<Vec<u128>>,
     limit: usize,
     heap: BinaryHeap<(Vec<u128>, DocId, u32)>,
@@ -226,8 +294,12 @@ impl SegCollect {
         if score > self.max_score { self.max_score = score }
         self.scratch.clear();
         if self.sources.is_empty() { self.scratch.push(!(score.to_bits() as u128)); }
-        for (src, s) in &self.sources {
+        for (src, s, only) in &self.sources {
+            let mine = |i: usize| only.as_ref().is_none_or(|o| o.has(doc, i));
             let v = match src {
+                Source::Far(c, far) => choose(c.values_for_doc(doc).enumerate().filter(|(i, _)| mine(*i)).flat_map(|(_, code)| far.to(code)).collect(), s),
+                Source::Number(c) if only.is_some() => choose(c.values_for_doc(doc).enumerate().filter(|(i, _)| mine(*i)).map(|(_, v)| v).collect(), s),
+                Source::Text(c, _) if only.is_some() => { let of = c.of(doc).enumerate().filter(|(i, _)| mine(*i)).map(|(_, o)| o); if s.pick == Pick::Max { of.max() } else { of.min() }.map(|o| o * 2 + 1) }
                 Source::Score => Some(score.to_bits() as u64),
                 Source::Place(base) => Some(base + u64::from(doc)),
                 Source::Number(c) => pick(c, doc, s),
@@ -304,7 +376,7 @@ impl SegmentCollector for SegCollect {
         for (keys, doc, score, of) in best {
             let group = match (&group, of) { (None, _) => None, (Some(Source::Text(c, _)), Some(o)) => Some(KeyValue::Text(c.text(o)?)), (_, Some(n)) => Some(KeyValue::Number(n)), _ => Some(KeyValue::None) };
             let mut out = vec![];
-            for (k, (src, s)) in keys.iter().zip(&sources) {
+            for (k, (src, s, _)) in keys.iter().zip(&sources) {
                 let rank = (k >> 64) as u8;
                 let raw = if s.desc { !(*k as u64) } else { *k as u64 };
                 let value = match src { _ if rank != 1 => KeyValue::None, Source::Text(c, _) => KeyValue::Text(match &s.missing { Miss::Word(w) if raw % 2 == 0 => w.clone(), _ => c.text(raw / 2)? }), _ if matches!(s.missing, Miss::Word(_)) => match &s.missing { Miss::Word(w) => KeyValue::Text(w.clone()), _ => KeyValue::None }, _ => KeyValue::Number(raw) };
@@ -330,13 +402,20 @@ impl Collector for Collect {
                 By::Place => Source::Place(self.bases[ord as usize]),
                 By::Nothing | By::Within(..) => Source::Nothing,
                 By::Number(slot, scale) => keys(reader, slot, *scale)?.map_or(Source::Nothing, Source::Number),
+                By::Far(far) => ff.column_opt(&far.slot)?.map_or(Source::Nothing, |c| Source::Far(c, far.clone())),
                 By::Text(f, slot) => match Words::open(reader, f, slot)? { None => Source::Nothing, Some(w) => { let missing = if let Miss::Word(m) = missing { place(&w, f, m)? } else { 0 }; Source::Text(w, missing) } },
             })
         };
-        let sources = self.sort.iter().map(|s| Ok((open(&s.by, &s.missing)?, s.clone()))).collect::<tantivy::Result<Vec<_>>>()?;
+        let sources = self.sort.iter().map(|s| {
+            let only = match &s.nested {
+                Some(w) if !matches!(s.by, By::Nothing) => match ff.column_opt(&w.objects)? { Some(objects) => Some(Only { objects, test: w.test.as_ref().map(|t| Objects::open(t, w.count.as_deref(), reader)).transpose()? }), None => return Ok((Source::Nothing, s.clone(), None)) },
+                _ => None,
+            };
+            Ok((open(&s.by, &s.missing)?, s.clone(), only))
+        }).collect::<tantivy::Result<Vec<_>>>()?;
         let groups = self.group.as_ref().map(|by| tantivy::Result::Ok(Groups { source: open(by, &Miss::Last)?, best: BTreeMap::new(), places: HashMap::new(), many: None })).transpose()?;
         // Where the previous page ended, in this segment's terms. A word this segment lacks falls between two ordinals.
-        let after = self.after.as_ref().map(|keys| keys.iter().zip(&sources).map(|(k, (src, s))| Ok(match (&k.value, src) {
+        let after = self.after.as_ref().map(|keys| keys.iter().zip(&sources).map(|(k, (src, s, _))| Ok(match (&k.value, src) {
             (KeyValue::None, _) => code(k.rank, 0, false),
             (KeyValue::Number(n), _) => code(1, *n, s.desc),
             (KeyValue::Text(t), Source::Text(c, _)) => code(1, match &s.by { By::Text(f, _) => place(c, f, t)?, _ => 0 }, s.desc),
@@ -651,7 +730,7 @@ impl<'a> Part<'a> {
         let ctx = at.ctx();
         let given = |k: &str| asked.get(k).is_some();
         if given("suggest") && at.only.is_some() { return Err(EsError::bad("[suggest] would show words from records that this API key can't see")) }
-        let mut sort = if page.kind == Paging::Moment { sort_fields(o.get("sort"), &index.name, mapping, None)? } else { parse_sort(o.get("sort"), &index.name, mapping, None)? };
+        let mut sort = if page.kind == Paging::Moment { sort_fields(o.get("sort"), &ctx, None)? } else { parse_sort(o.get("sort"), &ctx, None)? };
         let by_score = sort.is_empty();
         let show_score = by_score || asked.yes("track_scores") || sort.iter().any(|s| matches!(s.by, By::Score));
         let name_scores = asked.yes("include_named_queries_score");
@@ -677,7 +756,7 @@ impl<'a> Part<'a> {
         match page.kind {
             Paging::No => {}
             Paging::Scroll => {
-                if by_score { sort.push(SortField { by: By::Score, desc: true, missing: Miss::Last, pick: Pick::Max, out: Out::Score }) }
+                if by_score { sort.push(SortField { by: By::Score, desc: true, missing: Miss::Last, pick: Pick::Max, out: Out::Score, nested: None }) }
                 if !sort.iter().any(|s| matches!(s.by, By::Place)) { sort.push(SortField::order(By::Place)) }
                 after = page.after.get(n).cloned().flatten();
             }
@@ -998,7 +1077,7 @@ impl Collapse {
         if !inner.is_empty() && !f.indexed { return Err(EsError::bad(format!("cannot expand `inner_hits` for collapse field `{name}`, only indexed field can retrieve `inner_hits`")).alone()) }
         Ok(Collapse { name, by, out: if f.kind() == Kind::Keyword { Out::Text } else { numbers(&f.ty).0 }, inner })
     }
-    fn value(&self, v: &KeyValue) -> Value { let s = SortField { by: By::Nothing, desc: false, missing: Miss::Last, pick: Pick::Min, out: self.out.clone() }; sort_json(&Key { rank: 1, value: v.clone() }, &s) }
+    fn value(&self, v: &KeyValue) -> Value { let s = SortField { by: By::Nothing, desc: false, missing: Miss::Last, pick: Pick::Min, out: self.out.clone(), nested: None }; sort_json(&Key { rank: 1, value: v.clone() }, &s) }
     /// The search for more hits like one of them.
     fn within(&self, inner: &Map<String, Value>, v: &KeyValue, query: Option<&Value>, post: Option<&Value>, name_scores: bool) -> Value {
         // Without a query, there's nothing in here that scores.

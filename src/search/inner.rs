@@ -8,7 +8,8 @@ pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Co
 
 impl Inner {
     /// `test` says which objects match, and `names` are the parts of it that have a [_name].
-    pub fn parse(o: &Map<String, Value>, path: &str, test: Test, names: Vec<Condition>, index: &str, m: &Mapping) -> Res<Self> {
+    pub fn parse(o: &Map<String, Value>, path: &str, test: Test, names: Vec<Condition>, ctx: &Ctx) -> Res<Self> {
+        let m = ctx.mapping;
         const KEYS: [&str; 9] = ["name", "ignore_unmapped", "from", "size", "track_scores", "sort", "_source", "version", "seq_no_primary_term"];
         if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str()) && !Fetch::KEYS.contains(&k.as_str())) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in the [inner_hits] of [nested]"))) }
         let number = |k: &str, d: usize| o.get(k).map_or(Ok(d), |v| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as usize).ok_or_else(|| EsError::parse(format!("[inner_hits] failed to parse field [{k}]"))));
@@ -23,7 +24,7 @@ impl Inner {
         fetch.check(m, Some(path))?;
         let mut source = SourceFilter::of(o, &fetch)?;
         source.off |= fetch.nothing();
-        let (sort, track_scores) = (parse_sort(o.get("sort"), index, m, Some(path))?, yes("track_scores")?);
+        let (sort, track_scores) = (parse_sort(o.get("sort"), ctx, Some(path))?, yes("track_scores")?);
         // Without either, it gives some queries a best score of 0.
         if track_scores && !sort.is_empty() && !sort.iter().any(|s| matches!(s.by, By::Score)) { return Err(EsError::unsupported("[track_scores] in [inner_hits] that aren't sorted by score")) }
         Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, show: Show { source, fetch, version: yes("version")?, seq: false, highlight: None } })

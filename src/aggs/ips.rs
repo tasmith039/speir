@@ -20,26 +20,31 @@ impl Agg<'_> {
         Ok(w)
     }
     /// The records of each bucket. `of` says which ones an address is in.
-    fn by_address<K: Ord + Copy>(&self, w: &Wanted, of: impl Fn(u128) -> Vec<K>) -> Res<BTreeMap<K, Matches>> {
-        let mut groups: BTreeMap<K, Matches> = BTreeMap::new();
+    fn by_address<K: Ord + Copy + std::hash::Hash>(&self, w: &Wanted, of: impl Fn(u128) -> Vec<K>) -> Res<BTreeMap<K, Matches>> {
+        let (mut numbers, mut groups): (HashMap<K, usize>, Vec<(K, Matches)>) = (HashMap::new(), vec![]);
+        let mut number = |groups: &mut Vec<(K, Matches)>, keys: Vec<K>| -> Vec<usize> { keys.into_iter().map(|k| *numbers.entry(k).or_insert_with(|| { groups.push((k, nothing_like(self.docs))); groups.len() - 1 })).collect() };
         for (s, (col, docs)) in self.columns(w)?.iter().zip(self.docs).enumerate() {
-            let missing = match &col.missing { Some(One::Text(t)) => of(ip::of_word(t)), _ => vec![] };
-            let mut add = |d: u32, keys: &[K]| for k in keys { groups.entry(*k).or_insert_with(|| nothing_like(self.docs))[s].push(d) };
+            let missing = match &col.missing { Some(One::Text(t)) => number(&mut groups, of(ip::of_word(t))), _ => vec![] };
+            let add = |groups: &mut Vec<(K, Matches)>, d: u32, into: &[usize]| for i in into { groups[*i].1[s].push(d) };
             match &*col.col {
                 Col::Text(words) => {
-                    let mut known: HashMap<u64, Vec<K>> = HashMap::new();
-                    let mut failed = None;
-                    values::each_word(words, docs, col.missing.is_some(), |d, o| match o {
-                        None => add(d, &missing),
-                        Some(o) => add(d, known.entry(o).or_insert_with(|| words.text(o).map(|t| of(ip::of_word(&t))).unwrap_or_else(|e| { failed = Some(e); vec![] }))),
-                    });
-                    if let Some(e) = failed { return Err(e.into()) }
+                    // Each address that's there, read once and in order: where its records go, as a number in `into`.
+                    let mut at = vec![u32::MAX; words.len()];
+                    values::each_word(words, docs, false, |_, o| if let Some(o) = o { at[o as usize] = 0 });
+                    let mut into: Vec<Vec<usize>> = vec![];
+                    let there: Vec<u64> = (0..).zip(&at).filter(|(_, n)| **n == 0).map(|(o, _)| o).collect();
+                    words.each(there.iter().copied(), |o, t| {
+                        let to = number(&mut groups, of(ip::of_word(t)));
+                        if into.last() != Some(&to) { into.push(to) }
+                        at[o as usize] = into.len() as u32 - 1;
+                    })?;
+                    values::each_word(words, docs, col.missing.is_some(), |d, o| add(&mut groups, d, o.map_or(&missing[..], |o| &into[at[o as usize] as usize])));
                 }
-                Col::Same(One::Text(t)) => { let keys = of(ip::of_word(t)); for d in docs { add(d, &keys) } }
+                Col::Same(One::Text(t)) => { let keys = number(&mut groups, of(ip::of_word(t))); for d in docs { add(&mut groups, d, &keys) } }
                 _ => {}
             }
         }
-        Ok(groups)
+        Ok(groups.into_iter().filter(|(_, docs)| len(docs) > 0).collect())
     }
 
     pub fn ip_range(&self) -> Res<Value> {

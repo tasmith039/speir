@@ -132,12 +132,16 @@ impl Agg<'_> {
         if let Some(f) = w.fields.iter().flatten().find(|f| f.key.is_some()) { return Err(EsError::unsupported(format!("[cardinality] of [{}], one key of a flattened field: Elasticsearch always answers 0", f.path))) }
         let (mut words, mut numbers) = (HashSet::new(), HashSet::new());
         let mut add = |one: &One| match one { One::Text(t) => { words.insert(t.clone()); } One::Int(n) => { numbers.insert(*n as u64); } One::Float(c) => { numbers.insert(c.float().to_bits()); } };
-        let mut parts = vec![];
+        let (mut parts, mut spans) = (vec![], HashSet::new());
         for (col, docs) in self.columns(&w)?.iter().zip(self.docs) {
             let mut without = false;
             match &*col.col {
                 Col::Same(one) => if docs.len() > 0 { add(one) },
                 Col::Empty => {}
+                Col::Spans(c) => {
+                    let own: HashSet<Vec<(i64, i64)>> = docs.iter().map(|d| c.of(d)).filter(|r| !r.is_empty()).collect();
+                    for all in own { spans.insert(all.into_iter().map(|r| c.text(r)).collect::<Res<Vec<_>>>()?); }
+                }
                 Col::Text(c) => {
                     let mut used = vec![false; c.len()];
                     each_word(c, docs, col.missing.is_some(), |_, o| match o { Some(o) => used[o as usize] = true, None => without = true });
@@ -157,7 +161,7 @@ impl Agg<'_> {
             if without && let Some(m) = &col.missing { add(m) }
         }
         for p in parts { if numbers.is_empty() { numbers = p } else { numbers.extend(p) } }
-        Ok(json!({"value": words.len() + numbers.len()}))
+        Ok(json!({"value": words.len() + numbers.len() + spans.len()}))
     }
 
     /// A list of numbers in the request.

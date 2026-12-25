@@ -7,6 +7,7 @@ use crate::mapping::{FieldDef, Precision, Type};
 use crate::nested::Objects;
 use crate::numbers::java_number;
 use crate::query::narrow;
+use crate::ranges::Span;
 use crate::zones::{Periods, Step, Zone};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -57,7 +58,7 @@ pub fn duration(s: &str) -> Option<i64> {
 }
 
 /// How to split numbers up evenly: the bucket each is in, what comes after a bucket, and what one looks like.
-struct Even<'k> { key: &'k dyn Fn(f64) -> i64, next: &'k dyn Fn(i64) -> Option<i64>, head: &'k dyn Fn(i64) -> Value, inside: &'k dyn Fn(i64) -> bool, bounds: (Option<i64>, Option<i64>), periods: Option<&'k Periods> }
+struct Even<'k> { key: &'k dyn Fn(f64) -> i64, next: &'k dyn Fn(i64) -> Option<i64>, head: &'k dyn Fn(i64) -> Value, inside: &'k dyn Fn(i64) -> bool, bounds: (Option<i64>, Option<i64>), hard: (Option<f64>, Option<f64>), periods: Option<&'k Periods> }
 
 impl Agg<'_> {
     pub fn missing(&self) -> Res<Value> {
@@ -264,9 +265,32 @@ impl Agg<'_> {
     }
 
     /// Records by the bucket they're in. A record can be in several.
-    fn grouped(&self, w: &Wanted, key: &dyn Fn(f64) -> i64, inside: &dyn Fn(i64) -> bool) -> Res<BTreeMap<i64, Matches>> {
+    fn grouped(&self, w: &Wanted, key: &dyn Fn(f64) -> i64, inside: &dyn Fn(i64) -> bool, even: Option<&Even>) -> Res<BTreeMap<i64, Matches>> {
         let (mut numbered, mut groups): (_, Vec<Matches>) = (Numbered::new(), vec![]);
+        let floats = w.fields.iter().zip(&self.over.spans).flat_map(|(f, s)| { let float = matches!(f.as_deref(), Some(FieldDef { ty: Type::Range(Span::Float { .. }), .. })); s.clone().map(move |_| float) }).collect::<Vec<_>>();
         for (s, (col, docs)) in self.columns(w)?.iter().zip(self.docs).enumerate() {
+            if let (Col::Spans(spans), Some(even)) = (&*col.col, even) {
+                let end = |e: i64| if floats[s] { crate::ranges::float_of(crate::ranges::End::from(e as u64 ^ (1 << 63))) } else { e as f64 };
+                for d in docs {
+                    // Every bucket that a range has a part in, once for each record.
+                    let mut last = None;
+                    for (low, high) in spans.of(d) {
+                        let (from, to) = (even.hard.0.map_or(end(low), |h| end(low).max(h)), even.hard.1.map_or(end(high), |h| end(high).min(h)));
+                        if even.periods.is_some() && (from == i64::MIN as f64 || to == i64::MAX as f64) { return Err(EsError::new(400, "too_many_buckets_exception", format!("[{}] has a range without an end, which is in more buckets than there can be. Use [hard_bounds]", self.name))) }
+                        let (first, until) = (key(from), key(to));
+                        let mut at = last.map_or(Some(first), |l| if l >= first { (even.next)(l) } else { Some(first) });
+                        while let Some(k) = at.filter(|k| *k <= until) {
+                            if groups.len() > MAX_BUCKETS { self.over.count_buckets(groups.len())? }
+                            let n = numbered.of(k as u64);
+                            if n == groups.len() { groups.push(nothing_like(self.docs)) }
+                            groups[n][s].push(d);
+                            last = Some(k);
+                            at = (even.next)(k);
+                        }
+                    }
+                }
+                continue
+            }
             col.each_f64(docs, |d, v| {
                 let k = key(v);
                 if groups.len() > MAX_BUCKETS || !inside(k) { return }
@@ -282,7 +306,7 @@ impl Agg<'_> {
     fn group(&self, w: &Wanted, even: Even) -> Res<Value> {
         let min = self.least()?.unwrap_or(0);
         let order = self.order(&[("_key".into(), false)])?;
-        let mut groups = self.grouped(w, even.key, even.inside)?;
+        let mut groups = self.grouped(w, even.key, even.inside, Some(&even))?;
         let empty = nothing_like(self.docs);
         let mut buckets = vec![];
         let mut add = |k: i64, m: &Matches| -> Res<()> {
@@ -329,7 +353,7 @@ impl Agg<'_> {
         let shown = self.shown(&w, Lead::First)?;
         let key = |v: f64| ((v - offset) / step).floor() as i64;
         self.group(&w, Even {
-            key: &key, next: &|k| k.checked_add(1), periods: None, bounds: (wide.0.map(key), wide.1.map(key)),
+            key: &key, next: &|k| k.checked_add(1), periods: None, hard, bounds: (wide.0.map(key), wide.1.map(key)),
             inside: &|k| { let v = k as f64 * step + offset; hard.0.is_none_or(|m| v >= m) && hard.1.is_none_or(|m| v <= m) },
             head: &|k| { let key = k as f64 * step + offset; let mut h = json!({"key": key}); if let Some(s) = &shown { h["key_as_string"] = json!(s.text(key)) } h },
         })
@@ -363,7 +387,7 @@ impl Agg<'_> {
             let show = |k: &str| { let one = |side: &str| self.body[k].get(side).and_then(crate::mapping::plain_text).unwrap_or_default(); format!("{}--{}", one("min"), one("max")) };
             return Err(EsError::bad(format!("Extended bounds have to be inside hard bounds, hard bounds: [{}], extended bounds: [{}]", show("hard_bounds"), show("extended_bounds"))))
         }
-        self.group(&w, Even { key: &|v| periods.floor(v as i64), next: &|k| periods.next(k), periods: Some(&periods), bounds: wide, inside: &|k| hard.0.is_none_or(|m| k >= m) && hard.1.is_none_or(|m| k < m), head: &|k| self.date_head(&shown, k) })
+        self.group(&w, Even { key: &|v| periods.floor(v as i64), next: &|k| periods.next(k), periods: Some(&periods), hard: (hard.0.map(|h| h as f64), hard.1.map(|h| h as f64)), bounds: wide, inside: &|k| hard.0.is_none_or(|m| k >= m) && hard.1.is_none_or(|m| k < m), head: &|k| self.date_head(&shown, k) })
     }
     /// The periods that a request asks for, with their time zone and offset.
     pub fn periods(&self, body: &Value) -> Res<Periods> {
@@ -409,7 +433,7 @@ impl Agg<'_> {
         if i == 5 { let p = of(5); let end = p.floor(high); while keys.last().is_some_and(|k| *k < end) { match p.next(keys[keys.len() - 1]) { Some(n) => keys.push(n), None => break } } }
         let by = STEPS[i].3.iter().copied().find(|n| keys.len().div_ceil(*n) <= target).unwrap_or(1);
         let keys: Vec<i64> = keys.into_iter().step_by(by).collect();
-        let mut groups = self.grouped(&w, &|v| { let v = v as i64; let p = of(i).floor(v); keys[keys.partition_point(|k| *k <= p).max(1) - 1] }, &|_| true)?;
+        let mut groups = self.grouped(&w, &|v| { let v = v as i64; let p = of(i).floor(v); keys[keys.partition_point(|k| *k <= p).max(1) - 1] }, &|_| true, None)?;
         let mut buckets = vec![];
         for k in &keys { buckets.push((String::new(), self.bucket_of(self.date_head(&shown, *k), &groups.remove(k).unwrap_or_else(|| nothing_like(self.docs)))?)) }
         let mut out = self.list(json!({}), buckets, false)?;

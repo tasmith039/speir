@@ -10,7 +10,8 @@ from server import Server
 R = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
 WORDS = 'budget contract invoice lunch merger payroll picnic report salary travel'.split()
 PEOPLE = ['ann', 'bob', 'cat', 'dan']
-MAPPING = {'mappings': {'properties': {'title': {'type': 'text'}, 'readers': {'type': 'keyword'}, 'team': {'type': 'keyword'}, 'size': {'type': 'integer'}, 'sent': {'type': 'date'}, 'parts': {'type': 'nested', 'properties': {'k': {'type': 'keyword'}, 'n': {'type': 'integer'}}}, 'typed': {'type': 'completion'}}}}
+MAPPING = {'mappings': {'properties': {'title': {'type': 'text'}, 'readers': {'type': 'keyword'}, 'team': {'type': 'keyword'}, 'size': {'type': 'integer'}, 'sent': {'type': 'date'}, 'parts': {'type': 'nested', 'properties': {'k': {'type': 'keyword'}, 'n': {'type': 'integer'}, 'at': {'type': 'geo_point'}}}, 'typed': {'type': 'completion'},
+    'at': {'type': 'geo_point'}, 'area': {'type': 'geo_shape'}, 'ip': {'type': 'ip'}, 'span': {'type': 'integer_range'}, 'days': {'type': 'date_range'}}}}
 ADMIN = 'Basic ' + base64.b64encode(b'elastic:secret').decode()
 
 
@@ -39,7 +40,9 @@ def apart(a, b, at=''):
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b): return next((apart(x, y, f'{at}/{i}') for i, (x, y) in enumerate(zip(a, b)) if x != y), None)
     return at, a, b
 
-def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5)} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS)}
+def spot(): return {'lat': round(R.uniform(45, 55), 3), 'lon': round(R.uniform(0, 10), 3)}
+def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5), 'at': spot()} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS),
+    'at': spot(), 'area': 'BBOX (%d, %d, 55, 45)' % (low := R.randint(0, 5), low + R.randint(1, 5)), 'ip': f'10.0.{R.randint(0, 3)}.{R.randint(0, 9)}', 'span': {'gte': (low := R.randint(0, 40)), 'lte': low + R.randint(0, 9)}, 'days': {'gte': f'2026-0{R.randint(1, 4)}', 'lte': f'2026-0{R.randint(5, 9)}'}}
 
 def queries():
     word = R.choice(WORDS)
@@ -76,6 +79,16 @@ def queries():
         yield 'POST', '_search', {'size': 0, 'query': q, 'aggs': {k: {k: v, 'aggs': {'most': {'max': on('size')}, 'hits': hits if k != 'global' else {'top_hits': {'sort': by}}}} for k, v in groups.items()}}
     yield 'POST', '_search?typed_keys=true', {'size': 0, 'query': {'term': {'readers': 'bob'}}, 'aggs': {'p': {'nested': {'path': 'parts'}, 'aggs': {k: {t: on('parts.k', min_doc_count=m, **more), 'aggs': {'back': {'reverse_nested': {}, 'aggs': {'who': {'terms': on('readers', min_doc_count=0)}}}, 'top': {'top_hits': {'sort': [{'parts.n': 'asc'}], 'size': 1}}} if t != 'terms' else {}} for k, t, m, more in (('a', 'terms', 0, {}), ('b', 'significant_terms', 1, {'percentage': {}}))}},
                                                                          'months': {'date_histogram': on('sent', calendar_interval='month'), 'aggs': {'n': {'sum': on('size')}, 'd': {'derivative': {'buckets_path': 'n'}}, 'all': {'cumulative_sum': {'buckets_path': '_count'}}, 'b': {'bucket_sort': {'sort': [{'n': 'desc'}], 'size': 4}}}}, 'best': {'max_bucket': {'buckets_path': 'months>n'}}}}
+    # Places, ranges and addresses.
+    here, box = spot(), {'top': 53, 'left': 2, 'bottom': 47, 'right': 8}; close = {'geo_distance': {'distance': '300km', 'parts.at': here}}
+    for q in ({'geo_distance': {'distance': '200km', 'at': here}}, {'geo_bounding_box': {'at': box}}, {'geo_shape': {'area': {'shape': 'BBOX (1, 3, 52, 47)', 'relation': R.choice(['intersects', 'disjoint', 'within', 'contains'])}}}, {'geo_shape': {'at': {'shape': 'POLYGON ((2 46, 9 47, 5 54, 2 46))'}}}, {'geo_grid': {'at': {'geotile': '5/16/10'}}}, {'nested': {'path': 'parts', 'query': close, 'inner_hits': {'sort': [{'parts.n': 'asc'}]}}},
+              {'range': {'span': {'gte': 9, 'lte': 20, 'relation': R.choice(['intersects', 'within', 'contains'])}}}, {'term': {'days': '2026-05-01'}}, {'term': {'ip': '10.0.1.0/24'}}, {'range': {'ip': {'gt': '10.0.1.3'}}}, {'exists': {'field': 'area'}}, {'distance_feature': {'field': 'at', 'origin': here, 'pivot': '50km'}}, {'function_score': {'gauss': {'at': {'origin': here, 'scale': '90km'}}}}):
+        yield 'POST', '_search', {'size': 400, 'query': q, 'sort': [{'_geo_distance': {'parts.at': here, 'nested': {'path': 'parts', 'filter': close}}}, {'_geo_distance': {'at': [here, spot()], 'mode': 'avg', 'order': 'desc'}}, 'number'], 'fields': ['at', 'area', 'ip', 'span', 'days', 'parts.at'], 'docvalue_fields': ['at', 'span', 'ip']}
+    most = {'aggs': {'most': {'max': on('size')}, 'mid': {'geo_centroid': on('at')}}}
+    groups = {'geohash_grid': on('at', precision=3), 'geotile_grid': on('at', precision=5, bounds=box), 'geo_distance': on('at', origin=here, unit='km', ranges=[{'to': 200}, {'from': 200}]), 'ip_range': on('ip', ranges=[{'mask': '10.0.1.0/24'}, {'from': '10.0.2.0'}]), 'ip_prefix': on('ip', prefix_length=24, min_doc_count=1), 'terms': on('ip', min_doc_count=0, size=50),
+              'histogram': on('span', interval=10), 'date_histogram': on('days', calendar_interval='month'), 'composite': {'sources': [{'t': {'geotile_grid': on('at', precision=6)}}, {'ip': {'terms': on('ip')}}], 'size': 30}, 'missing': on('span')}
+    for q in ({'match_all': {}}, {'match': {'title': word}}):
+        yield 'POST', '_search', {'size': 0, 'query': q, 'aggs': {**{k: {k: v, **most} for k, v in groups.items()}, 'box': {'geo_bounds': on('at')}, 'boxes': {'geo_bounds': on('area')}, 'mid': {'geo_centroid': on('at')}, 'spans': {'value_count': on('span')}, 'ips': {'cardinality': on('ip')}, 'inner': {'nested': {'path': 'parts'}, 'aggs': {'g': {'geohash_grid': on('parts.at', precision=2)}, 'b': {'geo_bounds': on('parts.at')}}}}}
     yield 'GET', f'_search?q=title:{word}&sort=number&size=400', None
     yield 'POST', '_validate/query?explain=true', {'query': {'match': {'title': word}}}
 

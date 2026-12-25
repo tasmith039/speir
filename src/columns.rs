@@ -19,8 +19,18 @@ impl<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'static> N
     fn rows(&self, d: DocId) -> Range<u32> { match &self.starts { None => self.column.index.value_row_ids(d), Some(s) => s[d as usize]..s[d as usize + 1] } }
     pub fn of(&self, d: DocId) -> impl Iterator<Item = T> + '_ { self.rows(d).map(|r| self.column.values.get_val(r)) }
     pub fn first(&self, d: DocId) -> Option<T> { self.of(d).next() }
+    /// Something worked out from each value, instead of the value.
+    pub fn through<U: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'static>(&self, of: impl Fn(T) -> U + Send + Sync + 'static) -> Nums<U> { Nums { column: Column { index: self.column.index.clone(), values: Arc::new(Through { values: self.column.values.clone(), of }) }, starts: self.starts.clone() } }
     /// Whether one can have several.
     pub fn many(&self) -> bool { self.starts.is_some() || self.column.get_cardinality().is_multivalue() }
+}
+struct Through<T, F> { values: Arc<dyn ColumnValues<T>>, of: F }
+impl<T: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'static, U: PartialOrd + Copy + Default + std::fmt::Debug + Send + Sync + 'static, F: Fn(T) -> U + Send + Sync + 'static> ColumnValues<U> for Through<T, F> {
+    fn get_val(&self, row: u32) -> U { (self.of)(self.values.get_val(row)) }
+    // Nobody asks for these: only counting goes through here.
+    fn min_value(&self) -> U { U::default() }
+    fn max_value(&self) -> U { U::default() }
+    fn num_vals(&self) -> u32 { self.values.num_vals() }
 }
 /// The decimals of a `scaled_float` field, which are whole numbers of steps. Elasticsearch multiplies those by the size of a step,
 /// so 328 steps of 0.01 are 3.2800000000000002 there, though 3.28 is what's stored.

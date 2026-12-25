@@ -1,4 +1,5 @@
 //! `composite`: a bucket for each combination of values, a page at a time. Also has the combinations of `multi_terms`.
+use super::places::Cells;
 use super::values::{Coded, Col, Family, One, Shown, Vals};
 use super::*;
 use crate::dates;
@@ -7,6 +8,7 @@ use crate::numbers::java_number;
 use crate::zones::Periods;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The combinations of values that records have, numbered in the order they first come up.
 #[derive(Default)]
@@ -51,7 +53,7 @@ fn codes(cols: &[(&Vals, Family)], d: u32, lists: &mut [Vec<u64>]) {
             Col::Int(c, scale) => out.extend(c.of(d).map(|v| if *family == Family::Float { Coded::of(scale.float(v)).0 } else { scale.of(v) as u64 })),
             Col::Float(c) => out.extend(c.of(d).map(|v| Coded::of(v).0)),
             Col::Same(one) => out.push(of(one)),
-            Col::Empty => {}
+            Col::Spans(_) | Col::Empty => {}
         }
         if out.is_empty() && let Some(m) = &col.missing { out.push(of(m)) }
         if out.len() > 1 { let mut n = 0; while n < out.len() { if out[..n].contains(&out[n]) { out.remove(n); } else { n += 1 } } }
@@ -66,7 +68,7 @@ fn each_of<T: Copy>(lists: &[Vec<T>], f: &mut impl FnMut(&[T])) {
     go(lists, &mut Vec::with_capacity(lists.len()), f)
 }
 
-enum What { Terms, Even(f64), Dates(Periods) }
+enum What { Terms, Even(f64), Dates(Periods), Tiles(Arc<Cells>) }
 struct Source<'a> { name: &'a str, cols: Vec<Vals>, family: Family, what: What, desc: bool,
     /// Where records without a value come, if they are wanted: before the others or after them.
     without: Option<u8>,
@@ -83,20 +85,23 @@ fn code(rank: u8, value: u64, desc: bool) -> u128 { u128::from(rank) << 64 | u12
 fn int_code(v: i64) -> u64 { v as u64 ^ (1 << 63) }
 
 impl Source<'_> {
-    fn of_int(&self, v: f64, whole: i64) -> u64 { match &self.what { What::Terms if self.family == Family::Float => Coded::of(v).0, What::Terms => int_code(whole), What::Even(step) => Coded::of((v / step).floor() * step).0, What::Dates(p) => int_code(p.floor(whole)) } }
+    fn of_int(&self, v: f64, whole: i64) -> u64 { match &self.what { What::Terms if self.family == Family::Float => Coded::of(v).0, What::Terms => int_code(whole), What::Even(step) => Coded::of((v / step).floor() * step).0, What::Dates(p) => int_code(p.floor(whole)), What::Tiles(_) => int_code(whole) } }
     fn codes(&self, segment: usize, d: u32, out: &mut Vec<u128>) {
         out.clear();
+        let mut beyond = false;
         let mut add = |v: u64| out.push(code(1, v, self.desc));
         match &*self.cols[segment].col {
             Col::Text(c) => c.of(d).for_each(|o| add(o * 2 + 1)),
+            Col::Int(c, _) if let What::Tiles(cells) = &self.what => { let many = c.many(); c.of(d).for_each(|v| if cells.wants(v) { add(int_code(v)) } else { beyond = many }) }
             Col::Int(c, scale) => c.of(d).for_each(|v| add(self.of_int(scale.float(v), scale.of(v)))),
             Col::Float(c) => c.of(d).for_each(|v| add(self.of_int(v, v as i64))),
             Col::Same(_) => add(3),
-            Col::Empty => {}
+            Col::Spans(_) | Col::Empty => {}
         }
         // One that's there twice counts once.
         if out.len() > 1 { out.sort_unstable(); out.dedup() }
-        if out.is_empty() && let Some(rank) = self.without { out.push(code(rank, 0, false)) }
+        // (Outside the bounds is only without a value for Elasticsearch when no record has several.)
+        if out.is_empty() && !beyond && let Some(rank) = self.without { out.push(code(rank, 0, false)) }
     }
     fn place(&self, segment: usize, c: u128) -> Res<Place> {
         let (rank, v) = ((c >> 64) as u8, if self.desc { !(c as u64) } else { c as u64 });
@@ -123,6 +128,7 @@ impl Source<'_> {
     fn json(&self, p: &Place) -> Value {
         match (&p.one, &self.shown) {
             (None, _) => Value::Null,
+            (Some(One::Int(n)), _) if let What::Tiles(cells) = &self.what => json!(cells.name(*n)),
             (Some(one), Some(s)) if !matches!(one, One::Text(_)) => match s { Shown::Bool => json!(one.as_f64() != 0.0), s => json!(s.text(one.as_f64())) },
             (Some(one), _) => one.json(self.family),
         }
@@ -137,6 +143,7 @@ impl Source<'_> {
         let text = || v.as_str().map_or_else(|| v.to_string(), str::to_string);
         let number = || values::number(v).ok_or_else(|| bad(format!("For input string: \"{}\"", text())));
         let one = match &self.what {
+            What::Tiles(cells) => One::Int(cells.read(&text()).map_err(|e| bad(e.reason))?),
             _ if self.family == Family::Ip => One::Text(crate::ip::word(crate::ip::parse(&text()).map_err(|e| bad(e.reason))?)),
             _ if self.family == Family::Text => One::Text(v.as_str().ok_or_else(|| bad(format!("invalid value, expected string, got {v}")))?.into()),
             What::Even(step) => One::float((number()? / step).floor() * step),
@@ -158,25 +165,29 @@ impl Agg<'_> {
         let only = |v: &'b Value| v.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()).ok_or_else(bad);
         let (name, def) = only(one)?;
         let (kind, body) = only(def)?;
-        let of = Agg { over: self.over, name: self.name, kind: match kind.as_str() { "terms" => "terms", "histogram" => "histogram", "date_histogram" => "date_histogram", "geotile_grid" => return Err(EsError::unsupported("[geotile_grid] in [composite]")), _ => return Err(EsError::parse(format!("invalid source type: {kind}"))) }, body, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), says: Cell::new("") };
+        let of = Agg { over: self.over, name: self.name, kind: match kind.as_str() { "terms" => "terms", "histogram" => "histogram", "date_histogram" => "date_histogram", "geotile_grid" => "geotile_grid", _ => return Err(EsError::parse(format!("invalid source type: {kind}"))) }, body, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), says: Cell::new("") };
         const ANY: [&str; 6] = ["field", "missing_bucket", "missing_order", "order", "script", "value_type"];
         let o = body.as_object().ok_or_else(bad)?;
-        let more: &[&str] = match of.kind { "histogram" => &["interval"], "date_histogram" => &["calendar_interval", "fixed_interval", "format", "time_zone", "offset"], _ => &[] };
+        let more: &[&str] = match of.kind { "histogram" => &["interval"], "date_histogram" => &["calendar_interval", "fixed_interval", "format", "time_zone", "offset"], "geotile_grid" => &["precision", "bounds"], _ => &[] };
         if let Some(k) = o.keys().find(|k| !ANY.contains(&k.as_str()) && !more.contains(&k.as_str())) { return Err(EsError::parse(format!("[{kind}] unknown field [{k}]"))) }
         let desc = match o.get("order").map(|d| d.as_str().unwrap_or_default().to_lowercase()).as_deref() { None | Some("asc") => false, Some("desc") => true, Some(d) => return Err(EsError::parse(format!("Unknown order direction [{d}]"))) };
         let wanted = of.yes("missing_bucket")?;
         let place = match o.get("missing_order").map(|d| d.as_str().unwrap_or_default().to_lowercase()).as_deref() { None | Some("default") => if desc { 2 } else { 0 }, Some("first") => 0, Some("last") => 2, Some(d) => return Err(EsError::parse(format!("Unknown missing order [{d}]"))) };
         if o.contains_key("missing_order") && !wanted && o["missing_order"] != "default" { return Err(EsError::bad("missingOrder can only be set if missingBucket is true")) }
-        let w = if of.kind == "terms" { of.fields(body)? } else { of.number_fields(body)? };
+        let w = if ["terms", "geotile_grid"].contains(&of.kind) { of.fields(body)? } else { of.number_fields(body)? };
+        if let Some(f) = w.fields.iter().flatten().find(|f| matches!(f.ty, Type::Range(_))) && of.kind != "terms" { return Err(of.wrong(f)) }
         let family = of.family(&w)?;
         if w.fields.iter().flatten().any(|f| (f.kind() == crate::mapping::Kind::Float) != (family == Family::Float)) { return Err(EsError::unsupported(format!("[composite] on [{}], which has whole numbers in one index and fractions in another", body["field"].as_str().unwrap_or_default()))) }
         let what = match of.kind {
             "terms" => What::Terms,
+            "geotile_grid" => What::Tiles(Arc::new(Cells::parse(true, body)?)),
             "histogram" => What::Even(of.number("interval")?.filter(|i| *i > 0.0).ok_or_else(|| EsError::bad(format!("[interval] must be greater than 0 for [histogram] source [{name}]")))?),
             _ => What::Dates(of.periods(body)?),
         };
         let shown = if w.fields.iter().flatten().any(|f| f.ty == Type::Bool) { Some(Shown::Bool) } else if o.get("format").is_some_and(|f| !f.is_null()) { of.shown(&w, values::Lead::FirstMapped)? } else { None };
-        Ok(Source { name, cols: of.columns(&w)?, family, what, desc, without: wanted.then_some(place), shown, fields: w.fields })
+        let mut cols = of.columns(&w)?;
+        if let What::Tiles(cells) = &what { cols = cells.columns(cols) }
+        Ok(Source { name, cols, family, what, desc, without: wanted.then_some(place), shown, fields: w.fields })
     }
     pub fn composite(&self) -> Res<Value> {
         self.check(&["sources", "size", "after"])?;

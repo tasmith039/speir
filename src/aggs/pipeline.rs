@@ -163,6 +163,9 @@ fn number_of(agg: &Value, name: &str, path: &[&str]) -> Res<Option<f64>> {
     let no = || EsError::bad(format!("path not supported for [{name}]: [{}]", path.join(", ")));
     match path {
         [] | ["value"] => agg.get("value").map(|v| Some(null(v))).ok_or_else(|| if path.is_empty() { not_a_number("InternalStats", name) } else { no() }),
+        [k @ ("lat" | "lon")] if let Some(p) = agg.get("location") => Ok(Some(null(&p[k]))),
+        [k @ ("top" | "left")] if let Some(b) = agg.get("bounds") => Ok(Some(null(&b["top_left"][if *k == "top" { "lat" } else { "lon" }]))),
+        [k @ ("bottom" | "right")] if let Some(b) = agg.get("bounds") => Ok(Some(null(&b["bottom_right"][if *k == "bottom" { "lat" } else { "lon" }]))),
         [k] if agg.get("top").is_some() => Ok(Some(null(&agg["top"][0]["metrics"][k]))),
         [k] if k.starts_with("std_") && agg.get("std_deviation_bounds").is_some() && agg.get(k).is_none() => Ok(Some(null(&agg["std_deviation_bounds"][&k[4..]]))),
         [k] => agg.get(k).map(|v| Some(null(v))).ok_or_else(no),
@@ -209,7 +212,7 @@ fn check_in(spec: &Value, parent: Option<&Def>) -> Res<()> {
     }
     Ok(())
 }
-const MULTI: [&str; 14] = ["terms", "multi_terms", "rare_terms", "significant_terms", "significant_text", "composite", "range", "date_range", "ip_range", "ip_prefix", "histogram", "date_histogram", "auto_date_histogram", "filters"];
+const MULTI: [&str; 17] = ["geo_distance", "geohash_grid", "geotile_grid", "terms", "multi_terms", "rare_terms", "significant_terms", "significant_text", "composite", "range", "date_range", "ip_range", "ip_prefix", "histogram", "date_histogram", "auto_date_histogram", "filters"];
 
 /// Each one after those that it needs.
 fn in_order<'p, 'a>(spec: &Map<String, Value>, pipes: &'p [Pipe<'a>]) -> Res<Vec<&'p Pipe<'a>>> {

@@ -119,7 +119,7 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
     let total: u64 = docs.iter().map(|d| d.len() as u64).sum();
     if limit == 0 && total > 0 { return Err(EsError::bad("numHits must be > 0; please use TotalHitCountCollectorManager if you just need the total hit count")) }
 
-    let sorts = each(of, spans, |c, _| parse_sort(o.get("sort"), &c.at.index.name, &c.at.mapping, path))?;
+    let sorts = each(of, spans, |c, _| parse_sort(o.get("sort"), c.ctx, path))?;
     let by_score = sorts.first().is_none_or(Vec::is_empty);
     let show_score = by_score || yes("track_scores");
     if by_score && around.and_then(|a| a.get("rescore")).is_some_and(|r| !r.is_null()) { return Err(EsError::unsupported("[top_hits] by score together with [rescore]")) }
@@ -177,11 +177,11 @@ pub fn top_by(of: &[Counted], sort: &Value, size: usize, docs: &Matches, spans: 
             if f.kind() == Kind::Keyword || matches!(f.ty, Type::Text { .. }) { return Err(EsError::bad(format!("error building sort for field [{name}] of type [{}] in index [{index}]: only supported on numeric fields", f.type_name()))) }
             if let Some(p) = &f.nested { return Err(EsError::new(400, "query_shard_exception", format!("it is mandatory to set the [nested] context on the nested sort field: [{p}.{}].", name.rsplit('.').next().unwrap_or(name)))) }
         }
-        let mut s = sort_fields(Some(sort), index, &c.at.mapping, None)?;
+        let mut s = sort_fields(Some(sort), c.ctx, None)?;
         if let Some(s) = s.first() && matches!(s.out, Out::Text | Out::Ip) { return Err(EsError::unsupported(format!("[top_metrics] sorted by [{name}]"))) }
         if s.len() != 1 { return Err(EsError::parse("[sort] must contain exactly one sort")) }
         if let By::Doc = s[0].by { return Err(EsError::unsupported("[top_metrics] sorted by [_doc]")) }
-        if level.path().is_some() { if let By::Number(..) = s[0].by { s[0].by = By::Nothing } }
+        if level.path().is_some() { if let By::Number(..) | By::Far(_) = s[0].by { s[0].by = By::Nothing } }
         Ok(s)
     })?;
     let mut n = 0;

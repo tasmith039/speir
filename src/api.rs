@@ -502,6 +502,7 @@ impl Engine {
         // Read the whole request before changing anything, so a malformed one does nothing.
         let mut ops = vec![];
         let mut lines = body.split(|b| *b == b'\n').enumerate().filter(|(_, l)| !l.iter().all(u8::is_ascii_whitespace));
+        let mut cut = false;
         while let Some((n, line)) = lines.next() {
             let bad = |why: &str| EsError::bad(format!("Malformed action/metadata line [{}], {why}", n + 1));
             let head: Value = serde_json::from_slice(line).map_err(|e| bad(&e.to_string()))?;
@@ -515,7 +516,8 @@ impl Engine {
             let pipeline = match &meta["pipeline"] { Value::Null => p.get("pipeline").map(str::to_string), Value::String(s) => Some(s.clone()), _ => return Err(bad("[pipeline] must be a string")) };
             if action == "update" && pipeline.is_some() { return Err(bad("Speir doesn't support [pipeline] with update")) }
             let body = if action == "delete" { Value::Null } else {
-                let (n, line) = lines.next().ok_or_else(|| bad("the record is missing"))?;
+                // (Elasticsearch leaves out a last one without a record.)
+                let Some((n, line)) = lines.next() else { cut = true; break };
                 serde_json::from_slice(line).map_err(|e| EsError::bad(format!("line {} isn't valid JSON: {e}", n + 1)))?
             };
             let id = id.or_else(|| Some(self.new_id()));
@@ -526,7 +528,7 @@ impl Engine {
             let shown = if action != "update" { None } else { body.get("_source").or(meta.get("_source")).cloned().or(p.source()).map(|s| Shown::parse(Some(&s), None)).transpose()?.filter(|s| !s.source.off) };
             ops.push(Op { action, index, need_alias, id, pipeline, routing, if_seq, shown, body });
         }
-        if ops.is_empty() { return Err(EsError::parse("request body is required")) }
+        if ops.is_empty() { return Err(if cut { EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no requests added;") } else { EsError::parse("request body is required") }) }
         let mut targets: BTreeMap<(String, bool), Res<Target>> = BTreeMap::new();
         for op in &ops {
             // A delete doesn't create an index.

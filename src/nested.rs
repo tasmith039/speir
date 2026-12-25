@@ -3,6 +3,7 @@
 //! Elasticsearch stores each object as a hidden record. Here a field inside a nested object is a normal field with a
 //! companion that says which object each value came from. The index first finds records that meet every condition
 //! somewhere, then each of those is checked object by object.
+use crate::look::{Look, See};
 use std::ops::Bound;
 use std::sync::Arc;
 use tantivy::columnar::{Column, StrColumn, TermOrdHit};
@@ -31,6 +32,9 @@ pub enum Test {
     Not(Box<Test>),
     /// What an object that passes scores. The rest score nothing.
     Worth(Box<Test>, f32),
+    /// Something that looks at the values itself, given the column that says which object each is from. What it finds is
+    /// multiplied by the number.
+    Look(Arc<dyn Look>, String, f32),
 }
 
 /// What a record scores for the objects that match.
@@ -115,6 +119,7 @@ enum Check {
     AtLeast(usize, Vec<Check>),
     Not(Box<Check>),
     Worth(Box<Check>, f32),
+    Look(Box<dyn See>, Column<i64>, f32),
 }
 fn within<T: PartialOrd>(v: T, ranges: &[(Bound<T>, Bound<T>)]) -> bool {
     ranges.iter().any(|(low, high)| (match low { Bound::Included(x) => v >= *x, Bound::Excluded(x) => v > *x, Bound::Unbounded => true }) && (match high { Bound::Included(x) => v <= *x, Bound::Excluded(x) => v < *x, Bound::Unbounded => true }))
@@ -155,6 +160,7 @@ impl Check {
             Test::Every(t) => Check::Every(all(t)?),
             Test::AtLeast(n, t) => Check::AtLeast(*n, all(t)?),
             Test::Not(t) => Check::Not(Box::new(Check::open(t, reader)?)),
+            Test::Look(look, objects, times) => match (look.open(reader)?, fast.column_opt(objects)?) { (Some(see), Some(o)) => Check::Look(see, o, *times), _ => Check::Never },
             Test::Worth(t, score) => Check::Worth(Box::new(Check::open(t, reader)?), *score),
         })
     }
@@ -171,14 +177,17 @@ impl Check {
             Check::AtLeast(n, c) => c.iter().filter(|c| c.passes(doc, object)).count() >= *n,
             Check::Not(c) => !c.passes(doc, object),
             Check::Worth(c, _) => c.passes(doc, object),
+            Check::Look(..) => self.seen(doc, object).is_some(),
         }
     }
+    fn seen(&self, doc: DocId, object: i64) -> Option<f64> { let Check::Look(see, objects, _) = self else { return None }; see.see(doc, &|i| objects.values_for_doc(doc).nth(i) == Some(object)) }
     /// What an object scores, or `None` if it doesn't pass.
     fn score(&self, doc: DocId, object: i64, boost: f32) -> Option<f64> {
         match self {
             Check::Every(c) => c.iter().map(|c| c.score(doc, object, boost)).sum(),
             Check::AtLeast(n, c) => { let found: Vec<f64> = c.iter().filter_map(|c| c.score(doc, object, boost)).collect(); (found.len() >= *n).then(|| found.iter().sum()) }
             Check::Worth(c, score) => c.passes(doc, object).then_some((*score * boost) as f64),
+            Check::Look(_, _, times) => self.seen(doc, object).map(|s| f64::from((f64::from(*times * boost) * s) as f32)),
             other => other.passes(doc, object).then_some(0.0),
         }
     }

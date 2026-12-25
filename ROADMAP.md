@@ -8,22 +8,22 @@ Elasticsearch has a public set of REST tests: requests, each with the answer to 
 
 | Area | Tests | Same answer | Refused, with a clear error | Other error |
 | --- | --- | --- | --- | --- |
-| Searching | 653 | 179 | 465 | 9 |
-| Counting (aggregations) | 641 | 325 | 310 | 6 |
-| Records | 188 | 78 | 99 | 11 |
-| Indexes, fields and aliases | 480 | 182 | 276 | 22 |
+| Searching | 653 | 239 | 404 | 10 |
+| Counting (aggregations) | 641 | 413 | 222 | 6 |
+| Records | 188 | 80 | 95 | 13 |
+| Indexes, fields and aliases | 480 | 183 | 275 | 22 |
 | Analyzers and languages | 161 | 102 | 56 | 3 |
 | Synonym sets, scripts and pipelines | 77 | 57 | 17 | 3 |
 | Vectors | 485 | 6 | 474 | 5 |
-| **All** | **2,685** | **929 (35%)** | **1,697** | **59** |
+| **All** | **2,685** | **1,080 (40%)** | **1,543** | **62** |
 
-**35% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 427 of them are refused for the vector field they make first. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 823 of 850 and refuses the other 27, four of which Elasticsearch refuses too.
+**40% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 427 of them are refused for the vector field they make first. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 991 of 1,017 and refuses the other 26, five of which Elasticsearch refuses too.
 
 The last column is differences that are known: 9 tests want a record not to be found with the wrong `routing` in an index of several shards, of which Speir has one. 4 delete indexes by a pattern, which Elasticsearch only allows with a setting that the tests turn on. 5 expect a list of 128 or more decimals to become a vector. 3 want an index to be made with synonyms it can't use, and then not to work. 2 expect words that are equally significant in another order, and 1 counts a record that was replaced as if it were still there. The others are errors with another wording, or numbers about the server. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
 
 ## The steps
 
-The last column counts the tests that ask for nothing beyond that step and the ones before it. It's a forecast of how many could pass, from reading what each test uses. It's too high: 1,320 were forecast for the last finished step, and there are 929, because tests also want details that don't show from reading them.
+The last column counts the tests that ask for nothing beyond that step and the ones before it. It's a forecast of how many could pass, from reading what each test uses. It's too high: 1,633 were forecast for the last finished step, and there are 1,080, because tests also want details that don't show from reading them.
 
 | | Step | What it adds | Work | Tests |
 | --- | --- | --- | --- | --- |
@@ -33,12 +33,12 @@ The last column counts the tests that ask for nothing beyond that step and the o
 | ✓ | **Languages and synonyms** | Analyzers for 35 languages, synonyms and their API, n-grams, `html_strip`, 12 tokenizers and most token filters | done | |
 | ✓ | **Several indexes, aliases and templates** | One search over several indexes or `logs-*`, aliases (to swap in a rebuilt index without a pause), index and component templates | done | |
 | ✓ | **More counting** | Percentiles, `composite`, `top_hits`, `nested`, `extended_stats`, `date_range`, `significant_terms`, time zones, and those that work on other buckets, such as `derivative` and `bucket_sort` | done | |
-| | Today: **an ordinary app can switch without changes** | | | 929 (35%) |
-| 1 | **Maps, IP addresses and ranges** | `geo_point`, distances, boxes and shapes, `ip`, range fields, map grids | 3 to 4 hours | 1,633 (61%) |
-| 2 | **Vectors** | `dense_vector`, `knn`, combining both kinds of search | 2 to 4 hours | 2,042 (76%) |
-| 3 | **Scripts** | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 3 to 5 hours | 2,191 (82%) |
-| 4 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 2,201 (82%) |
-| | **Everything that fits a small server** | | **9 to 15 hours** | |
+| ✓ | **Maps, IP addresses and ranges** | `geo_point` and `geo_shape`, distances, boxes and shapes, `ip`, range fields, map grids | done | |
+| | Today: **an ordinary app can switch without changes** | | | 1,080 (40%) |
+| 1 | **Vectors** | `dense_vector`, `knn`, combining both kinds of search | 2 to 4 hours | 2,042 (76%) |
+| 2 | **Scripts** | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 3 to 5 hours | 2,191 (82%) |
+| 3 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 2,201 (82%) |
+| | **Everything that fits a small server** | | **6 to 11 hours** | |
 
 The hours are for Claude Code, which [wrote Speir](README.md#built-with-ai), working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Reviewing it and trying it with real apps comes on top.
 

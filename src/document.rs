@@ -83,13 +83,15 @@ impl Parser<'_> {
         let full = join(path, key);
         let child = &node["properties"][key];
         if child["enabled"] == false { return Ok(()) }
-        if let Some(def) = self.m.own(&full).filter(|f| matches!(f.ty, Type::Completion { .. })) { return self.leaf(def, value) }
+        if let Some(def) = self.m.own(&full) { match def.ty { Type::Completion { .. } => return self.leaf(def, value), Type::Point { height } => return self.points(def, value, height), _ => {} } }
         if let Value::Array(items) = value { return items.iter().try_for_each(|v| self.member(key, v, path, node, dynamic)) }
         let m = self.m;
         if let Some(def) = m.own(&full) {
             return match (&def.ty, value) {
                 (Type::Flattened { .. }, _) => self.flattened(def, value),
                 (Type::Binary, _) => Ok(()),
+                (Type::Range(span), _) => self.range(def, span, value),
+                (Type::Shape { .. }, _) => self.shape(def, value),
                 (_, Value::Object(_)) => Err(EsError::doc(format!("failed to parse field [{full}] of type [{}] in document: got an object", def.type_name()))),
                 _ => self.leaf_and_copies(def, value),
             };
@@ -178,14 +180,69 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// The points in a field, each of which can be a list itself. Those in fields of its own see it as a geohash.
+    fn points(&mut self, def: &Arc<FieldDef>, v: &Value, height: bool) -> Res<()> {
+        // A list that starts with a number has to be a point.
+        let sure = v.as_array().is_some_and(|a| a.first().is_some_and(Value::is_number) && a.len() < 4 && (a.len() == 1 || !a.iter().all(Value::is_number)));
+        let mut any = false;
+        for p in crate::geo::points(v, height) {
+            let p = match (p, &def.null_value) {
+                (Ok(Some(p)), _) => p,
+                (Ok(None), None) => continue,
+                (Ok(None), Some(null)) => crate::geo::point(null, true)?,
+                (Err(_), _) if def.ignore_malformed && !sure => { self.ignored.insert(def.path.clone()); continue }
+                (Err(e), _) => return Err(EsError::doc(format!("failed to parse field [{}] of type [geo_point]: {}", def.path, e.reason))),
+            };
+            if p.lat.is_nan() || p.lon.is_nan() || !def.ignore_malformed && !p.valid() { return Err(EsError::doc(format!("failed to parse field [{}] of type [geo_point]: {}", def.path, p.off_the_map(&def.path)))) }
+            let code = if p.valid() { p } else { p.around() }.code();
+            any = true;
+            if let Some(slot) = &def.slot { self.doc.add_i64(self.schema.get_field(slot)?, code); self.present(def)? }
+            self.multi_fields(def, &json!(crate::geo::hash_text(crate::geo::hash_code(code), 12)))?;
+        }
+        if any && !def.copy_to.is_empty() {
+            if !v.is_string() { return Err(EsError::doc(format!("Cannot copy field [{}] to fields [{}]. Copy-to currently only works for value-type fields, not objects.", def.path, def.copy_to.join(", ")))) }
+            self.copies(def, v)?;
+        }
+        Ok(())
+    }
+    fn range(&mut self, def: &Arc<FieldDef>, span: &crate::ranges::Span, v: &Value) -> Res<()> {
+        let Some((low, high)) = span.read(self.m, def, v)? else { return Ok(()) };
+        let (Some(slot), [side]) = (&def.slot, &def.sides[..]) else { return Ok(()) };
+        for (slot, end) in [(slot, low), (side, high)] {
+            let field = self.schema.get_field(slot)?;
+            match span.typed(end) { Typed::Str(s) => self.doc.add_text(field, s), Typed::Int(n) => self.doc.add_i64(field, n), Typed::Float(n) => self.doc.add_f64(field, n) }
+        }
+        self.present(def)
+    }
+    fn shape(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
+        if v.is_null() { return Ok(()) }
+        let parts = match crate::shapes::for_field(def, v) {
+            Ok(parts) => parts,
+            Err(_) if def.ignore_malformed => { self.ignored.insert(def.path.clone()); return Ok(()) }
+            Err(e) => return Err(e),
+        };
+        let (Some(slot), [low, high]) = (&def.slot, &def.sides[..]) else { return Ok(()) };
+        let Some(around) = parts.square() else { return Ok(()) };
+        for (i, piece) in parts.bytes().chunks(crate::places::PIECE).enumerate() {
+            // Each piece has the corners beside it, so that they stay side by side.
+            self.doc.add_bytes(self.schema.get_field(slot)?, &[&[u8::from(i == 0)], piece].concat());
+            for (slot, (row, col)) in [(low, around.low), (high, around.high)] { self.doc.add_i64(self.schema.get_field(slot)?, row << 32 | i64::from(col as i32 as u32)); }
+            self.present(def)?;
+        }
+        Ok(())
+    }
+
     fn leaf_and_copies(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         self.leaf_and_multi_fields(def, v)?;
-        if v.is_null() { return Ok(()) }
+        if v.is_null() { Ok(()) } else { self.copies(def, v) }
+    }
+    fn copies(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         for to in &def.copy_to {
             let parent = to.rsplit_once('.').map(|p| p.0);
             match self.m.own(to).cloned() {
                 Some(target) => {
                     if target.nested.is_some() && target.nested != self.object.as_ref().map(|o| o.0.clone()) { return Err(EsError::doc(format!("[copy_to] from [{}] can't copy to [{to}], in another nested field", def.path))) }
+                    if target.is_special() { return Err(EsError::unsupported(format!("[copy_to] from [{}] to [{to}] of type [{}]", def.path, target.type_name()))) }
                     self.leaf_and_multi_fields(&target, v)?;
                     // The object it's in has a value now.
                     if let Some(p) = parent.filter(|_| target.nested.is_none()) { for (i, _) in p.match_indices('.').chain([(p.len(), "")]) { self.names.insert(p[..i].into()); } }
@@ -201,13 +258,16 @@ impl Parser<'_> {
     }
     fn leaf_and_multi_fields(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         self.leaf(def, v)?;
+        self.multi_fields(def, v)
+    }
+    fn multi_fields(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         let subs = def.path.split('.').fold(&self.m.json, |node, part| &node["properties"][part])["fields"].as_object();
         for sub in subs.into_iter().flat_map(|f| f.keys()) { if let Some(sub) = self.m.own(&format!("{}.{sub}", def.path)) { self.leaf(sub, v)? } }
         Ok(())
     }
 
     fn leaf(&mut self, def: &FieldDef, v: &Value) -> Res<()> {
-        let v = if v.is_null() { let Some(v) = &def.null_value else { return Ok(()) }; v } else { v };
+        let Some(v) = def.or_null(v) else { return Ok(()) };
         if let (Type::Completion { .. }, Some(slot)) = (&def.ty, &def.slot) {
             let words = self.words.entry(slot.clone()).or_default();
             let (new, blank) = crate::complete::entries(&self.m.analyzers, def, v, words.len())?;

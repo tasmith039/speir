@@ -4,7 +4,8 @@ Copyright (c) 2026 the Speir contributors
 Some parts of Speir follow two projects under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
 how it picks the passages for highlighting (src/highlight.rs), which words it suggests (src/suggest.rs), which words
 more_like_this looks for (src/alike.rs), how span queries match (src/spans.rs), how patterns are read (src/regexp.rs),
-which completions a typo finds (src/complete.rs), what a text with synonyms asks for (src/asks.rs), and how text becomes
+which completions a typo finds (src/complete.rs), what a text with synonyms asks for (src/asks.rs), how distances, circles and
+shapes on the map are worked out (src/geo.rs and src/shapes.rs), and how text becomes
 words: the tokenizers, filters, synonyms and languages in src/analysis. The code was written anew in Rust, except
 src/analysis/light.rs, which a script translated from Lucene's Java, and the word lists in src/analysis/lists, which are
 Lucene's.
@@ -20,6 +21,9 @@ From Lucene's own notice: the German, Spanish, Finnish, French, Hungarian, Itali
 stemmers are based on BSD-licensed reference implementations by Jacques Savoy and Ljiljana Dolamic, and the Arabic, Persian,
 Romanian, Bulgarian, Hindi and Bengali stop words are BSD-licensed lists by Jacques Savoy
 (http://members.unine.ch/jacques.savoy/clef/index.html). The stop words of most other languages are Snowball's.
+
+The sines, cosines and arcsines behind the distances follow Lucene's SloppyMath, which comes from jodk by Jeff Hain,
+also under the Apache License 2.0.
 
 Snowball
 The stemmers in src/analysis/snowball were made by the Snowball compiler (https://snowballstem.org), with its runtime in

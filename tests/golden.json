@@ -46558,6 +46558,88 @@ null
 "status": 200,
 "answer": []
 },
+"index: for empty text": {
+"status": 200,
+"answer": true
+},
+"doc: empty text for a number": {
+"status": 201,
+"answer": {
+"_id": "1",
+"_version": 1,
+"result": "created"
+}
+},
+"doc: empty text for an exact number": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"doc: empty text for a date": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"doc: ...what they are": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 1,
+"relation": "eq"
+},
+"max_score": 0.0,
+"hits": [
+{
+"_id": "1",
+"_score": 0.0,
+"_source": {
+"n": "",
+"f": [
+"",
+2
+],
+"ok": " "
+},
+"fields": {
+"f": [
+7.0,
+2.0
+],
+"n.k": [
+""
+],
+"ok": [
+false
+]
+},
+"ignored_field_values": {
+"n": [
+""
+]
+}
+}
+]
+}
+}
+},
+"doc: a bulk that ends too early": {
+"status": 200,
+"answer": {
+"errors": false,
+"items": [
+{
+"index": [
+201,
+"created"
+]
+}
+]
+}
+},
+"doc: a bulk with nothing": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
 "index: synonyms": {
 "status": 200,
 "answer": true
@@ -46567,10 +46649,6 @@ null
 "answer": true
 },
 "index: search_as_you_type field": {
-"status": 200,
-"answer": true
-},
-"index: geo_point field": {
 "status": 200,
 "answer": true
 },
@@ -100969,6 +101047,2903 @@ null
 "answer": {
 "acknowledged": true
 }
+},
+"places: index": {
+"status": 200,
+"answer": true
+},
+"places: records": {
+"status": 200,
+"answer": {
+"errors": false,
+"items": [
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+},
+{
+"index": [
+201,
+"created"
+]
+}
+]
+}
+},
+"places: off the map": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: a point of words": {
+"status": 201,
+"answer": true
+},
+"places: a ring that is open": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: an unknown shape": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: a range the wrong way round": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: a number for a range": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: an unknown end": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: an address of words": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: a network that is none": {
+"status": 400,
+"error": "document_parsing_exception"
+},
+"places: within 1km": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: within 100mi": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: within 1000km": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
+},
+"places: within 9000000": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"hash",
+"pole",
+"tower"
+]
+},
+"places: within 20000km": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"hash",
+"opera",
+"pole",
+"tower",
+"bad"
+]
+},
+"places: within a distance, on a plane": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: within a distance of a geohash": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: any number for a distance": {
+"status": 400,
+"error": "number_format_exception"
+},
+"places: distance of a word": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: box": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
+},
+"places: box around the back": {
+"status": 200,
+"answer": [
+"atoll"
+]
+},
+"places: box in WKT": {
+"status": 200,
+"answer": [
+"bridge"
+]
+},
+"places: box upside down": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"places: box without a side": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"places: polygon": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
+},
+"places: area intersects square": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: at intersects square": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: area intersects large square": {
+"status": 200,
+"answer": [
+"dam",
+"tower"
+]
+},
+"places: at intersects large square": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
+},
+"places: area intersects envelope": {
+"status": 200,
+"answer": [
+"atoll"
+]
+},
+"places: at intersects envelope": {
+"status": 200,
+"answer": [
+"atoll"
+]
+},
+"places: area intersects line": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: at intersects line": {
+"status": 200,
+"answer": []
+},
+"places: area intersects point": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: at intersects point": {
+"status": 200,
+"answer": []
+},
+"places: area intersects circle": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: at intersects circle": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: area within square": {
+"status": 200,
+"answer": []
+},
+"places: at within square": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: area within large square": {
+"status": 200,
+"answer": [
+"dam",
+"tower"
+]
+},
+"places: at within large square": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
+},
+"places: area within envelope": {
+"status": 200,
+"answer": [
+"atoll"
+]
+},
+"places: at within envelope": {
+"status": 200,
+"answer": [
+"atoll"
+]
+},
+"places: area within line": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: at within line": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: area within point": {
+"status": 200,
+"answer": []
+},
+"places: at within point": {
+"status": 200,
+"answer": []
+},
+"places: area within circle": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: at within circle": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: area disjoint square": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"opera",
+"tower"
+]
+},
+"places: at disjoint square": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"opera",
+"pole",
+"tower",
+"bad"
+]
+},
+"places: area disjoint large square": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"opera"
+]
+},
+"places: at disjoint large square": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"opera",
+"pole",
+"bad"
+]
+},
+"places: area disjoint envelope": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"opera",
+"tower"
+]
+},
+"places: at disjoint envelope": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"hash",
+"opera",
+"pole",
+"tower",
+"bad"
+]
+},
+"places: area disjoint line": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"opera"
+]
+},
+"places: at disjoint line": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"hash",
+"opera",
+"pole",
+"tower",
+"bad"
+]
+},
+"places: area disjoint point": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"opera"
+]
+},
+"places: at disjoint point": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"hash",
+"opera",
+"pole",
+"tower",
+"bad"
+]
+},
+"places: area disjoint circle": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"opera"
+]
+},
+"places: at disjoint circle": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"hash",
+"opera",
+"pole",
+"bad"
+]
+},
+"places: area contains square": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: at contains square": {
+"status": 200,
+"answer": []
+},
+"places: area contains large square": {
+"status": 200,
+"answer": []
+},
+"places: at contains large square": {
+"status": 200,
+"answer": []
+},
+"places: area contains envelope": {
+"status": 200,
+"answer": []
+},
+"places: at contains envelope": {
+"status": 200,
+"answer": []
+},
+"places: area contains line": {
+"status": 200,
+"answer": []
+},
+"places: at contains line": {
+"status": 200,
+"answer": []
+},
+"places: area contains point": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: at contains point": {
+"status": 200,
+"answer": []
+},
+"places: area contains circle": {
+"status": 200,
+"answer": []
+},
+"places: at contains circle": {
+"status": 200,
+"answer": []
+},
+"places: cell": {
+"status": 200,
+"answer": [
+"dam",
+"hash"
+]
+},
+"places: tile": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
+},
+"places: hexagon": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: has a place": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"hash",
+"opera",
+"pole",
+"tower",
+"bad"
+]
+},
+"places: has an area": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"opera",
+"tower"
+]
+},
+"places: ignored": {
+"status": 200,
+"answer": [
+"hash"
+]
+},
+"places: a term for a point": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: a match for a shape": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: visited near here": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: scores of points and areas": {
+"status": 200,
+"answer": {
+"total": 2,
+"ranked": [
+[
+"dam",
+4.0
+],
+[
+"hash",
+1.0
+]
+]
+}
+},
+"places: nearer is better": {
+"status": 200,
+"answer": {
+"total": 8,
+"ranked": [
+[
+"dam",
+0.9939442
+],
+[
+"hash",
+0.9922662
+],
+[
+"tower",
+0.1881419
+],
+[
+"pole",
+0.023401933
+],
+[
+"bridge",
+0.011272273
+],
+[
+"bad",
+0.0071331216
+],
+[
+"atoll",
+0.0061889784
+],
+[
+"opera",
+0.005972843
+]
+]
+}
+},
+"places: gauss by distance": {
+"status": 200,
+"answer": {
+"total": 3,
+"ranked": [
+[
+"dam",
+1.0
+],
+[
+"hash",
+1.0
+],
+[
+"tower",
+0.5133773
+]
+]
+}
+},
+"places: exp by distance": {
+"status": 200,
+"answer": {
+"total": 4,
+"ranked": [
+[
+"dam",
+1.0
+],
+[
+"hash",
+1.0
+],
+[
+"tower",
+0.45766348
+],
+[
+"pole",
+0.00048156135
+]
+]
+}
+},
+"places: linear by distance": {
+"status": 200,
+"answer": {
+"total": 3,
+"ranked": [
+[
+"dam",
+1.0
+],
+[
+"hash",
+1.0
+],
+[
+"tower",
+0.48818353
+]
+]
+}
+},
+"places: sort by distance": {
+"status": 200,
+"answer": [
+[
+"dam",
+[
+0.6092668318177428,
+"dam"
+]
+],
+[
+"hash",
+[
+0.7794069905713333,
+"hash"
+]
+],
+[
+"tower",
+[
+431.5137149462932,
+"tower"
+]
+],
+[
+"pole",
+[
+4173.151359136011,
+"pole"
+]
+],
+[
+"bridge",
+[
+8771.325069458037,
+"bridge"
+]
+],
+[
+"bad",
+[
+13919.107629843036,
+null
+]
+],
+[
+"atoll",
+[
+16057.755928037319,
+"atoll"
+]
+],
+[
+"opera",
+[
+16642.444774156094,
+"opera"
+]
+],
+[
+"nowhere",
+[
+"Infinity",
+"nowhere"
+]
+]
+]
+},
+"places: farthest first, from two": {
+"status": 200,
+"answer": [
+[
+"nowhere",
+[
+"Infinity",
+"nowhere"
+]
+],
+[
+"bridge",
+[
+10128787.118339878,
+"bridge"
+]
+],
+[
+"bad",
+[
+9047845.572025158,
+null
+]
+],
+[
+"pole",
+[
+4173152.8909563106,
+"pole"
+]
+],
+[
+"atoll",
+[
+3499262.1156354006,
+"atoll"
+]
+],
+[
+"tower",
+[
+431584.57314627775,
+"tower"
+]
+],
+[
+"opera",
+[
+147635.3829428172,
+"opera"
+]
+],
+[
+"hash",
+[
+779.4069891562599,
+"hash"
+]
+],
+[
+"dam",
+[
+609.2668326852424,
+"dam"
+]
+]
+]
+},
+"places: sort by the nearest visit": {
+"status": 200,
+"answer": [
+[
+"dam",
+[
+1755.1521467190726,
+"dam"
+]
+],
+[
+"tower",
+[
+431186.5356354144,
+"tower"
+]
+],
+[
+"opera",
+[
+16641761.268286282,
+"opera"
+]
+],
+[
+"atoll",
+[
+"Infinity",
+"atoll"
+]
+],
+[
+"bridge",
+[
+"Infinity",
+"bridge"
+]
+],
+[
+"hash",
+[
+"Infinity",
+"hash"
+]
+],
+[
+"nowhere",
+[
+"Infinity",
+"nowhere"
+]
+],
+[
+"pole",
+[
+"Infinity",
+"pole"
+]
+],
+[
+"bad",
+[
+"Infinity",
+null
+]
+]
+]
+},
+"places: sort by visits": {
+"status": 200,
+"answer": [
+[
+"tower",
+[
+9,
+"tower"
+]
+],
+[
+"opera",
+[
+5,
+"opera"
+]
+],
+[
+"dam",
+[
+3,
+"dam"
+]
+],
+[
+"atoll",
+[
+-2147483648,
+"atoll"
+]
+],
+[
+"bridge",
+[
+-2147483648,
+"bridge"
+]
+],
+[
+"hash",
+[
+-2147483648,
+"hash"
+]
+],
+[
+"nowhere",
+[
+-2147483648,
+"nowhere"
+]
+],
+[
+"pole",
+[
+-2147483648,
+"pole"
+]
+],
+[
+"bad",
+[
+-2147483648,
+null
+]
+]
+]
+},
+"places: sort by a point": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: sort by distance to a word": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: open None": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"opera",
+"pole",
+"tower"
+]
+},
+"places: season None": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"tower"
+]
+},
+"places: grade None": {
+"status": 200,
+"answer": [
+"dam",
+"opera",
+"tower"
+]
+},
+"places: net None": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: open within": {
+"status": 200,
+"answer": []
+},
+"places: season within": {
+"status": 200,
+"answer": [
+"atoll"
+]
+},
+"places: grade within": {
+"status": 200,
+"answer": []
+},
+"places: net within": {
+"status": 200,
+"answer": []
+},
+"places: open contains": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"opera",
+"pole",
+"tower"
+]
+},
+"places: season contains": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"tower"
+]
+},
+"places: grade contains": {
+"status": 200,
+"answer": []
+},
+"places: net contains": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: open disjoint": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"places: season disjoint": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"places: grade disjoint": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"places: net disjoint": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"places: open at": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"opera",
+"pole"
+]
+},
+"places: open at a half": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: season has": {
+"status": 200,
+"answer": [
+"atoll",
+"bridge",
+"dam",
+"tower"
+]
+},
+"places: net has": {
+"status": 200,
+"answer": [
+"tower"
+]
+},
+"places: has hours": {
+"status": 200,
+"answer": [
+"bridge",
+"dam",
+"opera",
+"pole",
+"tower"
+]
+},
+"places: hours of words": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: from 10.0.0.5": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: from 10.0.0.0/16": {
+"status": 200,
+"answer": [
+"dam",
+"opera"
+]
+},
+"places: from 2001:db8::/64": {
+"status": 200,
+"answer": [
+"bridge"
+]
+},
+"places: from ::ffff:10.0.0.5": {
+"status": 200,
+"answer": [
+"dam"
+]
+},
+"places: from 10.0.0": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: from a range": {
+"status": 200,
+"answer": [
+"dam",
+"opera",
+"tower"
+]
+},
+"places: from two": {
+"status": 200,
+"answer": [
+"bridge",
+"dam"
+]
+},
+"places: from a pattern": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: sort by address": {
+"status": 200,
+"answer": [
+[
+"bridge",
+[
+"2001:db8::1",
+"bridge"
+]
+],
+[
+"tower",
+[
+"192.168.1.1",
+"tower"
+]
+],
+[
+"opera",
+[
+"10.0.1.200",
+"opera"
+]
+],
+[
+"dam",
+[
+"10.0.1.7",
+"dam"
+]
+],
+[
+"atoll",
+[
+null,
+"atoll"
+]
+],
+[
+"hash",
+[
+null,
+"hash"
+]
+],
+[
+"nowhere",
+[
+null,
+"nowhere"
+]
+],
+[
+"pole",
+[
+null,
+"pole"
+]
+],
+[
+"bad",
+[
+null,
+null
+]
+]
+]
+},
+"places: fields": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 9,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "atoll",
+"_score": null,
+"fields": {
+"area": [
+{
+"coordinates": [
+[
+[
+[
+180.0,
+-18.0
+],
+[
+180.0,
+-16.0
+],
+[
+179.0,
+-16.0
+],
+[
+179.0,
+-18.0
+],
+[
+180.0,
+-18.0
+]
+]
+],
+[
+[
+[
+-180.0,
+-16.0
+],
+[
+-180.0,
+-18.0
+],
+[
+-179.0,
+-18.0
+],
+[
+-179.0,
+-16.0
+],
+[
+-180.0,
+-16.0
+]
+]
+]
+],
+"type": "MultiPolygon"
+}
+],
+"season": [
+{
+"gte": "2024-05-10",
+"lte": "2024-05-10"
+}
+],
+"at": [
+"POINT (179.9 -17.0)",
+"POINT (-179.9 -17.1)"
+]
+},
+"sort": [
+"atoll"
+]
+},
+{
+"_id": "bridge",
+"_score": null,
+"fields": {
+"area": [
+{
+"coordinates": [
+[
+-122.4769,
+37.8078
+],
+[
+-122.4796,
+37.8324
+]
+],
+"type": "LineString"
+}
+],
+"season": [
+{
+"gte": "2024-01-01"
+}
+],
+"from": [
+"2001:db8::1"
+],
+"at": [
+"POINT (-122.4783 37.8199)"
+],
+"net": [
+"2001:db8::/32"
+],
+"open": [
+{
+"gte": 0,
+"lte": 24
+}
+]
+},
+"sort": [
+"bridge"
+]
+},
+{
+"_id": "dam",
+"_score": null,
+"fields": {
+"area": [
+{
+"coordinates": [
+[
+[
+4.79,
+52.269999999999996
+],
+[
+4.989999999999999,
+52.269999999999996
+],
+[
+4.989999999999999,
+52.47
+],
+[
+4.79,
+52.47
+],
+[
+4.79,
+52.269999999999996
+]
+]
+],
+"type": "Polygon"
+}
+],
+"visits": [
+{
+"at": [
+{
+"coordinates": [
+4.88,
+52.36
+],
+"type": "Point"
+}
+],
+"by": [
+"ann"
+],
+"n": [
+3
+]
+},
+{
+"at": [
+{
+"coordinates": [
+2.35,
+48.85
+],
+"type": "Point"
+}
+],
+"by": [
+"bob"
+],
+"n": [
+1
+]
+}
+],
+"at": [
+"POINT (4.8926 52.3731)"
+],
+"grade": [
+{
+"gte": 7.5
+}
+],
+"season": [
+{
+"gte": "2024-04-01",
+"lte": "2024-09-01"
+}
+],
+"from": [
+"10.0.0.5",
+"10.0.1.7"
+],
+"net": [
+"10.0.0.0/24"
+],
+"open": [
+{
+"lt": 17,
+"gte": 9
+}
+]
+},
+"sort": [
+"dam"
+]
+},
+{
+"_id": "hash",
+"_score": null,
+"_ignored": [
+"loose"
+],
+"fields": {
+"at": [
+"POINT (4.888916015625 52.371826171875)"
+]
+},
+"sort": [
+"hash"
+]
+},
+{
+"_id": "nowhere",
+"_score": null,
+"sort": [
+"nowhere"
+]
+},
+{
+"_id": "opera",
+"_score": null,
+"fields": {
+"area": [
+{
+"coordinates": [
+151.2153,
+-33.8568
+],
+"type": "Point"
+}
+],
+"visits": [
+{
+"at": [
+{
+"coordinates": [
+151.2,
+-33.86
+],
+"type": "Point"
+}
+],
+"by": [
+"cat"
+],
+"n": [
+5
+]
+},
+{
+"by": [
+"bob"
+],
+"n": [
+2
+]
+}
+],
+"from": [
+"10.0.1.200"
+],
+"at": [
+"POINT (151.2153 -33.8568)"
+],
+"open": [
+{
+"lt": 20,
+"gt": 8
+}
+],
+"grade": [
+{
+"lt": 10.0,
+"gte": 9.0
+}
+]
+},
+"sort": [
+"opera"
+]
+},
+{
+"_id": "pole",
+"_score": null,
+"fields": {
+"loose": [
+{
+"coordinates": [
+-179.0,
+85.0
+],
+"type": "Point"
+},
+{
+"coordinates": [
+4.0,
+52.0
+],
+"type": "Point"
+}
+],
+"open": [
+{}
+],
+"at": [
+"POINT (5.0 89.9)"
+]
+},
+"sort": [
+"pole"
+]
+},
+{
+"_id": "tower",
+"_score": null,
+"fields": {
+"area": [
+{
+"coordinates": [
+[
+[
+2.2,
+48.8
+],
+[
+2.4,
+48.8
+],
+[
+2.4,
+48.9
+],
+[
+2.2,
+48.9
+],
+[
+2.2,
+48.8
+]
+]
+],
+"type": "Polygon"
+}
+],
+"visits": [
+{
+"at": [
+{
+"coordinates": [
+2.3,
+48.86
+],
+"type": "Point"
+}
+],
+"by": [
+"ann"
+],
+"n": [
+9
+]
+}
+],
+"at": [
+"POINT (2.2945 48.8584)"
+],
+"grade": [
+{
+"lte": 6.5,
+"gt": 3.0
+}
+],
+"season": [
+{
+"lte": "2024-06-15"
+}
+],
+"from": [
+"192.168.1.1"
+],
+"net": [
+{
+"lt": "192.169.0.0",
+"gte": "192.168.0.0"
+}
+],
+"open": [
+{
+"gte": 6,
+"lte": 11
+},
+{
+"gte": 14,
+"lte": 23
+}
+]
+},
+"sort": [
+"tower"
+]
+},
+{
+"_id": "bad",
+"_score": null,
+"fields": {
+"at": [
+"POINT (33.046875 -71.19140625)"
+]
+},
+"sort": [
+null
+]
+}
+]
+}
+}
+},
+"places: fields in WKT": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 9,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "atoll",
+"_score": null,
+"fields": {
+"area": [
+"MULTIPOLYGON (((180.0 -18.0, 180.0 -16.0, 179.0 -16.0, 179.0 -18.0, 180.0 -18.0)),((-180.0 -16.0, -180.0 -18.0, -179.0 -18.0, -179.0 -16.0, -180.0 -16.0)))"
+],
+"season": [
+{
+"gte": "2024",
+"lte": "2024"
+}
+],
+"at": [
+"POINT (179.9 -17.0)",
+"POINT (-179.9 -17.1)"
+]
+},
+"sort": [
+"atoll"
+]
+},
+{
+"_id": "bridge",
+"_score": null,
+"fields": {
+"area": [
+"LINESTRING (-122.4769 37.8078, -122.4796 37.8324)"
+],
+"season": [
+{
+"gte": "2024"
+}
+],
+"at": [
+"POINT (-122.4783 37.8199)"
+]
+},
+"sort": [
+"bridge"
+]
+},
+{
+"_id": "dam",
+"_score": null,
+"fields": {
+"area": [
+"POLYGON ((4.79 52.269999999999996, 4.989999999999999 52.269999999999996, 4.989999999999999 52.47, 4.79 52.47, 4.79 52.269999999999996))"
+],
+"season": [
+{
+"gte": "2024",
+"lte": "2024"
+}
+],
+"at": [
+"POINT (4.8926 52.3731)"
+]
+},
+"sort": [
+"dam"
+]
+},
+{
+"_id": "hash",
+"_score": null,
+"_ignored": [
+"loose"
+],
+"fields": {
+"at": [
+"POINT (4.888916015625 52.371826171875)"
+]
+},
+"sort": [
+"hash"
+]
+},
+{
+"_id": "nowhere",
+"_score": null,
+"sort": [
+"nowhere"
+]
+},
+{
+"_id": "opera",
+"_score": null,
+"fields": {
+"area": [
+"POINT (151.2153 -33.8568)"
+],
+"at": [
+"POINT (151.2153 -33.8568)"
+]
+},
+"sort": [
+"opera"
+]
+},
+{
+"_id": "pole",
+"_score": null,
+"fields": {
+"at": [
+"POINT (5.0 89.9)"
+]
+},
+"sort": [
+"pole"
+]
+},
+{
+"_id": "tower",
+"_score": null,
+"fields": {
+"area": [
+"POLYGON ((2.2 48.8, 2.4 48.8, 2.4 48.9, 2.2 48.9, 2.2 48.8))"
+],
+"season": [
+{
+"lte": "2024"
+}
+],
+"at": [
+"POINT (2.2945 48.8584)"
+]
+},
+"sort": [
+"tower"
+]
+},
+{
+"_id": "bad",
+"_score": null,
+"fields": {
+"at": [
+"POINT (33.046875 -71.19140625)"
+]
+},
+"sort": [
+null
+]
+}
+]
+}
+}
+},
+"places: columns": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"hits": {
+"total": {
+"value": 9,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_id": "atoll",
+"_score": null,
+"fields": {
+"at": [
+"-17.000000034458935, 179.89999995566905",
+"-17.100000036880374, -179.90000003948808"
+],
+"season": [
+{
+"gte": "2024-05-10",
+"lte": "2024-05-10"
+}
+]
+},
+"sort": [
+"atoll"
+]
+},
+{
+"_id": "bridge",
+"_score": null,
+"fields": {
+"at": [
+"37.81989997252822, -122.47830008156598"
+],
+"season": [
+{
+"gte": "2024-01-01",
+"lte": null
+}
+],
+"from": [
+"2001:db8::1"
+],
+"net": [
+{
+"gte": "2001:db8::",
+"lte": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
+}
+],
+"open": [
+{
+"gte": 0,
+"lte": 24
+}
+]
+},
+"sort": [
+"bridge"
+]
+},
+{
+"_id": "dam",
+"_score": null,
+"fields": {
+"at": [
+"52.37309996969998, 4.892599945887923"
+],
+"grade": [
+{
+"gte": 7.5,
+"lte": null
+}
+],
+"season": [
+{
+"gte": "2024-04-01",
+"lte": "2024-09-01"
+}
+],
+"from": [
+"10.0.0.5",
+"10.0.1.7"
+],
+"net": [
+{
+"gte": "10.0.0.0",
+"lte": "10.0.0.255"
+}
+],
+"open": [
+{
+"gte": 9,
+"lte": 16
+}
+]
+},
+"sort": [
+"dam"
+]
+},
+{
+"_id": "hash",
+"_score": null,
+"_ignored": [
+"loose"
+],
+"fields": {
+"at": [
+"52.371826171875, 4.888916015625"
+]
+},
+"sort": [
+"hash"
+]
+},
+{
+"_id": "nowhere",
+"_score": null,
+"sort": [
+"nowhere"
+]
+},
+{
+"_id": "opera",
+"_score": null,
+"fields": {
+"at": [
+"-33.85680003091693, 151.2152999639511"
+],
+"grade": [
+{
+"gte": 9.0,
+"lte": 9.999999999999998
+}
+],
+"from": [
+"10.0.1.200"
+],
+"open": [
+{
+"gte": 9,
+"lte": 19
+}
+]
+},
+"sort": [
+"opera"
+]
+},
+{
+"_id": "pole",
+"_score": null,
+"fields": {
+"at": [
+"89.89999999757856, 4.999999953433871"
+],
+"loose": [
+"0.0, 0.0",
+"51.99999995995313, 3.9999999292194843",
+"84.9999999627471, -179.00000005960464"
+],
+"open": [
+{
+"gte": null,
+"lte": null
+}
+]
+},
+"sort": [
+"pole"
+]
+},
+{
+"_id": "tower",
+"_score": null,
+"fields": {
+"at": [
+"48.85839999653399, 2.2944999765604734"
+],
+"grade": [
+{
+"gte": 3.0000000000000004,
+"lte": 6.5
+}
+],
+"season": [
+{
+"gte": null,
+"lte": "2024-06-15"
+}
+],
+"from": [
+"192.168.1.1"
+],
+"net": [
+{
+"gte": "192.168.0.0",
+"lte": "192.168.255.255"
+}
+],
+"open": [
+{
+"gte": 6,
+"lte": 11
+},
+{
+"gte": 14,
+"lte": 23
+}
+]
+},
+"sort": [
+"tower"
+]
+},
+{
+"_id": "bad",
+"_score": null,
+"fields": {
+"at": [
+"-71.19140625, 33.046875"
+]
+},
+"sort": [
+null
+]
+}
+]
+}
+}
+},
+"places: count geohashes of 1": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "u",
+"doc_count": 4
+},
+{
+"key": "r",
+"doc_count": 2
+},
+{
+"key": "h",
+"doc_count": 1
+},
+{
+"key": "9",
+"doc_count": 1
+},
+{
+"key": "2",
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count geohashes of 4": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "u173",
+"doc_count": 2
+},
+{
+"key": "upgx",
+"doc_count": 1
+},
+{
+"key": "u09t",
+"doc_count": 1
+},
+{
+"key": "ruzz",
+"doc_count": 1
+},
+{
+"key": "r3gx",
+"doc_count": 1
+},
+{
+"key": "here",
+"doc_count": 1
+},
+{
+"key": "9q8z",
+"doc_count": 1
+},
+{
+"key": "2hbn",
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count geohashes of 12": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "9q8zhuyhbu25",
+"doc_count": 1
+},
+{
+"key": "2hbndr0c60vq",
+"doc_count": 1
+},
+{
+"key": "upgx3vbckqwh",
+"doc_count": 1
+},
+{
+"key": "u173zq4xmv6y",
+"doc_count": 1
+},
+{
+"key": "u173zq000000",
+"doc_count": 1
+},
+{
+"key": "u09tunquc9zh",
+"doc_count": 1
+},
+{
+"key": "ruzzm9ppvf69",
+"doc_count": 1
+},
+{
+"key": "r3gx2ux9ggh1",
+"doc_count": 1
+},
+{
+"key": "here00000000",
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count tiles at 0": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "0/0/0",
+"doc_count": 8,
+"c": {
+"location": {
+"lat": 15.797224417328835,
+"lon": 8.762210076674819
+},
+"count": 9
+}
+}
+]
+}
+}
+},
+"places: count tiles at 3": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "3/4/2",
+"doc_count": 3,
+"c": {
+"location": {
+"lat": 51.20110871270299,
+"lon": 4.025338646024466
+},
+"count": 3
+}
+},
+{
+"key": "3/7/4",
+"doc_count": 2,
+"c": {
+"location": {
+"lat": -22.65226670075208,
+"lon": 50.405099960044026
+},
+"count": 3
+}
+},
+{
+"key": "3/4/6",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": -71.19140625,
+"lon": 33.046875
+},
+"count": 1
+}
+},
+{
+"key": "3/4/0",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": 89.89999999757856,
+"lon": 4.999999953433871
+},
+"count": 1
+}
+},
+{
+"key": "3/1/3",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": 37.81989997252822,
+"lon": -122.47830008156598
+},
+"count": 1
+}
+}
+]
+}
+}
+},
+"places: count tiles at 29": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "29/536721781/294168073",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": -17.050000035669655,
+"lon": -4.190951585769653e-08
+},
+"count": 2
+}
+},
+{
+"key": "29/493944056/322150523",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": -33.85680003091693,
+"lon": 151.2152999639511
+},
+"count": 1
+}
+},
+{
+"key": "29/317718528/422068732",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": -71.19140625,
+"lon": 33.046875
+},
+"count": 1
+}
+},
+{
+"key": "29/275891996/0",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": 89.89999999757856,
+"lon": 4.999999953433871
+},
+"count": 1
+}
+},
+{
+"key": "29/275731829/176429016",
+"doc_count": 1,
+"c": {
+"location": {
+"lat": 52.37309996969998,
+"lon": 4.892599945887923
+},
+"count": 1
+}
+}
+]
+}
+}
+},
+"places: count tiles in a box": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "4/8/5",
+"doc_count": 3
+},
+{
+"key": "4/15/8",
+"doc_count": 1
+},
+{
+"key": "4/14/9",
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count geohashes in a box": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "ru",
+"doc_count": 1
+},
+{
+"key": "r3",
+"doc_count": 1
+},
+{
+"key": "he",
+"doc_count": 1
+},
+{
+"key": "9q",
+"doc_count": 1
+},
+{
+"key": "2h",
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count hexagons": {
+"status": 403,
+"error": "security_exception"
+},
+"places: count geohashes of 13": {
+"status": 400,
+"error": "x_content_parse_exception"
+},
+"places: count by distance": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "*-100.0",
+"from": 0.0,
+"to": 100.0,
+"doc_count": 2,
+"n": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "dam",
+"doc_count": 1
+},
+{
+"key": "hash",
+"doc_count": 1
+}
+]
+}
+},
+{
+"key": "100.0-1000.0",
+"from": 100.0,
+"to": 1000.0,
+"doc_count": 1,
+"n": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "tower",
+"doc_count": 1
+}
+]
+}
+},
+{
+"key": "far",
+"from": 1000.0,
+"doc_count": 5,
+"n": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "atoll",
+"doc_count": 1
+},
+{
+"key": "bridge",
+"doc_count": 1
+},
+{
+"key": "opera",
+"doc_count": 1
+},
+{
+"key": "pole",
+"doc_count": 1
+}
+]
+}
+}
+]
+}
+}
+},
+"places: count the box around": {
+"status": 200,
+"answer": {
+"x": {
+"bounds": {
+"top_left": {
+"lat": 89.89999999757856,
+"lon": 2.2944999765604734
+},
+"bottom_right": {
+"lat": -71.19140625,
+"lon": -122.47830008156598
+}
+}
+}
+}
+},
+"places: count the box, not around the back": {
+"status": 200,
+"answer": {
+"x": {
+"bounds": {
+"top_left": {
+"lat": 89.89999999757856,
+"lon": -179.90000003948808
+},
+"bottom_right": {
+"lat": -71.19140625,
+"lon": 179.89999995566905
+}
+}
+}
+}
+},
+"places: count the box of the areas": {
+"status": 200,
+"answer": {
+"x": {
+"bounds": {
+"top_left": {
+"lat": 52.46999996714294,
+"lon": 2.1999999694526196
+},
+"bottom_right": {
+"lat": -33.85680003091693,
+"lon": -122.47690005227923
+}
+}
+}
+}
+},
+"places: count the middle": {
+"status": 200,
+"answer": {
+"x": {
+"location": {
+"lat": 15.797224417328835,
+"lon": 8.762210076674819
+},
+"count": 9
+}
+}
+},
+"places: count the average of points": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: count pages of tiles": {
+"status": 200,
+"answer": {
+"x": {
+"after_key": {
+"t": "2/2/1",
+"n": "dam"
+},
+"buckets": [
+{
+"key": {
+"t": "2/3/2",
+"n": "atoll"
+},
+"doc_count": 1
+},
+{
+"key": {
+"t": "2/3/2",
+"n": "opera"
+},
+"doc_count": 1
+},
+{
+"key": {
+"t": "2/2/1",
+"n": "dam"
+},
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count pages of tiles, the next": {
+"status": 200,
+"answer": {
+"x": {
+"after_key": {
+"t": "2/2/0",
+"n": "pole"
+},
+"buckets": [
+{
+"key": {
+"t": "2/2/1",
+"n": "hash"
+},
+"doc_count": 1
+},
+{
+"key": {
+"t": "2/2/1",
+"n": "tower"
+},
+"doc_count": 1
+},
+{
+"key": {
+"t": "2/2/0",
+"n": "pole"
+},
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count hours": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": 0.0,
+"doc_count": 2
+},
+{
+"key": 6.0,
+"doc_count": 5
+},
+{
+"key": 12.0,
+"doc_count": 5
+},
+{
+"key": 18.0,
+"doc_count": 4
+},
+{
+"key": 24.0,
+"doc_count": 2
+}
+]
+}
+}
+},
+"places: count months": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2024-03-01",
+"key": 1709251200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-04-01",
+"key": 1711929600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-05-01",
+"key": 1714521600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-06-01",
+"key": 1717200000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-07-01",
+"key": 1719792000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-08-01",
+"key": 1722470400000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-09-01",
+"key": 1725148800000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-10-01",
+"key": 1727740800000,
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count ranges": {
+"status": 200,
+"answer": {
+"x": {
+"value": 5
+}
+}
+},
+"places: count different ranges": {
+"status": 200,
+"answer": {
+"x": {
+"value": 3
+}
+}
+},
+"places: count without a range": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 6
+}
+}
+},
+"places: count the average of ranges": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: count terms of ranges": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: count addresses": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "10.0.0.5",
+"doc_count": 1
+},
+{
+"key": "10.0.1.7",
+"doc_count": 1
+},
+{
+"key": "10.0.1.200",
+"doc_count": 1
+},
+{
+"key": "192.168.1.1",
+"doc_count": 1
+},
+{
+"key": "2001:db8::1",
+"doc_count": 1
+}
+]
+}
+}
+},
+"places: count ranges of addresses": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "*-10.0.1.0",
+"to": "10.0.1.0",
+"doc_count": 1
+},
+{
+"key": "10.0.1.0/25",
+"from": "10.0.1.0",
+"to": "10.0.1.128",
+"doc_count": 1
+},
+{
+"key": "rest",
+"from": "10.0.1.0",
+"doc_count": 4
+}
+]
+}
+}
+},
+"places: count networks": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "0.0.0.0/24",
+"netmask": "255.255.255.0",
+"doc_count": 1,
+"is_ipv6": false,
+"prefix_length": 24
+},
+{
+"key": "10.0.0.0/24",
+"netmask": "255.255.255.0",
+"doc_count": 1,
+"is_ipv6": false,
+"prefix_length": 24
+},
+{
+"key": "10.0.1.0/24",
+"netmask": "255.255.255.0",
+"doc_count": 2,
+"is_ipv6": false,
+"prefix_length": 24
+},
+{
+"key": "192.168.1.0/24",
+"netmask": "255.255.255.0",
+"doc_count": 1,
+"is_ipv6": false,
+"prefix_length": 24
+}
+]
+}
+}
+},
+"places: count networks of 6": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": {
+"::": {
+"doc_count": 3,
+"is_ipv6": true,
+"prefix_length": 64
+},
+"2001:db8::": {
+"doc_count": 1,
+"is_ipv6": true,
+"prefix_length": 64
+}
+}
+}
+}
+},
+"places: count networks of 99": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"places: mapping": {
+"status": 200,
+"answer": {
+"mappings": {
+"properties": {
+"area": {
+"type": "geo_shape"
+},
+"at": {
+"type": "geo_point"
+},
+"from": {
+"type": "ip"
+},
+"grade": {
+"type": "double_range"
+},
+"loose": {
+"type": "geo_point",
+"ignore_malformed": true,
+"null_value": {
+"lat": 0.0,
+"lon": 0.0
+}
+},
+"name": {
+"type": "keyword"
+},
+"net": {
+"type": "ip_range"
+},
+"open": {
+"type": "integer_range"
+},
+"season": {
+"type": "date_range",
+"format": "yyyy-MM-dd||yyyy-MM"
+},
+"visits": {
+"type": "nested",
+"properties": {
+"at": {
+"type": "geo_point"
+},
+"by": {
+"type": "keyword"
+},
+"n": {
+"type": "integer"
+}
+}
+}
+}
+}
+}
+},
+"places: delete the far ones": {
+"status": 200,
+"answer": 6
+},
+"places: ...what is left": {
+"status": 200,
+"answer": [
+"dam",
+"hash",
+"tower"
+]
 }
 }
 }

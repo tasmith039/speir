@@ -1,11 +1,12 @@
 //! Field mappings: which fields an index has, of what types, and where Tantivy keeps them.
 //!
 //! A Tantivy schema can't change after the index is created, but Elasticsearch adds fields as they appear. So each
-//! index gets a pool of spare, numbered fields ("slots") of five kinds, and the mapping says which slot holds which
+//! index gets a pool of spare, numbered fields ("slots") of six kinds, and the mapping says which slot holds which
 //! field. When the slots run out, the index is rebuilt with twice as many (see `Index::grow`).
 use crate::analysis::{Analyzers, Lengths};
 use crate::dates::{self, Format};
 use crate::error::{EsError, Res};
+use crate::ranges::Span;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
@@ -30,16 +31,18 @@ const MAX_FIELDS: usize = 1000;
 const MAX_KEYWORD_BYTES: usize = 32_766;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Kind { Text, Keyword, Int, Float, Completion }
+pub enum Kind { Text, Keyword, Int, Float, Completion, Shape }
 impl Kind {
-    const ALL: [Kind; 5] = [Kind::Text, Kind::Keyword, Kind::Int, Kind::Float, Kind::Completion];
+    const ALL: [Kind; 6] = [Kind::Text, Kind::Keyword, Kind::Int, Kind::Float, Kind::Completion, Kind::Shape];
     fn prefix(self) -> char {
-        match self { Kind::Text => 't', Kind::Keyword => 'k', Kind::Int => 'i', Kind::Float => 'f', Kind::Completion => 'c' }
+        match self { Kind::Text => 't', Kind::Keyword => 'k', Kind::Int => 'i', Kind::Float => 'f', Kind::Completion => 'c', Kind::Shape => 'g' }
     }
 }
 /// Slots with the lengths of texts that can have several words in one place. After 't' in the alphabet, as each record's
 /// slots are written in that order and these need the text to have been read.
 const LENGTHS: char = 'w';
+/// Kinds that few indexes have, so there are no spare ones.
+const RARE: [char; 2] = [LENGTHS, 'g'];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Precision { Double, Single, Half, Scaled(f64) }
@@ -64,6 +67,13 @@ pub enum Type {
     /// For suggestions while typing: see complete.rs. `spaces` is whether they count, and `gaps` whether a dropped word
     /// leaves one.
     Completion { analyzer: String, search_analyzer: String, spaces: bool, gaps: bool, longest: usize },
+    /// A `geo_point`, as the square of the map that it's in: see geo.rs. `height` is whether a third number is allowed.
+    Point { height: bool },
+    /// `integer_range` and the like. One slot has the lowest value, and another one the highest.
+    Range(Span),
+    /// A `geo_shape`. One slot has it as bytes, and two more the corners of the box around it. `clockwise` is how the
+    /// outsides of polygons are written.
+    Shape { clockwise: bool, height: bool, close: bool },
 }
 
 /// An `unsigned_long` as a whole number, and back.
@@ -80,6 +90,8 @@ pub struct FieldDef {
     pub lengths: Option<String>,
     /// For a `flattened` field, the slot with `key\0value`. For one key of it, which key.
     keyed: Option<String>,
+    /// The slot with the other end of a range, or those with the corners of a shape.
+    pub sides: Vec<String>,
     pub key: Option<String>,
     /// The `nested` object the field is in.
     pub nested: Option<String>,
@@ -100,25 +112,26 @@ fn objects_of(path: &str) -> String { format!("_object:{path}") }
 fn count_of(nested: &str) -> String { format!("_objects:{nested}") }
 fn keys_of(path: &str) -> String { format!("_keys:{path}") }
 fn lengths_of(path: &str) -> String { format!("_lengths:{path}") }
+fn side_of(path: &str, n: usize) -> String { format!("_side{n}:{path}") }
 /// Stored with the names of a record's fields when it has this text field, but with no words in it, such as "".
 pub fn wordless(path: &str) -> String { format!("_wordless:{path}") }
-const OURS: [&str; 5] = ["_object:", "_objects:", "_keys:", "_lengths:", "_wordless:"];
+const OURS: [&str; 7] = ["_object:", "_objects:", "_keys:", "_lengths:", "_wordless:", "_side0:", "_side1:"];
 
 impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
-        FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
+        FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
     }
     /// A field that isn't mapped, with the type that a request gives it.
     pub fn unmapped(path: &str, ty: Type) -> Self { Self::new(path, ty) }
     pub fn kind(&self) -> Kind {
-        match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Ip => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Float(_) => Kind::Float, _ => Kind::Int }
+        match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Ip | Type::Range(Span::Ip) => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Shape { .. } => Kind::Shape, Type::Float(_) => Kind::Float, _ => Kind::Int }
     }
     pub fn type_name(&self) -> &'static str {
         if self.key.is_some() { return "flattened" }
         match &self.ty {
             Type::Text { .. } => "text", Type::Keyword { wildcard: true, .. } => "wildcard", Type::Keyword { .. } => "keyword", Type::Int { name, .. } => name, Type::Unsigned => "unsigned_long",
             Type::Float(Precision::Double) => "double", Type::Float(Precision::Single) => "float", Type::Float(Precision::Half) => "half_float", Type::Float(Precision::Scaled(_)) => "scaled_float",
-            Type::Bool => "boolean", Type::Ip => "ip", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary", Type::Completion { .. } => "completion",
+            Type::Bool => "boolean", Type::Ip => "ip", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary", Type::Completion { .. } => "completion", Type::Point { .. } => "geo_point", Type::Range(s) => s.name(), Type::Shape { .. } => "geo_shape",
         }
     }
     /// The formats of a date field, and whether it holds nanoseconds.
@@ -126,7 +139,7 @@ impl FieldDef {
     pub fn slot(&self) -> Res<&str> {
         self.slot.as_deref().ok_or_else(|| EsError::new(400, "query_shard_exception", match self.ty {
             Type::Binary => "failed to create query: Binary fields do not support searching".into(),
-            Type::Text { .. } => format!("failed to create query: Cannot search on field [{}] since it is not indexed.", self.path),
+            Type::Text { .. } | Type::Range(_) => format!("failed to create query: Cannot search on field [{}] since it is not indexed.", self.path),
             _ => format!("failed to create query: Cannot search on field [{}] since it is not indexed nor has doc values.", self.path),
         }))
     }
@@ -149,8 +162,14 @@ impl FieldDef {
         match &mut f.ty { Type::Keyword { ignore_above, .. } | Type::Flattened { ignore_above, .. } => *ignore_above = usize::MAX, Type::Int { min, max, .. } => (*min, *max) = (i64::MIN, i64::MAX), _ => {} }
         f
     }
+    /// The same field with another type.
+    pub fn with(&self, ty: Type) -> FieldDef { FieldDef { ty, ignore_malformed: false, ..self.clone() } }
     /// Whether matches score 1 however rare they are.
     pub fn unranked(&self) -> bool { !self.indexed || matches!(self.ty, Type::Keyword { wildcard: true, .. } | Type::Ip) }
+    /// What stands for a value in a record: itself, or the [null_value] when it's null or, for a number, empty text.
+    pub fn or_null<'a>(&'a self, v: &'a Value) -> Option<&'a Value> { if v.is_null() || v == "" && self.coerce && matches!(self.ty, Type::Int { .. } | Type::Unsigned | Type::Float(_)) { self.null_value.as_ref() } else { Some(v) } }
+    /// Whether it has places, ranges or shapes, which only a few kinds of queries and aggregations can do something with.
+    pub fn is_special(&self) -> bool { matches!(self.ty, Type::Point { .. } | Type::Range(_) | Type::Shape { .. }) }
     /// Whether its values are text, rather than something else that's kept as text.
     pub fn has_words(&self) -> bool { matches!(self.ty, Type::Text { .. } | Type::Keyword { .. } | Type::Flattened { .. }) }
     /// How a keyword is kept: with its key when it's from a `flattened` field.
@@ -229,7 +248,8 @@ fn is_number(ty: &str) -> bool { ty == "unsigned_long" || INTS.iter().any(|i| i.
 
 /// One parameter of a field, checked and in the form Elasticsearch shows it. `None` when it's what goes without saying.
 fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
-    let plain = !["flattened", "alias", "completion"].contains(&ty);
+    let plain = !["flattened", "alias", "completion", "geo_shape"].contains(&ty);
+    let range = Span::named(ty).is_some();
     let unless = |default: bool| flag(v, key).map(|b| (b != default).then_some(json!(b)));
     let count = |default: Option<u64>| v.as_u64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::mapping(format!("Failed to parse [{key}] on field [{path}]: it must be a whole number that isn't negative, got [{v}]"))).map(|n| (Some(n) != default).then_some(json!(n)));
     let one_of = |allowed: &[&str], default: &str| match v.as_str() { Some(s) if allowed.contains(&s) => Ok((s != default).then_some(v.clone())), _ => Err(EsError::mapping(format!("Speir doesn't support [{key}: {v}] on [{ty}] field [{path}]"))) };
@@ -237,8 +257,8 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
     match (key, ty) {
         ("type", _) => Ok(Some(v.clone())),
         ("meta", _) if v.is_object() => Ok((v != &json!({})).then_some(v.clone())),
-        ("fields", _) if plain && ty != "binary" && v.is_object() => Ok(v.as_object().filter(|o| !o.is_empty()).map(|_| v.clone())),
-        ("copy_to", _) if plain => Ok(Some(json!(strings(v, key)?)).filter(|l| l != &json!([]))),
+        ("fields", _) if plain && !range && ty != "binary" && v.is_object() => Ok(v.as_object().filter(|o| !o.is_empty()).map(|_| v.clone())),
+        ("copy_to", _) if plain && !range => Ok(Some(json!(strings(v, key)?)).filter(|l| l != &json!([]))),
         ("path", "alias") if v.is_string() => Ok(Some(v.clone())),
         ("analyzer" | "search_analyzer", "completion") if v.is_string() => Ok(Some(v.clone())),
         ("preserve_separators" | "preserve_position_increments", "completion") => flag(v, key).map(|b| Some(json!(b))),
@@ -248,7 +268,17 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("doc_values", "binary") => only(false),
         ("doc_values", _) if !["text", "wildcard", "alias"].contains(&ty) => unless(true),
         ("store", _) if !["wildcard", "alias", "flattened"].contains(&ty) => unless(false),
-        ("null_value", _) if !["text", "binary", "alias"].contains(&ty) => Ok((!v.is_null()).then_some(v.clone())),
+        ("null_value", "geo_point") => {
+            if v.is_null() { return Ok(None) }
+            let p = crate::geo::point(v, true).map_err(|e| EsError::mapping(format!("Failed to parse mapping: {}", e.reason)))?;
+            if !p.valid() { return Err(EsError::mapping(format!("Failed to parse mapping: {}", p.off_the_map("")))) }
+            Ok(Some(json!({"lat": p.lat, "lon": p.lon})))
+        }
+        ("orientation", "geo_shape") => crate::shapes::left(v).map(|l| Some(json!(if l { "LEFT" } else { "RIGHT" }))).map_err(|e| EsError::mapping(format!("Failed to parse mapping: {}", e.reason))),
+        ("strategy" | "tree" | "precision" | "tree_levels" | "distance_error_pct" | "points_only", "geo_shape") => Err(EsError::mapping(format!("Failed to parse mapping: using deprecated parameters [{key}] in mapper [{path}] of type [geo_shape] is no longer allowed"))),
+        ("ignore_z_value", "geo_point" | "geo_shape") | ("ignore_malformed" | "coerce", "geo_shape") | ("ignore_malformed", "geo_point") => flag(v, key).map(|b| Some(json!(b))),
+        ("coerce", _) if range => flag(v, key).map(|b| Some(json!(b))),
+        ("null_value", _) if !["text", "binary", "alias", "geo_shape"].contains(&ty) && !range => Ok((!v.is_null()).then_some(v.clone())),
         ("ignore_malformed", "boolean" | "date" | "date_nanos" | "ip") => flag(v, key).map(|b| Some(json!(b))),
         ("ignore_malformed" | "coerce", _) if is_number(ty) => flag(v, key).map(|b| Some(json!(b))),
         ("eager_global_ordinals", "text" | "keyword" | "flattened") => unless(false),
@@ -266,8 +296,8 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("position_increment_gap", "text") => count(Some(100)),
         ("term_vector", "text") => one_of(&["no", "yes", "with_positions", "with_offsets", "with_positions_offsets", "with_positions_payloads", "with_positions_offsets_payloads"], "no"),
         ("fielddata", "text") => only(false),
-        ("format", "date" | "date_nanos") if v.is_string() => Ok((v != "strict_date_optional_time||epoch_millis").then_some(v.clone())),
-        ("locale", "date" | "date_nanos") => one_of(&["", "ROOT", "en", "en_US"], "ROOT"),
+        ("format", "date" | "date_nanos" | "date_range") if v.is_string() => Ok((v != "strict_date_optional_time||epoch_millis").then_some(v.clone())),
+        ("locale", "date" | "date_nanos" | "date_range") => one_of(&["", "ROOT", "en", "en_US"], "ROOT"),
         ("scaling_factor", "scaled_float") => v.as_f64().or_else(|| v.as_str()?.parse().ok()).filter(|f| *f > 0.0 && f.is_finite()).map(|f| Some(json!(f))).ok_or_else(|| EsError::mapping("[scaling_factor] must be a positive number, got [".to_string() + &v.to_string() + "]")),
         _ => Err(EsError::mapping(format!("Speir doesn't support parameter [{key}] on [{ty}] field [{path}]"))),
     }
@@ -275,12 +305,12 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
 
 /// Parameters of a field that a later mapping may change.
 const CHANGEABLE: [&str; 10] = ["max_input_length", "ignore_above", "copy_to", "ignore_malformed", "coerce", "search_analyzer", "eager_global_ordinals", "meta", "fields", "path"];
-const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, binary, completion, alias, object and nested";
+const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, integer_range, long_range, float_range, double_range, date_range, ip_range, geo_point, geo_shape, binary, completion, alias, object and nested";
 
 /// A field's definition, in the form Elasticsearch shows it.
 fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value> {
     let ty = def.get("type").and_then(Value::as_str).ok_or_else(|| EsError::mapping(format!("The mapper type declared on field [{path}] is missing: No type specified for field [{path}]")))?;
-    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "ip", "binary", "completion", "alias"].contains(&ty) { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
+    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "ip", "binary", "completion", "alias", "geo_point", "geo_shape"].contains(&ty) && Span::named(ty).is_none() { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
     let mut out = Map::new();
     for (k, v) in def {
         if sub && k == "copy_to" { return Err(EsError::mapping(format!("[copy_to] may not be used to copy from a multi-field: [{path}]"))) }
@@ -288,7 +318,7 @@ fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value
         if let Some(mut v) = param(path, ty, k, v)? {
             if k == "fields" { for (name, def) in v.as_object_mut().unwrap() {
                 if name.is_empty() || name.contains('.') { return Err(EsError::mapping(format!("Field name [{name}] which is a multi field of [{path}] cannot contain '.'"))) }
-                if ["flattened", "alias", "nested", "object"].iter().any(|t| def["type"] == *t) { return Err(EsError::mapping(format!("Type [{}] cannot be used in multi field", def["type"].as_str().unwrap()))) }
+                if ["flattened", "alias", "nested", "object", "geo_shape"].iter().any(|t| def["type"] == *t) { return Err(EsError::mapping(format!("Type [{}] cannot be used in multi field", def["type"].as_str().unwrap()))) }
                 *def = canonical_field(&format!("{path}.{name}"), def.as_object().ok_or_else(|| EsError::mapping(format!("expected an object for [{path}.{name}]")))?, true)?;
             } }
             out.insert(k.clone(), v);
@@ -438,7 +468,7 @@ impl Mapping {
         let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(&settings)?, settings, fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
         m.merge(mappings.filter(|v| !v.is_null()).unwrap_or(&json!({})))?;
         // Spare slots for fields that turn up later.
-        for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8, 0]) {
+        for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8, 0, 0]) {
             m.pool.insert(kind.prefix(), m.used(kind.prefix()) + spare);
         }
         m.pool.insert(LENGTHS, m.used(LENGTHS));
@@ -495,6 +525,7 @@ impl Mapping {
             if def.slot.is_some() { def.slot = Some(slot(def.path.clone(), def.kind().prefix())) }
             if let (Type::Text { analyzer, .. }, Some(_)) = (&def.ty, &def.slot) && self.analyzers.get(analyzer)?.stacks() { def.lengths = Some(slot(lengths_of(&def.path), LENGTHS)) }
             if let (Type::Flattened { .. }, Some(_)) = (&def.ty, &def.slot) { def.keyed = Some(slot(keys_of(&def.path), 'k')) }
+            if def.slot.is_some() { def.sides = match &def.ty { Type::Range(Span::Ip) => vec!['k'], Type::Range(_) => vec!['i'], Type::Shape { .. } => vec!['i', 'i'], _ => vec![] }.into_iter().enumerate().map(|(n, kind)| slot(side_of(&def.path, n), kind)).collect() }
             if let Some(nested) = &def.nested { slot(objects_of(&def.path), 'i'); slot(count_of(nested), 'i'); }
         }
         for (alias, to) in &found.aliases {
@@ -515,7 +546,7 @@ impl Mapping {
         self.fields = found.fields.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
         let full = self.pool.iter().any(|(kind, room)| self.used(*kind) > *room);
         if full {
-            let counts: Vec<_> = self.pool.iter().map(|(kind, room)| (*kind, if *kind == LENGTHS { self.used(LENGTHS) } else { (room * 2).max(self.used(*kind) + 8) })).collect();
+            let counts: Vec<_> = self.pool.iter().map(|(kind, room)| (*kind, if RARE.contains(kind) { self.used(*kind) } else { (room * 2).max(self.used(*kind) + 8) })).collect();
             self.pool.extend(counts);
         }
         Ok(full)
@@ -569,6 +600,9 @@ impl Mapping {
             "scaled_float" => Type::Float(Precision::Scaled(def["scaling_factor"].as_f64().unwrap_or(1.0))),
             "boolean" => Type::Bool,
             "ip" => Type::Ip,
+            "geo_point" => Type::Point { height: def["ignore_z_value"] != false },
+            "geo_shape" => Type::Shape { clockwise: def["orientation"] == "LEFT", height: def["ignore_z_value"] != false, close: def["coerce"] == true },
+            _ if Span::named(name).is_some() => Type::Range(match Span::named(name).expect("just looked") { Span::Date(_) => Span::Date(dates::parse_formats(def["format"].as_str())?), s => s }),
             "date" => Type::Date(dates::parse_formats(def["format"].as_str())?),
             "date_nanos" => Type::DateNanos(match def["format"].as_str() { None => dates::nanos_formats(), f => dates::parse_formats(f)? }),
             "unsigned_long" => Type::Unsigned,
@@ -588,7 +622,7 @@ impl Mapping {
         let mut f = FieldDef::new(path, ty);
         (f.nested, f.indexed, f.doc_values, f.stored) = (nested.map(str::to_string), yes("index"), yes("doc_values"), def["store"] == true);
         f.copy_to = def["copy_to"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-        if is_number(name) || ["boolean", "date", "date_nanos", "ip"].contains(&name) { (f.ignore_malformed, f.coerce) = (by_default("ignore_malformed", false), by_default("coerce", true)) }
+        if is_number(name) || ["boolean", "date", "date_nanos", "ip", "geo_point", "geo_shape"].contains(&name) || matches!(f.ty, Type::Range(_)) { (f.ignore_malformed, f.coerce) = (by_default("ignore_malformed", false), by_default("coerce", true)) }
         f.null_value = def.get("null_value").cloned();
         if let Some(v) = &f.null_value { if f.ty == Type::Ip { crate::ip::parse(&plain_text(v).unwrap_or_default()).map(|_| None) } else { self.convert(&FieldDef { ignore_malformed: false, ..f.clone() }, v) }.map_err(|e| EsError::mapping(format!("Error parsing [null_value] on field [{path}]: {}", e.reason)))?; }
         f.slot = (f.indexed || f.doc_values && !matches!(f.ty, Type::Text { .. })).then(String::new).filter(|_| f.ty != Type::Binary);
@@ -618,6 +652,7 @@ impl Mapping {
                     'k' => b.add_text_field(&name, keyword.clone().set_fast(None)),
                     'w' => b.add_text_field(&name, TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(&name).set_index_option(IndexRecordOption::Basic))),
                     'c' => b.add_text_field(&name, keyword.clone()),
+                    'g' => b.add_bytes_field(&name, FAST),
                     'i' => b.add_i64_field(&name, INDEXED | FAST),
                     _ => b.add_f64_field(&name, INDEXED | FAST),
                 };
@@ -806,7 +841,12 @@ fn convert(analyzers: &Analyzers, def: &FieldDef, v: &Value) -> Res<Option<Typed
     let date = |formats: &[Format]| plain_text(v).filter(|_| !v.is_boolean()).and_then(|s| dates::parse(&s, formats)).ok_or_else(|| bad("not a date in its format:"));
     Ok(Some(match &def.ty {
         Type::Text { .. } => Typed::Str(as_text()?),
-        Type::Binary | Type::Completion { .. } => return Ok(None),
+        Type::Binary | Type::Completion { .. } | Type::Shape { .. } | Type::Range(_) => return Ok(None),
+        Type::Point { height } => {
+            let p = crate::geo::point(v, *height)?;
+            if !p.valid() && (!def.ignore_malformed || p.lat.is_nan() || p.lon.is_nan()) { return Err(bad(&p.off_the_map(&def.path))) }
+            Typed::Int(if p.valid() { p } else { p.around() }.code())
+        }
         Type::Keyword { ignore_above, normalizer, .. } => {
             let s = as_text()?;
             if s.len() > *ignore_above && s.encode_utf16().count() > *ignore_above { return Ok(None) }
@@ -831,7 +871,7 @@ fn convert(analyzers: &Analyzers, def: &FieldDef, v: &Value) -> Res<Option<Typed
             Typed::Int(unsigned(match exact { Some(n) => n, None => { let f = as_number()?; if f.fract() != 0.0 { return Err(bad("it has a decimal part:")) } if !(0.0..18_446_744_073_709_551_616.0).contains(&f) { return Err(bad("out of range:")) } f as u64 } }))
         }
         Type::Float(p) => { let n = p.of(as_number()?); if !n.is_finite() { return Err(bad("out of range:")) } Typed::Float(n) }
-        Type::Bool => match v { Value::Bool(b) => Typed::Int(*b as i64), Value::String(s) if s == "true" => Typed::Int(1), Value::String(s) if s == "false" || s.is_empty() => Typed::Int(0), _ => return Err(bad("only [true] or [false] are allowed, not")) },
+        Type::Bool => match v { Value::Bool(b) => Typed::Int(*b as i64), Value::String(s) if s == "true" => Typed::Int(1), Value::String(s) if s == "false" || s.trim().is_empty() => Typed::Int(0), _ => return Err(bad("only [true] or [false] are allowed, not")) },
         Type::Ip => Typed::Str(crate::ip::word(crate::ip::parse(&as_text()?).map_err(|e| bad(&format!("{} Got", e.reason)))?)),
         Type::Date(formats) => Typed::Int(date(formats)?.ms),
         Type::DateNanos(formats) => Typed::Int(date(formats)?.epoch_nanos().ok_or_else(|| bad("a date with nanoseconds must be from 1970 to 2262, not"))?),

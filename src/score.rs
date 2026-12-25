@@ -1,6 +1,7 @@
 //! `function_score` and `boosting`: scores changed by a field, the time since a date, chance, or another query.
 use crate::dates;
 use crate::error::{EsError, Res};
+use crate::geo::Point;
 use crate::mapping::{self, FieldDef, Type, signed};
 use crate::query::*;
 use serde_json::{Map, Value};
@@ -25,7 +26,7 @@ enum What {
     Field { from: Option<Numbers>, name: String, factor: f64, modifier: fn(f64) -> f64, missing: Option<f64> },
     Random { from: Option<Texts>, seed: i32 },
     /// How far a value is from `origin`. The number is what the distance is multiplied by or taken from.
-    Decay { from: Numbers, shape: Shape, origin: f64, offset: f64, scale: f64, many: Many },
+    Decay { from: Numbers, shape: Shape, origin: f64, offset: f64, scale: f64, many: Many, at: Option<Point> },
 }
 #[derive(Clone, Debug)]
 struct Function { filter: Option<Arc<dyn Query>>, what: What, weight: Option<f32> }
@@ -115,8 +116,12 @@ impl Open {
                 let hash = text.map_or(*seed as u32, |t| murmur3(t.as_bytes(), *seed as u32));
                 ((hash & 0x00FF_FFFF) as f32 / (1 << 24) as f32) as f64
             }
-            What::Decay { shape, origin, offset, scale, many, .. } => {
-                let mut far: Vec<f64> = match &self.values { Values::Numbers(n, c) => c.values_for_doc(doc).map(|k| ((n.of(k) - origin).abs() - offset).max(0.0)).collect(), _ => vec![] };
+            What::Decay { shape, origin, offset, scale, many, at, .. } => {
+                let mut far: Vec<f64> = match &self.values {
+                    Values::Numbers(_, c) if at.is_some() => c.values_for_doc(doc).map(|k| (crate::geo::distance(at.expect("just looked"), Point::of((k ^ (1 << 63)) as i64)) - offset).max(0.0)).collect(),
+                    Values::Numbers(n, c) => c.values_for_doc(doc).map(|k| ((n.of(k) - origin).abs() - offset).max(0.0)).collect(),
+                    _ => vec![],
+                };
                 let far = if far.is_empty() { 0.0 } else {
                     far.sort_by(f64::total_cmp);
                     let (sum, n) = (far.iter().sum::<f64>(), far.len());
@@ -192,7 +197,7 @@ pub fn java_order<T>(items: &mut [T], mut size: usize, name: impl Fn(&T) -> &str
 pub fn java_hash(s: &str) -> i32 { s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) }
 
 /// "3d" in milliseconds.
-fn duration(s: &str) -> Option<f64> {
+pub fn duration(s: &str) -> Option<f64> {
     let s = s.trim();
     let at = s.find(|c: char| c.is_ascii_alphabetic())?;
     let unit = match &s[at..] { "nanos" => 1e-6, "micros" => 1e-3, "ms" => 1.0, "s" => 1e3, "m" => 6e4, "h" => 3.6e6, "d" => 8.64e7, _ => return None };
@@ -283,7 +288,7 @@ impl Ctx<'_> {
                 let from = match self.mapping.field(&field) {
                     None if missing.is_none() => return Err(EsError::new(400, "query_shard_exception", format!("failed to create query: Unable to find a field mapper for field [{field}]. No 'missing' value defined."))),
                     None => None,
-                    Some(f) if matches!(f.ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Ip) => return Err(cant(format!("[field_value_factor] needs numbers, and [{field}] is of type [{}]", f.type_name()))),
+                    Some(f) if f.is_special() || matches!(f.ty, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary | Type::Ip) => return Err(cant(format!("[field_value_factor] needs numbers, and [{field}] is of type [{}]", f.type_name()))),
                     Some(f) => Some(self.numbers(&f, false)?),
                 };
                 What::Field { from, name: field, factor: number(b, "factor")?.unwrap_or(1.0) as f32 as f64, modifier, missing }
@@ -296,7 +301,7 @@ impl Ctx<'_> {
                     Some(n) => {
                         let f = self.mapping.field(n).ok_or_else(|| cant(format!("Field [{n}] is not mapped on [{}] and cannot be used as a source of random numbers.", self.index.name)))?;
                         let numbers = self.numbers(&f, false)?;
-                        if let Type::Unsigned | Type::DateNanos(_) | Type::Ip = f.ty { return Err(EsError::unsupported(format!("[random_score] from [{n}] of type [{}]", f.type_name()))) }
+                        if matches!(f.ty, Type::Unsigned | Type::DateNanos(_) | Type::Ip) || f.is_special() { return Err(EsError::unsupported(format!("[random_score] from [{n}] of type [{}]", f.type_name()))) }
                         if let Type::Keyword { .. } | Type::Flattened { .. } = f.ty { Texts::Words(f.clone(), numbers.slot) } else { Texts::Numbers(numbers) }
                     }
                 };
@@ -311,7 +316,14 @@ impl Ctx<'_> {
                 let spec = object(spec, name)?;
                 if let Some(k) = spec.keys().find(|k| !["origin", "scale", "offset", "decay"].contains(&k.as_str())) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in [{name}]"))) }
                 let f = self.mapping.field(field).ok_or_else(|| EsError::parse(format!("unknown field [{field}]")))?;
+                let mut at = None;
                 let (origin, scale, offset) = match f.date() {
+                    None if matches!(f.ty, Type::Point { .. }) => {
+                        let origin = spec.get("origin").map_or(Ok(Point { lat: 0.0, lon: 0.0 }), |v| crate::geo::point(v, true))?;
+                        at = Some(origin);
+                        let far = |k: &str| spec.get(k).map(|v| crate::geo::length(v, 1.0)).transpose();
+                        (0.0, far("scale")?.ok_or_else(|| EsError::parse("[scale] must be set for geo fields."))?, far("offset")?.unwrap_or(0.0))
+                    }
                     Some((formats, nanos)) => {
                         let origin = match spec.get("origin") { None => if nanos { self.now * 1_000_000 } else { self.now }, Some(v) => { let m = dates::parse_math(&text(v, name)?, formats, self.now, false).map_err(|e| cant(e.reason))?; if nanos { m.epoch_nanos().unwrap_or(0) } else { m.ms } } };
                         let time = |k: &str| -> Res<Option<f64>> { spec.get(k).map(|v| { let s = text(v, name)?; if s == "0" { return Ok(0.0) } duration(&s).ok_or_else(|| cant(format!("failed to parse setting [DecayFunctionParser.{k}] with value [{s}] as a time value: unit is missing or unrecognized"))) }).transpose() };
@@ -330,7 +342,7 @@ impl Ctx<'_> {
                 if offset < 0.0 { return Err(cant("function_score : offset must be > 0.0".into())) }
                 let shape = match name.as_str() { "gauss" => Shape::Gauss, "exp" => Shape::Exp, _ => Shape::Linear };
                 let scale = match shape { Shape::Gauss => 0.5 * scale.powi(2) / decay.ln(), Shape::Exp => decay.ln() / scale, Shape::Linear => scale / (1.0 - decay) };
-                What::Decay { from: self.numbers(&f, true)?, shape, origin, offset, scale, many }
+                What::Decay { from: self.numbers(&f, true)?, shape, origin, offset, scale, many, at }
             }
         };
         Ok(Some((what, weight)))

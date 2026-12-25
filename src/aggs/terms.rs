@@ -38,7 +38,7 @@ impl Only {
 /// What a value counts for that a record has more than once: words are stored once, numbers as often as they're there.
 /// The words of nested objects are stored for each object.
 #[derive(Clone, Copy, PartialEq)]
-enum Often { Once, OnceOfObjects, Each }
+pub enum Often { Once, OnceOfObjects, Each }
 
 /// How many are in both, in what's looked at, with the value, and in all.
 struct Found { both: f64, some: f64, having: f64, all: f64 }
@@ -197,7 +197,7 @@ impl Agg<'_> {
     }
 
     /// How many of the records have each value.
-    fn tally(&self, cols: &[Vals], docs: &Matches, family: Family, often: Often) -> Res<HashMap<One, u64>> {
+    pub fn tally(&self, cols: &[Vals], docs: &Matches, family: Family, often: Often) -> Res<HashMap<One, u64>> {
         let mut counts: HashMap<One, u64> = HashMap::new();
         let (mut numbered, mut by_number) = (Numbered::new(), vec![]);
         for (col, docs) in cols.iter().zip(docs) {
@@ -219,14 +219,14 @@ impl Agg<'_> {
                 Col::Int(c, scale) => { let of = whole(*scale, family); if c.many() && often != Often::Each { let mut seen = vec![]; for d in docs { distinct(c.of(d).map(&of), missing, &mut seen, &mut add) } } else { each_value(c, docs, missing, of, |_, v| add(v)) } }
                 Col::Float(c) => { let of = |v| Coded::of(v).0; if c.many() && often != Often::Each { let mut seen = vec![]; for d in docs { distinct(c.of(d).map(of), missing, &mut seen, &mut add) } } else { each_value(c, docs, missing, of, |_, v| add(v)) } }
                 Col::Same(one) => if docs.len() > 0 { let one = if family == Family::Float { of_raw(raw(one, family), family) } else { one.clone() }; *counts.entry(one).or_default() += u64::from(docs.len()) },
-                Col::Empty => {}
+                Col::Spans(_) | Col::Empty => {}
             }
         }
         for (v, n) in numbered.values.iter().zip(by_number) { *counts.entry(of_raw(*v, family)).or_default() += n }
         Ok(counts)
     }
     /// The records that have each of these values.
-    fn having_each(&self, w: &Wanted, cols: &[Vals], keys: &[&One], family: Family) -> Res<Vec<Matches>> {
+    pub fn having_each(&self, w: &Wanted, cols: &[Vals], keys: &[&One], family: Family) -> Res<Vec<Matches>> {
         let mut groups = vec![nothing_like(self.docs); keys.len()];
         let mut numbered = Numbered::new();
         // Values and words are numbered from 0, so finding a bucket is looking in a list.
@@ -249,7 +249,7 @@ impl Agg<'_> {
                 Col::Int(c, scale) => each_value(c, docs, missing, whole(*scale, family), |d, v| put(recent.of(v), d)),
                 Col::Float(c) => each_value(c, docs, missing, |v| Coded::of(v).0, |d, v| put(recent.of(v), d)),
                 Col::Same(one) => { let b = if let One::Text(_) = one { place(one) } else { recent.of(raw(one, family)) }; for d in docs { put(b, d) } }
-                Col::Empty => {}
+                Col::Spans(_) | Col::Empty => {}
             }
         }
         Ok(groups)
