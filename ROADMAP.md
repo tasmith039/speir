@@ -8,22 +8,22 @@ Elasticsearch has a public set of REST tests: requests, each with the answer to 
 
 | Area | Tests | Same answer | Refused, with a clear error | Other error |
 | --- | --- | --- | --- | --- |
-| Searching | 653 | 179 | 466 | 8 |
-| Counting (aggregations) | 641 | 76 | 561 | 4 |
+| Searching | 653 | 179 | 465 | 9 |
+| Counting (aggregations) | 641 | 325 | 310 | 6 |
 | Records | 188 | 78 | 99 | 11 |
 | Indexes, fields and aliases | 480 | 182 | 276 | 22 |
 | Analyzers and languages | 161 | 102 | 56 | 3 |
 | Synonym sets, scripts and pipelines | 77 | 57 | 17 | 3 |
 | Vectors | 485 | 6 | 474 | 5 |
-| **All** | **2,685** | **680 (25%)** | **1,949** | **56** |
+| **All** | **2,685** | **929 (35%)** | **1,697** | **59** |
 
-**25% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 427 of them are refused for the vector field they make first. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 733 of 758 and refuses the other 25, four of which Elasticsearch refuses too.
+**35% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 427 of them are refused for the vector field they make first. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 823 of 850 and refuses the other 27, four of which Elasticsearch refuses too.
 
-The last column is differences that are known: 9 tests want a record not to be found with the wrong `routing` in an index of several shards, of which Speir has one. 4 delete indexes by a pattern, which Elasticsearch only allows with a setting that the tests turn on. 5 expect a list of 128 or more decimals to become a vector. 3 want an index to be made with synonyms it can't use, and then not to work. The others are errors with another wording, or numbers about the server. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
+The last column is differences that are known: 9 tests want a record not to be found with the wrong `routing` in an index of several shards, of which Speir has one. 4 delete indexes by a pattern, which Elasticsearch only allows with a setting that the tests turn on. 5 expect a list of 128 or more decimals to become a vector. 3 want an index to be made with synonyms it can't use, and then not to work. 2 expect words that are equally significant in another order, and 1 counts a record that was replaced as if it were still there. The others are errors with another wording, or numbers about the server. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
 
 ## The steps
 
-The last column counts the tests that ask for nothing beyond that step and the ones before it. It's a forecast of how many could pass, from reading what each test uses. It's too high: 1,049 were forecast for the last finished step, and there are 680, because tests also want details that don't show from reading them.
+The last column counts the tests that ask for nothing beyond that step and the ones before it. It's a forecast of how many could pass, from reading what each test uses. It's too high: 1,320 were forecast for the last finished step, and there are 929, because tests also want details that don't show from reading them.
 
 | | Step | What it adds | Work | Tests |
 | --- | --- | --- | --- | --- |
@@ -32,18 +32,17 @@ The last column counts the tests that ask for nothing beyond that step and the o
 | ✓ | **Reading and changing in bulk** | `scroll`, point in time, slices, `_update_by_query` (also to run a [processor](README.md#processors) again over what's saved), `_reindex`, `_tasks` | done | |
 | ✓ | **Languages and synonyms** | Analyzers for 35 languages, synonyms and their API, n-grams, `html_strip`, 12 tokenizers and most token filters | done | |
 | ✓ | **Several indexes, aliases and templates** | One search over several indexes or `logs-*`, aliases (to swap in a rebuilt index without a pause), index and component templates | done | |
-| | Today | | | 680 (25%) |
-| 1 | **More counting** | Percentiles, `composite`, `top_hits`, `nested`, `extended_stats`, `date_range`, `significant_terms`, and those that work on other buckets, such as `derivative` and `bucket_sort` | 2 to 3 hours | 1,320 (49%) |
-| | **An ordinary app can switch without changes** | | **2 to 3 hours** | |
-| 2 | **Maps, IP addresses and ranges** | `geo_point`, distances, boxes and shapes, `ip`, range fields, map grids | 3 to 4 hours | 1,633 (61%) |
-| 3 | **Vectors** | `dense_vector`, `knn`, combining both kinds of search | 2 to 4 hours | 2,042 (76%) |
-| 4 | **Scripts** | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 3 to 5 hours | 2,191 (82%) |
-| 5 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 2,201 (82%) |
-| | **Everything that fits a small server** | | **11 to 18 hours** | |
+| ✓ | **More counting** | Percentiles, `composite`, `top_hits`, `nested`, `extended_stats`, `date_range`, `significant_terms`, time zones, and those that work on other buckets, such as `derivative` and `bucket_sort` | done | |
+| | Today: **an ordinary app can switch without changes** | | | 929 (35%) |
+| 1 | **Maps, IP addresses and ranges** | `geo_point`, distances, boxes and shapes, `ip`, range fields, map grids | 3 to 4 hours | 1,633 (61%) |
+| 2 | **Vectors** | `dense_vector`, `knn`, combining both kinds of search | 2 to 4 hours | 2,042 (76%) |
+| 3 | **Scripts** | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 3 to 5 hours | 2,191 (82%) |
+| 4 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 2,201 (82%) |
+| | **Everything that fits a small server** | | **9 to 15 hours** | |
 
 The hours are for Claude Code, which [wrote Speir](README.md#built-with-ai), working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Reviewing it and trying it with real apps comes on top.
 
-**Step 1 is what's left of "drop-in" for most apps.** A single thing can be taken out of its step.
+What's left is for apps that need that one thing. A single thing can be taken out of its step.
 
 Two of the later steps cost memory, which is what Speir is for. Vectors are large: a million of 768 numbers is 3 GB, or 0.8 GB when each number is rounded to a byte, and searching them quickly means keeping them in memory. Scripts run for every record they score. Both would do nothing for an index that doesn't use them.
 
@@ -57,7 +56,7 @@ Two of the later steps cost memory, which is what Speir is for. Vectors are larg
 
 ## Before 1.0
 
-These aren't about Elasticsearch, but a stranger would miss them sooner than step 2.
+These aren't about Elasticsearch, but a stranger would miss them sooner than a map.
 
 | | Work |
 | --- | --- |

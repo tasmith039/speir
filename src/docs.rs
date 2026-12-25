@@ -57,6 +57,15 @@ impl Docs {
             found = if doc == found { hit(doc); scorer.advance() } else { scorer.seek(doc) };
         }
     }
+    /// Those that are in both.
+    pub fn both(&self, other: &Docs) -> Docs {
+        let (mut out, mut at) = (self.empty_like(), (0, 0));
+        let mut next = self.at_or_after(0, &mut at.0);
+        while let Some(d) = next && let Some(o) = other.at_or_after(d, &mut at.1) {
+            next = if o == d { out.push(d); self.at_or_after(d + 1, &mut at.0) } else { self.at_or_after(o, &mut at.0) };
+        }
+        out
+    }
     /// The first record from `target` on. `from` remembers where the last search ended.
     fn at_or_after(&self, target: DocId, from: &mut usize) -> Option<DocId> {
         match &self.set {

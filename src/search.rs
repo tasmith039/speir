@@ -1,7 +1,7 @@
 //! `_search`: run a query once in each index, keeping the best hits by score or by fields, and the matches for
 //! aggregations. Each index scores its own records, as Elasticsearch does, and then their hits are put in one order.
 use crate::aggs;
-use crate::columns::Words;
+use crate::columns::{Words, f64_key, key_f64, keys, scale};
 use crate::dates::{self, Format};
 use crate::docs::Docs;
 use crate::error::{EsError, Res};
@@ -22,7 +22,9 @@ use tantivy::query::{BooleanQuery, ConstScoreQuery, EnableScoring, Explanation, 
 use tantivy::{DocAddress, DocId, DocSet, Score, Searcher, SegmentOrdinal, SegmentReader, TERMINATED};
 
 mod inner;
+mod top;
 pub use inner::Inner;
+pub use top::{Counted, each_score, top_by, top_hits};
 
 pub const MAX_WINDOW: usize = 10_000;
 
@@ -34,7 +36,7 @@ struct SortField { by: By, desc: bool, missing: Miss, pick: Pick, out: Out }
 impl SortField { fn order(by: By) -> Self { SortField { by, desc: false, missing: Miss::Last, pick: Pick::Min, out: Out::Raw } } }
 #[derive(Clone, Debug)]
 enum By {
-    Score, Doc, Number(String), Text(Arc<FieldDef>, String), Nothing,
+    Score, Doc, Number(String, Option<f64>), Text(Arc<FieldDef>, String), Nothing,
     /// Where a record is stored. Only means something while nothing changes, as in a scroll.
     Place,
     /// A field of the objects being sorted, and the slot that says which object each value is of.
@@ -57,8 +59,6 @@ enum KeyValue { None, Number(u64), Text(String) }
 
 fn i64_key(v: i64) -> u64 { (v as u64) ^ (1 << 63) }
 fn key_i64(k: u64) -> i64 { (k ^ (1 << 63)) as i64 }
-fn f64_key(v: f64) -> u64 { let b = v.to_bits(); if v.is_sign_negative() { !b } else { b ^ (1 << 63) } }
-fn key_f64(k: u64) -> f64 { f64::from_bits(if k >> 63 == 1 { k ^ (1 << 63) } else { !k }) }
 /// Rounds halves up, as Java does.
 fn round(v: f64) -> i64 { (v + 0.5).floor() as i64 }
 
@@ -108,10 +108,10 @@ fn sort_fields(v: Option<&Value>, index: &str, m: &Mapping, within: Option<&str>
         if name == mapping::ID { return Err(EsError::bad("Fielddata access on the _id field is disallowed")) }
         let field = if name == mapping::SEQ { None } else { m.field(name) };
         let (by, ty) = match &field {
-            _ if name == mapping::SEQ => (By::Number(mapping::SEQ.into()), None),
+            _ if name == mapping::SEQ => (By::Number(mapping::SEQ.into(), None), None),
             Some(f) => {
                 let slot = (if within.is_some() { f.values() } else { f.column() })?.to_string();
-                let by = if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot) };
+                let by = if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot, scale(&f.ty)) };
                 (match m.objects_slot(f) { Some(o) if within.is_some() && f.nested.as_deref() == within => By::Within(by.into(), o.into()), _ if within.is_some() => By::Nothing, _ => by }, Some(f.ty.clone()))
             }
             None => match opts["unmapped_type"].as_str() {
@@ -328,7 +328,7 @@ impl Collector for Collect {
                 By::Doc => Source::Number(seq.clone()),
                 By::Place => Source::Place(self.bases[ord as usize]),
                 By::Nothing | By::Within(..) => Source::Nothing,
-                By::Number(slot) => ff.u64_lenient(slot)?.map_or(Source::Nothing, |(c, _)| Source::Number(c)),
+                By::Number(slot, scale) => keys(reader, slot, *scale)?.map_or(Source::Nothing, Source::Number),
                 By::Text(f, slot) => match Words::open(reader, f, slot)? { None => Source::Nothing, Some(w) => { let missing = if let Miss::Word(m) = missing { place(&w, f, m)? } else { 0 }; Source::Text(w, missing) } },
             })
         };
@@ -540,8 +540,13 @@ pub struct Page {
     after: Vec<Option<Vec<Key>>>,
     /// How many records there are, once that's known.
     pub total: Option<u64>,
+    /// `typed_keys`: whether the names of aggregations and suggestions say what kind each is.
+    typed: bool,
 }
-impl Page { pub fn new(kind: Paging, slice: Option<(u64, u64)>, total: Option<u64>) -> Self { Page { kind, slice, after: vec![], total } } }
+impl Page {
+    pub fn new(kind: Paging, slice: Option<(u64, u64)>, total: Option<u64>) -> Self { Page { kind, slice, after: vec![], total, typed: false } }
+    pub fn typed(self, typed: bool) -> Self { Page { typed, ..self } }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Paging {
     /// Nothing is remembered.
@@ -660,7 +665,7 @@ impl<'a> Part<'a> {
         let after = o.get("search_after").filter(|a| page.kind == Paging::No || !a.is_null());
         let mut after = if page.kind == Paging::Moment { None } else { after.map(|a| parse_after(a, &sort)).transpose()? };
         let collapse = asked.get("collapse").map(|c| Collapse::parse(c, mapping)).transpose()?;
-        if given("search_after") && let Some(c) = &collapse && !matches!(sort.as_slice(), [s] if matches!((&s.by, &c.by), (By::Number(a), By::Number(b)) | (By::Text(_, a), By::Text(_, b)) if a == b)) { return Err(EsError::bad("Cannot use [collapse] in conjunction with [search_after] unless the search is sorted on the same field. Multiple sort fields are not allowed.")) }
+        if given("search_after") && let Some(c) = &collapse && !matches!(sort.as_slice(), [s] if matches!((&s.by, &c.by), (By::Number(a, _), By::Number(b, _)) | (By::Text(_, a), By::Text(_, b)) if a == b)) { return Err(EsError::bad("Cannot use [collapse] in conjunction with [search_after] unless the search is sorted on the same field. Multiple sort fields are not allowed.")) }
         let again = rescores(o.get("rescore"), &ctx)?;
         if !again.is_empty() && !by_score { return Err(EsError::bad("Cannot use [sort] option in conjunction with [rescore].")) }
         if asked.yes("explain") && (!again.is_empty() || at.boost != 1.0) { return Err(EsError::unsupported(format!("[explain] together with [{}]", if again.is_empty() { "indices_boost" } else { "rescore" }))) }
@@ -822,8 +827,9 @@ fn run(at: &[Frozen], body: &Value, page: &mut Page) -> Res<Value> {
         }
     }
     let mut aggregations = None;
+    if let Some(spec) = asked.aggs() { aggs::check(spec)? }
     while let Some(spec) = asked.aggs().filter(|_| !parts.is_empty()) {
-        match aggs::run(&aggs::Over::new(parts.iter().map(|p| &p.ctx).collect()), spec, &matches) {
+        match aggs::run(&aggs::Over::new(parts.iter().map(|p| Counted::new(p, &asked.query, o)).collect(), page.typed), spec, &matches) {
             Ok(v) => { aggregations = Some(v); break }
             Err(e) if e.is_alone() && asked.several && let Some(i) = if parts.len() == 1 { Some(0) } else { parts.iter().position(|p| Some(&p.at.index.name) == e.index.as_ref()) } => {
                 let before: usize = parts[..i].iter().map(|p| p.at.searcher.segment_readers().len()).sum();
@@ -885,7 +891,8 @@ fn run(at: &[Frozen], body: &Value, page: &mut Page) -> Res<Value> {
     if let Some(a) = aggregations { result["aggregations"] = a }
     if let Some(spec) = asked.get("suggest") {
         let found = crate::suggest::merge(spec, parts.iter_mut().filter_map(|p| p.suggestions.take()).collect())?;
-        if !found.is_empty() { result["suggest"] = Value::Object(found) }
+        let kind = |name: &str| ["term", "phrase", "completion"].into_iter().find(|k| spec[name].get(k).is_some()).unwrap_or_default();
+        if !found.is_empty() { result["suggest"] = Value::Object(if page.typed { found.into_iter().map(|(name, v)| (format!("{}#{name}", kind(&name)), v)).collect() } else { found }) }
     }
     Ok(result)
 }
@@ -974,7 +981,7 @@ impl Collapse {
         if !matches!(f.ty, Type::Keyword { wildcard: false, .. } | Type::Int { .. } | Type::Unsigned | Type::Float(_)) || f.key.is_some() { return Err(EsError::bad(format!("collapse is not supported for the field [{}] of the type [{}]", f.path, f.type_name())).alone()) }
         if !f.doc_values { return Err(EsError::bad(format!("cannot collapse on field `{name}` without `doc_values`")).alone()) }
         // The objects of a nested field aren't part of the record.
-        let by = if f.nested.is_some() { By::Nothing } else { let slot = f.column()?.to_string(); if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot) } };
+        let by = if f.nested.is_some() { By::Nothing } else { let slot = f.column()?.to_string(); if f.kind() == Kind::Keyword { By::Text(f.clone(), slot) } else { By::Number(slot, scale(&f.ty)) } };
         let list = match o.get("inner_hits") { None | Some(Value::Null) => vec![], Some(Value::Array(a)) => a.iter().collect(), Some(one) => vec![one] };
         let mut inner: Vec<(String, Map<String, Value>)> = vec![];
         for i in list {

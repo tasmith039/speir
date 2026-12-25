@@ -33,6 +33,12 @@ def plain(answer):
     if isinstance(answer, dict): return {k: plain(v) for k, v in answer.items() if k not in ('took', '_score', 'max_score', '_seq_no', 'score', 'skipped')}
     return [plain(v) for v in answer] if isinstance(answer, (list, tuple)) else answer
 
+def apart(a, b, at=''):
+    """Where two answers differ first."""
+    if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys(): return next((apart(a[k], b[k], f'{at}/{k}') for k in a if a[k] != b[k]), None)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b): return next((apart(x, y, f'{at}/{i}') for i, (x, y) in enumerate(zip(a, b)) if x != y), None)
+    return at, a, b
+
 def record(): return {'title': ' '.join(R.sample(WORDS, 3)), 'readers': R.sample(PEOPLE, R.randint(0, 3)), 'team': R.choice(['x', 'y']), 'size': R.randint(1, 50), 'sent': f'2026-0{R.randint(1, 9)}-11', 'parts': [{'k': R.choice('pqr'), 'n': R.randint(1, 5)} for _ in range(R.randint(0, 3))], 'typed': R.choice(WORDS)}
 
 def queries():
@@ -58,6 +64,18 @@ def queries():
                  {'query': {'boosting': {'positive': {'match_all': {}}, 'negative': {'term': {'readers': 'bob'}}, 'negative_boost': .1}}}, {'query': near}, {'query': {'span_not': {'include': {'span_term': {'title': word}}, 'exclude': near}}}, {'query': {'regexp': {'title': '[a-m].*'}}}):
         yield 'POST', '_search?rest_total_hits_as_int=true', {'size': 400, 'sort': by, 'track_scores': True, **body}
     yield 'POST', '_search', {'query': {'function_score': {'query': {'match_all': {}}, 'field_value_factor': {'field': 'size'}}}, 'rescore': {'window_size': 9, 'query': {'rescore_query': {'function_score': {'field_value_factor': {'field': 'number.nope', 'missing': 3}}}}}, 'size': 400, 'aggs': {'x': {'filter': {'match_all': {}}}}, 'collapse': {'field': 'number'}}
+    # Every kind of aggregation: some look further than the records that were found.
+    hits = {'top_hits': {'size': 3, 'sort': by, 'highlight': {'fields': {'title': {}}}}}; on = lambda field, **more: {'field': field, **more}
+    kinds = {'percentiles': on('size'), 'percentile_ranks': on('size', values=[9, 20]), 'median_absolute_deviation': on('size'), 'boxplot': on('size'), 'extended_stats': on('size'), 'string_stats': on('readers', show_distribution=True), 'weighted_avg': {'value': on('size'), 'weight': on('size')},
+             'top_metrics': {'metrics': on('readers'), 'sort': {'size': 'desc'}, 'size': 4}, 'matrix_stats': {'fields': ['size']}, 'top_hits': hits['top_hits']}
+    groups = {'terms': on('readers', min_doc_count=0, size=20), 'significant_terms': on('readers', min_doc_count=1, percentage={}), 'significant_text': on('title', min_doc_count=1, percentage={}, size=50), 'rare_terms': on('number', max_doc_count=2), 'multi_terms': {'terms': [on('readers'), on('team')]},
+              'composite': {'sources': [{'a': {'terms': on('readers')}}, {'b': {'date_histogram': on('sent', calendar_interval='month')}}], 'size': 9}, 'date_histogram': on('sent', calendar_interval='month', time_zone='Europe/Amsterdam'), 'auto_date_histogram': on('sent', buckets=4), 'histogram': on('size', interval=7, min_doc_count=0),
+              'date_range': on('sent', ranges=[{'to': '2026-04'}, {'from': '2026-04'}]), 'adjacency_matrix': {'filters': {'a': {'term': {'readers': 'bob'}}, 'b': {'term': {'team': 'y'}}, 'c': {'match': {'title': word}}}}, 'global': {}, 'diversified_sampler': {'shard_size': 400, 'field': 'size', 'max_docs_per_value': 400}, 'filters': {'filters': [{'term': {'team': 'y'}}], 'other_bucket': True}}
+    for q in ({'match': {'title': word}}, {'match_none': {}}):
+        yield 'POST', '_search', {'size': 0, 'query': q, 'aggs': {k: {k: v} for k, v in kinds.items()}}
+        yield 'POST', '_search', {'size': 0, 'query': q, 'aggs': {k: {k: v, 'aggs': {'most': {'max': on('size')}, 'hits': hits if k != 'global' else {'top_hits': {'sort': by}}}} for k, v in groups.items()}}
+    yield 'POST', '_search?typed_keys=true', {'size': 0, 'query': {'term': {'readers': 'bob'}}, 'aggs': {'p': {'nested': {'path': 'parts'}, 'aggs': {k: {t: on('parts.k', min_doc_count=m, **more), 'aggs': {'back': {'reverse_nested': {}, 'aggs': {'who': {'terms': on('readers', min_doc_count=0)}}}, 'top': {'top_hits': {'sort': [{'parts.n': 'asc'}], 'size': 1}}} if t != 'terms' else {}} for k, t, m, more in (('a', 'terms', 0, {}), ('b', 'significant_terms', 1, {'percentage': {}}))}},
+                                                                         'months': {'date_histogram': on('sent', calendar_interval='month'), 'aggs': {'n': {'sum': on('size')}, 'd': {'derivative': {'buckets_path': 'n'}}, 'all': {'cumulative_sum': {'buckets_path': '_count'}}, 'b': {'bucket_sort': {'sort': [{'n': 'desc'}], 'size': 4}}}}, 'best': {'max_bucket': {'buckets_path': 'months>n'}}}}
     yield 'GET', f'_search?q=title:{word}&sort=number&size=400', None
     yield 'POST', '_validate/query?explain=true', {'query': {'match': {'title': word}}}
 
@@ -77,7 +95,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     for _ in range(15):
         for method, path, body in queries():
             got, want = call(all_records, ann, method, f'/mail/{path}', body), call(only_visible, ADMIN, method, f'/mail/{path}', body)
-            assert plain(got) == plain(want) and want[0] == 200, (path, body, got, want); compared += 1
+            assert plain(got) == plain(want) and want[0] == 200, (path, body, apart(plain(got), plain(want)), want[0] == 200 or want); compared += 1
     # One record at a time, in every way there is.
     for i in R.sample(hidden, 30) + R.sample(visible, 10) + ['nope']:
         for method, path, body in (('GET', f'_doc/{i}', None), ('HEAD', f'_doc/{i}', None), ('GET', f'_source/{i}', None), ('GET', f'_doc/{i}?_source=title', None), ('POST', '_mget', {'ids': [i, 'nope']}), ('POST', '_mget', {'docs': [{'_id': i}]}),
@@ -174,7 +192,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     def compare(method, path, body=None):
         global seen
         got, want = call(all_records, ann, method, path, body), call(only_visible, ADMIN, method, path, body)
-        assert plain(got) == plain(want), (method, path, body, got, want); seen += 1; return got[0]
+        assert plain(got) == plain(want), (method, path, body, apart(plain(got), plain(want))); seen += 1; return got[0]
     for expression in ('mail-*', '*', '_all', 'mail-1,mail-2', 'ours', 'our-bobs', 'our-bobs,mail-2', 'mail-*,our*', 'mail-*,-mail-1', '*,-ours', 'm*,-mail-3', '*,-our-bobs', 'mail-*,-*3'):
         for method, path, body in queries():
             if path == '_msearch': body = json.dumps({'index': expression}) + body[2:]

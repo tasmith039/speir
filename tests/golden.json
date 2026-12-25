@@ -37789,6 +37789,6969 @@ null
 }
 }
 },
+"agg: percentiles, all": {
+"status": 200,
+"answer": {
+"x": {
+"values": {
+"1.0": 90.91980000000001,
+"5.0": 93.211,
+"25.0": 103.34,
+"50.0": 124.15,
+"75.0": 173.45,
+"95.0": 331.378,
+"99.0": 644.2917999999999
+}
+}
+}
+},
+"agg: percentiles, a list": {
+"status": 200,
+"answer": {
+"x": {
+"values": [
+{
+"key": 10.0,
+"value": 95.51
+},
+{
+"key": 99.9,
+"value": 1359.031780000009
+}
+]
+}
+}
+},
+"agg: percentiles, no matches": {
+"status": 200,
+"answer": {
+"x": {
+"values": {
+"1.0": null,
+"5.0": null,
+"25.0": null,
+"50.0": null,
+"75.0": null,
+"95.0": null,
+"99.0": null
+}
+}
+}
+},
+"agg: percentiles, hdr": {
+"status": 200,
+"answer": {
+"x": {
+"values": {
+"1.0": 90.625,
+"5.0": 92.875,
+"25.0": 103.25,
+"50.0": 124.125,
+"75.0": 173.1875,
+"95.0": 331.9375,
+"99.0": 646.9375
+}
+}
+}
+},
+"agg: percentiles on a keyword": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"agg: percentiles of dates": {
+"status": 200,
+"answer": {
+"x": {
+"values": {
+"50.0": 1668417840000.0,
+"50.0_as_string": "2022-11-14T09:24:00.000Z"
+}
+}
+}
+},
+"agg: percentile_ranks": {
+"status": 200,
+"answer": {
+"x": {
+"values": {
+"100.0": 20.567705909725447,
+"150.5": 66.23874305422495
+}
+}
+}
+},
+"agg: median_absolute_deviation": {
+"status": 200,
+"answer": {
+"x": {
+"value": 105.0
+}
+}
+},
+"agg: boxplot": {
+"status": 200,
+"answer": {
+"x": {
+"min": 90.2,
+"max": 1520.56,
+"q1": 103.34,
+"q2": 124.15,
+"q3": 173.45,
+"lower": 90.2,
+"upper": 276.34
+}
+}
+},
+"agg: extended_stats": {
+"status": 200,
+"answer": {
+"x": {
+"count": 1775,
+"min": 10.01,
+"max": 59.95,
+"avg": 28.85184788732394,
+"sum": 51212.03,
+"sum_of_squares": 1788199.4267,
+"variance": 175.00717021911524,
+"variance_population": 175.00717021911524,
+"variance_sampling": 175.1058213860933,
+"std_deviation": 13.229027561355945,
+"std_deviation_population": 13.229027561355945,
+"std_deviation_sampling": 13.232755623304365,
+"std_deviation_bounds": {
+"upper": 68.53893057139177,
+"lower": -10.83523479674389,
+"upper_population": 68.53893057139177,
+"lower_population": -10.83523479674389,
+"upper_sampling": 68.55011475723704,
+"lower_sampling": -10.846418982589157
+}
+}
+}
+},
+"agg: extended_stats, format": {
+"status": 200,
+"answer": {
+"x": {
+"count": 1775,
+"min": 10.01,
+"max": 59.95,
+"avg": 28.85184788732394,
+"sum": 51212.03,
+"min_as_string": "10.01",
+"max_as_string": "59.95",
+"avg_as_string": "28.85",
+"sum_as_string": "51,212.03",
+"sum_of_squares": 1788199.4267,
+"variance": 175.00717021911524,
+"variance_population": 175.00717021911524,
+"variance_sampling": 175.1058213860933,
+"std_deviation": 13.229027561355945,
+"std_deviation_population": 13.229027561355945,
+"std_deviation_sampling": 13.232755623304365,
+"std_deviation_bounds": {
+"upper": 55.30990301003583,
+"lower": 2.3937927646120514,
+"upper_population": 55.30990301003583,
+"lower_population": 2.3937927646120514,
+"upper_sampling": 55.31735913393267,
+"lower_sampling": 2.3863366407152107
+},
+"sum_of_squares_as_string": "1,788,199.43",
+"variance_as_string": "175.01",
+"variance_population_as_string": "175.01",
+"variance_sampling_as_string": "175.11",
+"std_deviation_as_string": "13.23",
+"std_deviation_population_as_string": "13.23",
+"std_deviation_sampling_as_string": "13.23",
+"std_deviation_bounds_as_string": {
+"upper": "55.31",
+"lower": "2.39",
+"upper_population": "55.31",
+"lower_population": "2.39",
+"upper_sampling": "55.32",
+"lower_sampling": "2.39"
+}
+}
+}
+},
+"agg: extended_stats, no matches": {
+"status": 200,
+"answer": {
+"x": {
+"count": 0,
+"min": null,
+"max": null,
+"avg": null,
+"sum": 0.0,
+"sum_of_squares": null,
+"variance": null,
+"variance_population": null,
+"variance_sampling": null,
+"std_deviation": null,
+"std_deviation_population": null,
+"std_deviation_sampling": null,
+"std_deviation_bounds": {
+"upper": null,
+"lower": null,
+"upper_population": null,
+"lower_population": null,
+"upper_sampling": null,
+"lower_sampling": null
+}
+}
+}
+},
+"agg: weighted_avg": {
+"status": 200,
+"answer": {
+"x": {
+"value": 2.9656162265732697
+}
+}
+},
+"agg: string_stats": {
+"status": 200,
+"answer": {
+"x": {
+"count": 1775,
+"min_length": 4,
+"max_length": 7,
+"avg_length": 5.456338028169014,
+"entropy": 4.171446030881062,
+"distribution": {
+"o": 0.10707279297883325,
+"e": 0.10294269488900361,
+"s": 0.09323696437790398,
+"c": 0.07186370676303562,
+"i": 0.07186370676303562,
+"n": 0.07114093959731543,
+"t": 0.058750645327826534,
+"h": 0.04584408879710893,
+"K": 0.04584408879710893,
+"T": 0.03933918430562726,
+"y": 0.03933918430562726,
+"f": 0.037790397521941146,
+"B": 0.033866804336602996,
+"k": 0.033866804336602996,
+"a": 0.025296850800206504,
+"d": 0.025296850800206504,
+"G": 0.025296850800206504,
+"r": 0.025296850800206504,
+"O": 0.018895198760970573,
+"P": 0.012906556530717605,
+"M": 0.007124419204956118,
+"u": 0.007124419204956118
+}
+}
+}
+},
+"agg: matrix_stats": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 1775,
+"fields": [
+{
+"name": "price",
+"count": 1775,
+"mean": 28.8518478873239,
+"variance": 175.10582138609357,
+"skewness": 0.514166576839169,
+"kurtosis": 2.212747745574655,
+"covariance": {
+"price": 175.10582138609357,
+"rating": -0.6640674436975983
+},
+"correlation": {
+"price": 1.0,
+"rating": -0.04315290047672237
+}
+},
+{
+"name": "rating",
+"count": 1775,
+"mean": 2.988619720969401,
+"variance": 1.3523957915798293,
+"skewness": 0.005578449604725385,
+"kurtosis": 1.8096456985772011,
+"covariance": {
+"price": -0.6640674436975983,
+"rating": 1.3523957915798293
+},
+"correlation": {
+"price": -0.04315290047672237,
+"rating": 1.0
+}
+}
+]
+}
+}
+},
+"agg: top_metrics": {
+"status": 200,
+"answer": {
+"x": {
+"top": [
+{
+"sort": [
+59.95
+],
+"metrics": {
+"price": 59.95,
+"brand": "Delta",
+"created_at": "2023-01-01T18:37:00.000Z"
+}
+},
+{
+"sort": [
+59.9
+],
+"metrics": {
+"price": 59.9,
+"brand": null,
+"created_at": "2025-05-10T05:04:00.000Z"
+}
+}
+]
+}
+}
+},
+"agg: top_hits, sorted": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 540,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 264,
+"t": {
+"hits": {
+"total": {
+"value": 264,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "products",
+"_id": "2202",
+"_version": 1,
+"_score": null,
+"_source": {
+"title": "Cestajece cestaflasu ceclisufo drobre dimurosu focligri",
+"price": 442.88
+},
+"fields": {
+"stock": [
+82
+]
+},
+"sort": [
+442.88,
+"2202"
+]
+},
+{
+"_index": "products",
+"_id": "943",
+"_version": 1,
+"_score": null,
+"_source": {
+"title": "Brebrefozar breguzarba drobre disu",
+"price": 300.45
+},
+"fields": {
+"stock": [
+1
+]
+},
+"sort": [
+300.45,
+"943"
+]
+}
+]
+}
+}
+},
+{
+"key": "Toys",
+"doc_count": 224,
+"t": {
+"hits": {
+"total": {
+"value": 224,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "products",
+"_id": "642",
+"_version": 1,
+"_score": null,
+"_source": {
+"title": "Fomugribre brequive drocedigri",
+"price": 331.78
+},
+"fields": {
+"stock": [
+379
+]
+},
+"sort": [
+331.78,
+"642"
+]
+},
+{
+"_index": "products",
+"_id": "3000",
+"_version": 1,
+"_score": null,
+"_source": {
+"title": "Roba bavena ergonomic stasta zarki",
+"price": 321.64
+},
+"fields": {
+"stock": [
+2
+]
+},
+"sort": [
+321.64,
+"3000"
+]
+}
+]
+}
+}
+}
+]
+}
+}
+},
+"agg: top_hits, by score": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 803,
+"t": {
+"hits": {
+"total": {
+"value": 803,
+"relation": "eq"
+},
+"max_score": 3.9913557,
+"hits": [
+{
+"_index": "products",
+"_id": "137",
+"_score": 3.9913557
+},
+{
+"_index": "products",
+"_id": "2",
+"_score": 3.851086
+},
+{
+"_index": "products",
+"_id": "79",
+"_score": 3.851086
+}
+]
+}
+},
+"m": {
+"value": 1520.56
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 225,
+"t": {
+"hits": {
+"total": {
+"value": 225,
+"relation": "eq"
+},
+"max_score": 4.2017612,
+"hits": [
+{
+"_index": "products",
+"_id": "2349",
+"_score": 4.2017612
+},
+{
+"_index": "products",
+"_id": "235",
+"_score": 3.851086
+},
+{
+"_index": "products",
+"_id": "1847",
+"_score": 3.851086
+}
+]
+}
+},
+"m": {
+"value": 442.88
+}
+}
+]
+}
+}
+},
+"agg: composite": {
+"status": 200,
+"answer": {
+"x": {
+"after_key": {
+"category": "Garden",
+"brand": "Beta"
+},
+"buckets": [
+{
+"key": {
+"category": "Books",
+"brand": "Alpha"
+},
+"doc_count": 38,
+"p": {
+"value": 29.557105263157897
+}
+},
+{
+"key": {
+"category": "Books",
+"brand": "Beta"
+},
+"doc_count": 41,
+"p": {
+"value": 26.656829268292686
+}
+},
+{
+"key": {
+"category": "Books",
+"brand": "Delta"
+},
+"doc_count": 50,
+"p": {
+"value": 28.878200000000003
+}
+},
+{
+"key": {
+"category": "Books",
+"brand": "Gamma"
+},
+"doc_count": 31,
+"p": {
+"value": 28.63
+}
+},
+{
+"key": {
+"category": "Books",
+"brand": "alpha"
+},
+"doc_count": 48,
+"p": {
+"value": 30.765
+}
+},
+{
+"key": {
+"category": "Garden",
+"brand": "Alpha"
+},
+"doc_count": 41,
+"p": {
+"value": 28.76341463414634
+}
+},
+{
+"key": {
+"category": "Garden",
+"brand": "Beta"
+},
+"doc_count": 42,
+"p": {
+"value": 29.554285714285715
+}
+}
+]
+}
+}
+},
+"agg: composite, the next page": {
+"status": 200,
+"answer": {
+"x": {
+"after_key": {
+"category": "Kitchen",
+"brand": "Beta"
+},
+"buckets": [
+{
+"key": {
+"category": "Garden",
+"brand": "Delta"
+},
+"doc_count": 28
+},
+{
+"key": {
+"category": "Garden",
+"brand": "Gamma"
+},
+"doc_count": 31
+},
+{
+"key": {
+"category": "Garden",
+"brand": "alpha"
+},
+"doc_count": 35
+},
+{
+"key": {
+"category": "Kitchen",
+"brand": "Alpha"
+},
+"doc_count": 77
+},
+{
+"key": {
+"category": "Kitchen",
+"brand": "Beta"
+},
+"doc_count": 65
+}
+]
+}
+}
+},
+"agg: composite, missing, descending": {
+"status": 200,
+"answer": {
+"x": {
+"after_key": {
+"brand": "Alpha",
+"m": "2025"
+},
+"buckets": [
+{
+"key": {
+"brand": "alpha",
+"m": "2020"
+},
+"doc_count": 37
+},
+{
+"key": {
+"brand": "alpha",
+"m": "2021"
+},
+"doc_count": 43
+},
+{
+"key": {
+"brand": "alpha",
+"m": "2022"
+},
+"doc_count": 37
+},
+{
+"key": {
+"brand": "alpha",
+"m": "2023"
+},
+"doc_count": 36
+},
+{
+"key": {
+"brand": "alpha",
+"m": "2024"
+},
+"doc_count": 36
+},
+{
+"key": {
+"brand": "alpha",
+"m": "2025"
+},
+"doc_count": 44
+},
+{
+"key": {
+"brand": "Gamma",
+"m": "2020"
+},
+"doc_count": 44
+},
+{
+"key": {
+"brand": "Gamma",
+"m": "2021"
+},
+"doc_count": 39
+},
+{
+"key": {
+"brand": "Gamma",
+"m": "2022"
+},
+"doc_count": 37
+},
+{
+"key": {
+"brand": "Gamma",
+"m": "2023"
+},
+"doc_count": 36
+},
+{
+"key": {
+"brand": "Gamma",
+"m": "2024"
+},
+"doc_count": 30
+},
+{
+"key": {
+"brand": "Gamma",
+"m": "2025"
+},
+"doc_count": 42
+},
+{
+"key": {
+"brand": "Delta",
+"m": "2020"
+},
+"doc_count": 27
+},
+{
+"key": {
+"brand": "Delta",
+"m": "2021"
+},
+"doc_count": 38
+},
+{
+"key": {
+"brand": "Delta",
+"m": "2022"
+},
+"doc_count": 44
+},
+{
+"key": {
+"brand": "Delta",
+"m": "2023"
+},
+"doc_count": 38
+},
+{
+"key": {
+"brand": "Delta",
+"m": "2024"
+},
+"doc_count": 55
+},
+{
+"key": {
+"brand": "Delta",
+"m": "2025"
+},
+"doc_count": 46
+},
+{
+"key": {
+"brand": "Beta",
+"m": "2020"
+},
+"doc_count": 49
+},
+{
+"key": {
+"brand": "Beta",
+"m": "2021"
+},
+"doc_count": 39
+},
+{
+"key": {
+"brand": "Beta",
+"m": "2022"
+},
+"doc_count": 42
+},
+{
+"key": {
+"brand": "Beta",
+"m": "2023"
+},
+"doc_count": 42
+},
+{
+"key": {
+"brand": "Beta",
+"m": "2024"
+},
+"doc_count": 55
+},
+{
+"key": {
+"brand": "Beta",
+"m": "2025"
+},
+"doc_count": 37
+},
+{
+"key": {
+"brand": "Alpha",
+"m": "2020"
+},
+"doc_count": 47
+},
+{
+"key": {
+"brand": "Alpha",
+"m": "2021"
+},
+"doc_count": 40
+},
+{
+"key": {
+"brand": "Alpha",
+"m": "2022"
+},
+"doc_count": 48
+},
+{
+"key": {
+"brand": "Alpha",
+"m": "2023"
+},
+"doc_count": 48
+},
+{
+"key": {
+"brand": "Alpha",
+"m": "2024"
+},
+"doc_count": 43
+},
+{
+"key": {
+"brand": "Alpha",
+"m": "2025"
+},
+"doc_count": 43
+}
+]
+}
+}
+},
+"agg: composite, histogram": {
+"status": 200,
+"answer": {
+"x": {
+"after_key": {
+"h": 25.0,
+"tags": "new"
+},
+"buckets": [
+{
+"key": {
+"h": 0.0,
+"tags": "eco"
+},
+"doc_count": 199
+},
+{
+"key": {
+"h": 0.0,
+"tags": "gift"
+},
+"doc_count": 211
+},
+{
+"key": {
+"h": 0.0,
+"tags": "mini"
+},
+"doc_count": 195
+},
+{
+"key": {
+"h": 0.0,
+"tags": "new"
+},
+"doc_count": 223
+},
+{
+"key": {
+"h": 0.0,
+"tags": "pro"
+},
+"doc_count": 203
+},
+{
+"key": {
+"h": 0.0,
+"tags": "sale"
+},
+"doc_count": 209
+},
+{
+"key": {
+"h": 25.0,
+"tags": "eco"
+},
+"doc_count": 229
+},
+{
+"key": {
+"h": 25.0,
+"tags": "gift"
+},
+"doc_count": 199
+},
+{
+"key": {
+"h": 25.0,
+"tags": "mini"
+},
+"doc_count": 210
+},
+{
+"key": {
+"h": 25.0,
+"tags": "new"
+},
+"doc_count": 213
+}
+]
+}
+}
+},
+"agg: composite inside terms": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"agg: composite, wrong after": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"agg: composite, the same name twice": {
+"status": 400,
+"error": "x_content_parse_exception"
+},
+"agg: multi_terms": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 1202,
+"buckets": [
+{
+"key": [
+"Books",
+false
+],
+"key_as_string": "Books|false",
+"doc_count": 62
+},
+{
+"key": [
+"Books",
+true
+],
+"key_as_string": "Books|true",
+"doc_count": 266
+},
+{
+"key": [
+"Garden",
+false
+],
+"key_as_string": "Garden|false",
+"doc_count": 55
+},
+{
+"key": [
+"Garden",
+true
+],
+"key_as_string": "Garden|true",
+"doc_count": 190
+}
+]
+}
+}
+},
+"agg: rare_terms": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": -1,
+"doc_count": 1
+},
+{
+"key": 0,
+"doc_count": 1
+},
+{
+"key": 1,
+"doc_count": 1
+},
+{
+"key": 9,
+"doc_count": 1
+},
+{
+"key": 11,
+"doc_count": 1
+},
+{
+"key": 13,
+"doc_count": 1
+},
+{
+"key": 16,
+"doc_count": 1
+},
+{
+"key": 17,
+"doc_count": 1
+},
+{
+"key": 23,
+"doc_count": 1
+},
+{
+"key": 27,
+"doc_count": 1
+},
+{
+"key": 33,
+"doc_count": 1
+},
+{
+"key": 35,
+"doc_count": 1
+},
+{
+"key": 38,
+"doc_count": 1
+},
+{
+"key": 39,
+"doc_count": 1
+},
+{
+"key": 43,
+"doc_count": 1
+},
+{
+"key": 44,
+"doc_count": 1
+},
+{
+"key": 46,
+"doc_count": 1
+},
+{
+"key": 52,
+"doc_count": 1
+},
+{
+"key": 58,
+"doc_count": 1
+},
+{
+"key": 59,
+"doc_count": 1
+},
+{
+"key": 60,
+"doc_count": 1
+},
+{
+"key": 63,
+"doc_count": 1
+},
+{
+"key": 67,
+"doc_count": 1
+},
+{
+"key": 69,
+"doc_count": 1
+},
+{
+"key": 70,
+"doc_count": 1
+},
+{
+"key": 71,
+"doc_count": 1
+},
+{
+"key": 72,
+"doc_count": 1
+},
+{
+"key": 76,
+"doc_count": 1
+},
+{
+"key": 77,
+"doc_count": 1
+},
+{
+"key": 78,
+"doc_count": 1
+},
+{
+"key": 79,
+"doc_count": 1
+},
+{
+"key": 80,
+"doc_count": 1
+},
+{
+"key": 82,
+"doc_count": 1
+},
+{
+"key": 87,
+"doc_count": 1
+},
+{
+"key": 91,
+"doc_count": 1
+},
+{
+"key": 94,
+"doc_count": 1
+},
+{
+"key": 95,
+"doc_count": 1
+},
+{
+"key": 99,
+"doc_count": 1
+},
+{
+"key": 102,
+"doc_count": 1
+},
+{
+"key": 103,
+"doc_count": 1
+},
+{
+"key": 104,
+"doc_count": 1
+},
+{
+"key": 107,
+"doc_count": 1
+},
+{
+"key": 108,
+"doc_count": 1
+},
+{
+"key": 113,
+"doc_count": 1
+},
+{
+"key": 114,
+"doc_count": 1
+},
+{
+"key": 115,
+"doc_count": 1
+},
+{
+"key": 117,
+"doc_count": 1
+},
+{
+"key": 118,
+"doc_count": 1
+},
+{
+"key": 119,
+"doc_count": 1
+},
+{
+"key": 124,
+"doc_count": 1
+},
+{
+"key": 126,
+"doc_count": 1
+},
+{
+"key": 132,
+"doc_count": 1
+},
+{
+"key": 142,
+"doc_count": 1
+},
+{
+"key": 145,
+"doc_count": 1
+},
+{
+"key": 151,
+"doc_count": 1
+},
+{
+"key": 152,
+"doc_count": 1
+},
+{
+"key": 153,
+"doc_count": 1
+},
+{
+"key": 158,
+"doc_count": 1
+},
+{
+"key": 159,
+"doc_count": 1
+},
+{
+"key": 162,
+"doc_count": 1
+},
+{
+"key": 165,
+"doc_count": 1
+},
+{
+"key": 166,
+"doc_count": 1
+},
+{
+"key": 168,
+"doc_count": 1
+},
+{
+"key": 171,
+"doc_count": 1
+},
+{
+"key": 175,
+"doc_count": 1
+},
+{
+"key": 178,
+"doc_count": 1
+},
+{
+"key": 179,
+"doc_count": 1
+},
+{
+"key": 183,
+"doc_count": 1
+},
+{
+"key": 184,
+"doc_count": 1
+},
+{
+"key": 185,
+"doc_count": 1
+},
+{
+"key": 189,
+"doc_count": 1
+},
+{
+"key": 193,
+"doc_count": 1
+},
+{
+"key": 196,
+"doc_count": 1
+},
+{
+"key": 198,
+"doc_count": 1
+},
+{
+"key": 199,
+"doc_count": 1
+},
+{
+"key": 207,
+"doc_count": 1
+},
+{
+"key": 208,
+"doc_count": 1
+},
+{
+"key": 209,
+"doc_count": 1
+},
+{
+"key": 210,
+"doc_count": 1
+},
+{
+"key": 213,
+"doc_count": 1
+},
+{
+"key": 214,
+"doc_count": 1
+},
+{
+"key": 216,
+"doc_count": 1
+},
+{
+"key": 217,
+"doc_count": 1
+},
+{
+"key": 219,
+"doc_count": 1
+},
+{
+"key": 222,
+"doc_count": 1
+},
+{
+"key": 225,
+"doc_count": 1
+},
+{
+"key": 226,
+"doc_count": 1
+},
+{
+"key": 227,
+"doc_count": 1
+},
+{
+"key": 230,
+"doc_count": 1
+},
+{
+"key": 237,
+"doc_count": 1
+},
+{
+"key": 244,
+"doc_count": 1
+},
+{
+"key": 245,
+"doc_count": 1
+},
+{
+"key": 246,
+"doc_count": 1
+},
+{
+"key": 252,
+"doc_count": 1
+},
+{
+"key": 255,
+"doc_count": 1
+},
+{
+"key": 257,
+"doc_count": 1
+},
+{
+"key": 261,
+"doc_count": 1
+},
+{
+"key": 265,
+"doc_count": 1
+},
+{
+"key": 269,
+"doc_count": 1
+},
+{
+"key": 272,
+"doc_count": 1
+},
+{
+"key": 273,
+"doc_count": 1
+},
+{
+"key": 274,
+"doc_count": 1
+},
+{
+"key": 276,
+"doc_count": 1
+},
+{
+"key": 278,
+"doc_count": 1
+},
+{
+"key": 281,
+"doc_count": 1
+},
+{
+"key": 282,
+"doc_count": 1
+},
+{
+"key": 284,
+"doc_count": 1
+},
+{
+"key": 293,
+"doc_count": 1
+},
+{
+"key": 299,
+"doc_count": 1
+},
+{
+"key": 302,
+"doc_count": 1
+},
+{
+"key": 303,
+"doc_count": 1
+},
+{
+"key": 305,
+"doc_count": 1
+},
+{
+"key": 307,
+"doc_count": 1
+},
+{
+"key": 310,
+"doc_count": 1
+},
+{
+"key": 312,
+"doc_count": 1
+},
+{
+"key": 321,
+"doc_count": 1
+},
+{
+"key": 322,
+"doc_count": 1
+},
+{
+"key": 323,
+"doc_count": 1
+},
+{
+"key": 325,
+"doc_count": 1
+},
+{
+"key": 327,
+"doc_count": 1
+},
+{
+"key": 339,
+"doc_count": 1
+},
+{
+"key": 341,
+"doc_count": 1
+},
+{
+"key": 344,
+"doc_count": 1
+},
+{
+"key": 346,
+"doc_count": 1
+},
+{
+"key": 348,
+"doc_count": 1
+},
+{
+"key": 349,
+"doc_count": 1
+},
+{
+"key": 350,
+"doc_count": 1
+},
+{
+"key": 355,
+"doc_count": 1
+},
+{
+"key": 357,
+"doc_count": 1
+},
+{
+"key": 363,
+"doc_count": 1
+},
+{
+"key": 366,
+"doc_count": 1
+},
+{
+"key": 374,
+"doc_count": 1
+},
+{
+"key": 376,
+"doc_count": 1
+},
+{
+"key": 379,
+"doc_count": 1
+},
+{
+"key": 380,
+"doc_count": 1
+},
+{
+"key": 382,
+"doc_count": 1
+},
+{
+"key": 384,
+"doc_count": 1
+},
+{
+"key": 390,
+"doc_count": 1
+},
+{
+"key": 392,
+"doc_count": 1
+},
+{
+"key": 393,
+"doc_count": 1
+},
+{
+"key": 395,
+"doc_count": 1
+},
+{
+"key": 397,
+"doc_count": 1
+},
+{
+"key": 399,
+"doc_count": 1
+},
+{
+"key": 400,
+"doc_count": 1
+}
+]
+}
+}
+},
+"agg: significant_terms": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 307,
+"bg_count": 3000,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 81,
+"score": 0.05258121860950539,
+"bg_count": 660
+},
+{
+"key": "Garden",
+"doc_count": 46,
+"score": 0.006435487729977468,
+"bg_count": 431
+},
+{
+"key": "Music",
+"doc_count": 13,
+"score": 0.005259744546009123,
+"bg_count": 113
+},
+{
+"key": "Office",
+"doc_count": 32,
+"score": 0.0029842561501420444,
+"bg_count": 304
+},
+{
+"key": "Books",
+"doc_count": 55,
+"score": 0.0004877521167729191,
+"bg_count": 536
+}
+]
+}
+}
+},
+"agg: significant_terms, chi_square": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 1028,
+"bg_count": 3000,
+"buckets": [
+{
+"key": "sale",
+"doc_count": 264,
+"score": 0.46700246437967285,
+"bg_count": 748
+},
+{
+"key": "mini",
+"doc_count": 262,
+"score": 0.1973149383193503,
+"bg_count": 750
+},
+{
+"key": "new",
+"doc_count": 276,
+"score": 0.03696744258912367,
+"bg_count": 799
+}
+]
+}
+}
+},
+"agg: significant_text": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 1028,
+"bg_count": 3000,
+"buckets": [
+{
+"key": "telescope",
+"doc_count": 162,
+"score": 0.30229829369104755,
+"bg_count": 162
+},
+{
+"key": "basufodi",
+"doc_count": 25,
+"score": 0.009801144138908528,
+"bg_count": 52
+},
+{
+"key": "dipe",
+"doc_count": 10,
+"score": 0.009197716846583597,
+"bg_count": 15
+},
+{
+"key": "namuplo",
+"doc_count": 6,
+"score": 0.008762974674646313,
+"bg_count": 7
+},
+{
+"key": "cefo",
+"doc_count": 14,
+"score": 0.007781518849059616,
+"bg_count": 26
+}
+]
+}
+}
+},
+"agg: significant_terms, background_filter": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 1028,
+"bg_count": 2367,
+"buckets": [
+{
+"key": "sale",
+"doc_count": 264,
+"score": 0.3734404677359033,
+"bg_count": 590
+},
+{
+"key": "mini",
+"doc_count": 262,
+"score": 0.36920606497451874,
+"bg_count": 599
+},
+{
+"key": "new",
+"doc_count": 276,
+"score": 0.36895358024334207,
+"bg_count": 632
+},
+{
+"key": "pro",
+"doc_count": 265,
+"score": 0.3562146906293853,
+"bg_count": 648
+},
+{
+"key": "eco",
+"doc_count": 246,
+"score": 0.353877825339315,
+"bg_count": 611
+},
+{
+"key": "gift",
+"doc_count": 235,
+"score": 0.34699067061732175,
+"bg_count": 607
+}
+]
+}
+}
+},
+"agg: date_range": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"agg: date_range, time_zone": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": {
+"2023-07-01T00:00:00.000+02:00-2023-07-02T00:00:00.000+02:00": {
+"from": 1688162400000.0,
+"from_as_string": "2023-07-01T00:00:00.000+02:00",
+"to": 1688248800000.0,
+"to_as_string": "2023-07-02T00:00:00.000+02:00",
+"doc_count": 0
+}
+}
+}
+}
+},
+"agg: auto_date_histogram": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 293,
+"p": {
+"value": 29.38696245733788
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 290,
+"p": {
+"value": 28.89144827586207
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 302,
+"p": {
+"value": 28.72721854304636
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 293,
+"p": {
+"value": 28.868805460750853
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 297,
+"p": {
+"value": 27.853063973063975
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 300,
+"p": {
+"value": 29.388633333333335
+}
+}
+],
+"interval": "1y"
+}
+}
+},
+"agg: adjacency_matrix": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "eco",
+"doc_count": 471
+},
+{
+"key": "eco&sale",
+"doc_count": 138
+},
+{
+"key": "eco&toy",
+"doc_count": 104
+},
+{
+"key": "sale",
+"doc_count": 456
+},
+{
+"key": "sale&toy",
+"doc_count": 96
+},
+{
+"key": "toy",
+"doc_count": 381
+}
+]
+}
+}
+},
+"agg: global": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 3000,
+"n": {
+"value": 3000
+}
+}
+}
+},
+"agg: sampler": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 20,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Books",
+"doc_count": 6
+},
+{
+"key": "Toys",
+"doc_count": 5
+},
+{
+"key": "Kitchen",
+"doc_count": 4
+},
+{
+"key": "Garden",
+"doc_count": 3
+},
+{
+"key": "Office",
+"doc_count": 2
+}
+]
+}
+}
+}
+},
+"agg: diversified_sampler": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 5,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 2
+},
+{
+"key": "Books",
+"doc_count": 1
+},
+{
+"key": "Garden",
+"doc_count": 1
+},
+{
+"key": "Kitchen",
+"doc_count": 1
+}
+]
+}
+}
+}
+},
+"agg: date_histogram, Europe/Amsterdam": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000+01:00",
+"key": 1577833200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2020-02-01T00:00:00.000+01:00",
+"key": 1580511600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2020-03-01T00:00:00.000+01:00",
+"key": 1583017200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000+02:00",
+"key": 1585692000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2020-05-01T00:00:00.000+02:00",
+"key": 1588284000000,
+"doc_count": 6
+},
+{
+"key_as_string": "2020-06-01T00:00:00.000+02:00",
+"key": 1590962400000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000+02:00",
+"key": 1593554400000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-08-01T00:00:00.000+02:00",
+"key": 1596232800000,
+"doc_count": 7
+},
+{
+"key_as_string": "2020-09-01T00:00:00.000+02:00",
+"key": 1598911200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000+02:00",
+"key": 1601503200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2020-11-01T00:00:00.000+01:00",
+"key": 1604185200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2020-12-01T00:00:00.000+01:00",
+"key": 1606777200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000+01:00",
+"key": 1609455600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2021-02-01T00:00:00.000+01:00",
+"key": 1612134000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2021-03-01T00:00:00.000+01:00",
+"key": 1614553200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000+02:00",
+"key": 1617228000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2021-05-01T00:00:00.000+02:00",
+"key": 1619820000000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-06-01T00:00:00.000+02:00",
+"key": 1622498400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000+02:00",
+"key": 1625090400000,
+"doc_count": 5
+},
+{
+"key_as_string": "2021-08-01T00:00:00.000+02:00",
+"key": 1627768800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2021-09-01T00:00:00.000+02:00",
+"key": 1630447200000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000+02:00",
+"key": 1633039200000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-11-01T00:00:00.000+01:00",
+"key": 1635721200000,
+"doc_count": 0
+},
+{
+"key_as_string": "2021-12-01T00:00:00.000+01:00",
+"key": 1638313200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000+01:00",
+"key": 1640991600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2022-02-01T00:00:00.000+01:00",
+"key": 1643670000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2022-03-01T00:00:00.000+01:00",
+"key": 1646089200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000+02:00",
+"key": 1648764000000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-05-01T00:00:00.000+02:00",
+"key": 1651356000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2022-06-01T00:00:00.000+02:00",
+"key": 1654034400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000+02:00",
+"key": 1656626400000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-08-01T00:00:00.000+02:00",
+"key": 1659304800000,
+"doc_count": 1
+},
+{
+"key_as_string": "2022-09-01T00:00:00.000+02:00",
+"key": 1661983200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000+02:00",
+"key": 1664575200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2022-11-01T00:00:00.000+01:00",
+"key": 1667257200000,
+"doc_count": 13
+},
+{
+"key_as_string": "2022-12-01T00:00:00.000+01:00",
+"key": 1669849200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000+01:00",
+"key": 1672527600000,
+"doc_count": 1
+},
+{
+"key_as_string": "2023-02-01T00:00:00.000+01:00",
+"key": 1675206000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-03-01T00:00:00.000+01:00",
+"key": 1677625200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000+02:00",
+"key": 1680300000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-05-01T00:00:00.000+02:00",
+"key": 1682892000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2023-06-01T00:00:00.000+02:00",
+"key": 1685570400000,
+"doc_count": 5
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000+02:00",
+"key": 1688162400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2023-08-01T00:00:00.000+02:00",
+"key": 1690840800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2023-09-01T00:00:00.000+02:00",
+"key": 1693519200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000+02:00",
+"key": 1696111200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2023-11-01T00:00:00.000+01:00",
+"key": 1698793200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-12-01T00:00:00.000+01:00",
+"key": 1701385200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000+01:00",
+"key": 1704063600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-02-01T00:00:00.000+01:00",
+"key": 1706742000000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-03-01T00:00:00.000+01:00",
+"key": 1709247600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000+02:00",
+"key": 1711922400000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-05-01T00:00:00.000+02:00",
+"key": 1714514400000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-06-01T00:00:00.000+02:00",
+"key": 1717192800000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000+02:00",
+"key": 1719784800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-08-01T00:00:00.000+02:00",
+"key": 1722463200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-09-01T00:00:00.000+02:00",
+"key": 1725141600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000+02:00",
+"key": 1727733600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-11-01T00:00:00.000+01:00",
+"key": 1730415600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-12-01T00:00:00.000+01:00",
+"key": 1733007600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000+01:00",
+"key": 1735686000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2025-02-01T00:00:00.000+01:00",
+"key": 1738364400000,
+"doc_count": 7
+},
+{
+"key_as_string": "2025-03-01T00:00:00.000+01:00",
+"key": 1740783600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000+02:00",
+"key": 1743458400000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-05-01T00:00:00.000+02:00",
+"key": 1746050400000,
+"doc_count": 9
+},
+{
+"key_as_string": "2025-06-01T00:00:00.000+02:00",
+"key": 1748728800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000+02:00",
+"key": 1751320800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2025-08-01T00:00:00.000+02:00",
+"key": 1753999200000,
+"doc_count": 1
+},
+{
+"key_as_string": "2025-09-01T00:00:00.000+02:00",
+"key": 1756677600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000+02:00",
+"key": 1759269600000,
+"doc_count": 1
+},
+{
+"key_as_string": "2025-11-01T00:00:00.000+01:00",
+"key": 1761951600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2025-12-01T00:00:00.000+01:00",
+"key": 1764543600000,
+"doc_count": 3
+}
+]
+}
+}
+},
+"agg: date_histogram, -05:00": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000-05:00",
+"key": 1577854800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2020-02-01T00:00:00.000-05:00",
+"key": 1580533200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2020-03-01T00:00:00.000-05:00",
+"key": 1583038800000,
+"doc_count": 3
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000-05:00",
+"key": 1585717200000,
+"doc_count": 6
+},
+{
+"key_as_string": "2020-05-01T00:00:00.000-05:00",
+"key": 1588309200000,
+"doc_count": 6
+},
+{
+"key_as_string": "2020-06-01T00:00:00.000-05:00",
+"key": 1590987600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000-05:00",
+"key": 1593579600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-08-01T00:00:00.000-05:00",
+"key": 1596258000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2020-09-01T00:00:00.000-05:00",
+"key": 1598936400000,
+"doc_count": 4
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000-05:00",
+"key": 1601528400000,
+"doc_count": 3
+},
+{
+"key_as_string": "2020-11-01T00:00:00.000-05:00",
+"key": 1604206800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2020-12-01T00:00:00.000-05:00",
+"key": 1606798800000,
+"doc_count": 7
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000-05:00",
+"key": 1609477200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2021-02-01T00:00:00.000-05:00",
+"key": 1612155600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2021-03-01T00:00:00.000-05:00",
+"key": 1614574800000,
+"doc_count": 3
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000-05:00",
+"key": 1617253200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2021-05-01T00:00:00.000-05:00",
+"key": 1619845200000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-06-01T00:00:00.000-05:00",
+"key": 1622523600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000-05:00",
+"key": 1625115600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2021-08-01T00:00:00.000-05:00",
+"key": 1627794000000,
+"doc_count": 5
+},
+{
+"key_as_string": "2021-09-01T00:00:00.000-05:00",
+"key": 1630472400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000-05:00",
+"key": 1633064400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-11-01T00:00:00.000-05:00",
+"key": 1635742800000,
+"doc_count": 0
+},
+{
+"key_as_string": "2021-12-01T00:00:00.000-05:00",
+"key": 1638334800000,
+"doc_count": 7
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000-05:00",
+"key": 1641013200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2022-02-01T00:00:00.000-05:00",
+"key": 1643691600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2022-03-01T00:00:00.000-05:00",
+"key": 1646110800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000-05:00",
+"key": 1648789200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-05-01T00:00:00.000-05:00",
+"key": 1651381200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2022-06-01T00:00:00.000-05:00",
+"key": 1654059600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000-05:00",
+"key": 1656651600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-08-01T00:00:00.000-05:00",
+"key": 1659330000000,
+"doc_count": 1
+},
+{
+"key_as_string": "2022-09-01T00:00:00.000-05:00",
+"key": 1662008400000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000-05:00",
+"key": 1664600400000,
+"doc_count": 7
+},
+{
+"key_as_string": "2022-11-01T00:00:00.000-05:00",
+"key": 1667278800000,
+"doc_count": 13
+},
+{
+"key_as_string": "2022-12-01T00:00:00.000-05:00",
+"key": 1669870800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000-05:00",
+"key": 1672549200000,
+"doc_count": 1
+},
+{
+"key_as_string": "2023-02-01T00:00:00.000-05:00",
+"key": 1675227600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-03-01T00:00:00.000-05:00",
+"key": 1677646800000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000-05:00",
+"key": 1680325200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-05-01T00:00:00.000-05:00",
+"key": 1682917200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2023-06-01T00:00:00.000-05:00",
+"key": 1685595600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000-05:00",
+"key": 1688187600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2023-08-01T00:00:00.000-05:00",
+"key": 1690866000000,
+"doc_count": 4
+},
+{
+"key_as_string": "2023-09-01T00:00:00.000-05:00",
+"key": 1693544400000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000-05:00",
+"key": 1696136400000,
+"doc_count": 8
+},
+{
+"key_as_string": "2023-11-01T00:00:00.000-05:00",
+"key": 1698814800000,
+"doc_count": 2
+},
+{
+"key_as_string": "2023-12-01T00:00:00.000-05:00",
+"key": 1701406800000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000-05:00",
+"key": 1704085200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-02-01T00:00:00.000-05:00",
+"key": 1706763600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-03-01T00:00:00.000-05:00",
+"key": 1709269200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000-05:00",
+"key": 1711947600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-05-01T00:00:00.000-05:00",
+"key": 1714539600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-06-01T00:00:00.000-05:00",
+"key": 1717218000000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000-05:00",
+"key": 1719810000000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-08-01T00:00:00.000-05:00",
+"key": 1722488400000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-09-01T00:00:00.000-05:00",
+"key": 1725166800000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000-05:00",
+"key": 1727758800000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-11-01T00:00:00.000-05:00",
+"key": 1730437200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-12-01T00:00:00.000-05:00",
+"key": 1733029200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000-05:00",
+"key": 1735707600000,
+"doc_count": 7
+},
+{
+"key_as_string": "2025-02-01T00:00:00.000-05:00",
+"key": 1738386000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2025-03-01T00:00:00.000-05:00",
+"key": 1740805200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000-05:00",
+"key": 1743483600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2025-05-01T00:00:00.000-05:00",
+"key": 1746075600000,
+"doc_count": 8
+},
+{
+"key_as_string": "2025-06-01T00:00:00.000-05:00",
+"key": 1748754000000,
+"doc_count": 5
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000-05:00",
+"key": 1751346000000,
+"doc_count": 4
+},
+{
+"key_as_string": "2025-08-01T00:00:00.000-05:00",
+"key": 1754024400000,
+"doc_count": 1
+},
+{
+"key_as_string": "2025-09-01T00:00:00.000-05:00",
+"key": 1756702800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000-05:00",
+"key": 1759294800000,
+"doc_count": 1
+},
+{
+"key_as_string": "2025-11-01T00:00:00.000-05:00",
+"key": 1761973200000,
+"doc_count": 6
+},
+{
+"key_as_string": "2025-12-01T00:00:00.000-05:00",
+"key": 1764565200000,
+"doc_count": 3
+}
+]
+}
+}
+},
+"agg: date_histogram, Australia/Lord_Howe": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000+11:00",
+"key": 1577797200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2020-02-01T00:00:00.000+11:00",
+"key": 1580475600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2020-03-01T00:00:00.000+11:00",
+"key": 1582981200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000+11:00",
+"key": 1585659600000,
+"doc_count": 7
+},
+{
+"key_as_string": "2020-05-01T00:00:00.000+10:30",
+"key": 1588253400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2020-06-01T00:00:00.000+10:30",
+"key": 1590931800000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000+10:30",
+"key": 1593523800000,
+"doc_count": 2
+},
+{
+"key_as_string": "2020-08-01T00:00:00.000+10:30",
+"key": 1596202200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2020-09-01T00:00:00.000+10:30",
+"key": 1598880600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000+10:30",
+"key": 1601472600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2020-11-01T00:00:00.000+11:00",
+"key": 1604149200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2020-12-01T00:00:00.000+11:00",
+"key": 1606741200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000+11:00",
+"key": 1609419600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2021-02-01T00:00:00.000+11:00",
+"key": 1612098000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2021-03-01T00:00:00.000+11:00",
+"key": 1614517200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000+11:00",
+"key": 1617195600000,
+"doc_count": 7
+},
+{
+"key_as_string": "2021-05-01T00:00:00.000+10:30",
+"key": 1619789400000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-06-01T00:00:00.000+10:30",
+"key": 1622467800000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000+10:30",
+"key": 1625059800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2021-08-01T00:00:00.000+10:30",
+"key": 1627738200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2021-09-01T00:00:00.000+10:30",
+"key": 1630416600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000+10:30",
+"key": 1633008600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2021-11-01T00:00:00.000+11:00",
+"key": 1635685200000,
+"doc_count": 0
+},
+{
+"key_as_string": "2021-12-01T00:00:00.000+11:00",
+"key": 1638277200000,
+"doc_count": 7
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000+11:00",
+"key": 1640955600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2022-02-01T00:00:00.000+11:00",
+"key": 1643634000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2022-03-01T00:00:00.000+11:00",
+"key": 1646053200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000+11:00",
+"key": 1648731600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-05-01T00:00:00.000+10:30",
+"key": 1651325400000,
+"doc_count": 2
+},
+{
+"key_as_string": "2022-06-01T00:00:00.000+10:30",
+"key": 1654003800000,
+"doc_count": 6
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000+10:30",
+"key": 1656595800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-08-01T00:00:00.000+10:30",
+"key": 1659274200000,
+"doc_count": 1
+},
+{
+"key_as_string": "2022-09-01T00:00:00.000+10:30",
+"key": 1661952600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000+10:30",
+"key": 1664544600000,
+"doc_count": 7
+},
+{
+"key_as_string": "2022-11-01T00:00:00.000+11:00",
+"key": 1667221200000,
+"doc_count": 13
+},
+{
+"key_as_string": "2022-12-01T00:00:00.000+11:00",
+"key": 1669813200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000+11:00",
+"key": 1672491600000,
+"doc_count": 1
+},
+{
+"key_as_string": "2023-02-01T00:00:00.000+11:00",
+"key": 1675170000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-03-01T00:00:00.000+11:00",
+"key": 1677589200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000+11:00",
+"key": 1680267600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-05-01T00:00:00.000+10:30",
+"key": 1682861400000,
+"doc_count": 7
+},
+{
+"key_as_string": "2023-06-01T00:00:00.000+10:30",
+"key": 1685539800000,
+"doc_count": 5
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000+10:30",
+"key": 1688131800000,
+"doc_count": 6
+},
+{
+"key_as_string": "2023-08-01T00:00:00.000+10:30",
+"key": 1690810200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2023-09-01T00:00:00.000+10:30",
+"key": 1693488600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000+10:30",
+"key": 1696080600000,
+"doc_count": 7
+},
+{
+"key_as_string": "2023-11-01T00:00:00.000+11:00",
+"key": 1698757200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2023-12-01T00:00:00.000+11:00",
+"key": 1701349200000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000+11:00",
+"key": 1704027600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-02-01T00:00:00.000+11:00",
+"key": 1706706000000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-03-01T00:00:00.000+11:00",
+"key": 1709211600000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000+11:00",
+"key": 1711890000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-05-01T00:00:00.000+10:30",
+"key": 1714483800000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-06-01T00:00:00.000+10:30",
+"key": 1717162200000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000+10:30",
+"key": 1719754200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2024-08-01T00:00:00.000+10:30",
+"key": 1722432600000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-09-01T00:00:00.000+10:30",
+"key": 1725111000000,
+"doc_count": 2
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000+10:30",
+"key": 1727703000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2024-11-01T00:00:00.000+11:00",
+"key": 1730379600000,
+"doc_count": 4
+},
+{
+"key_as_string": "2024-12-01T00:00:00.000+11:00",
+"key": 1732971600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000+11:00",
+"key": 1735650000000,
+"doc_count": 7
+},
+{
+"key_as_string": "2025-02-01T00:00:00.000+11:00",
+"key": 1738328400000,
+"doc_count": 7
+},
+{
+"key_as_string": "2025-03-01T00:00:00.000+11:00",
+"key": 1740747600000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000+11:00",
+"key": 1743426000000,
+"doc_count": 3
+},
+{
+"key_as_string": "2025-05-01T00:00:00.000+10:30",
+"key": 1746019800000,
+"doc_count": 9
+},
+{
+"key_as_string": "2025-06-01T00:00:00.000+10:30",
+"key": 1748698200000,
+"doc_count": 5
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000+10:30",
+"key": 1751290200000,
+"doc_count": 4
+},
+{
+"key_as_string": "2025-08-01T00:00:00.000+10:30",
+"key": 1753968600000,
+"doc_count": 1
+},
+{
+"key_as_string": "2025-09-01T00:00:00.000+10:30",
+"key": 1756647000000,
+"doc_count": 5
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000+10:30",
+"key": 1759239000000,
+"doc_count": 1
+},
+{
+"key_as_string": "2025-11-01T00:00:00.000+11:00",
+"key": 1761915600000,
+"doc_count": 6
+},
+{
+"key_as_string": "2025-12-01T00:00:00.000+11:00",
+"key": 1764507600000,
+"doc_count": 3
+}
+]
+}
+}
+},
+"agg: date_histogram, offset, format, keyed": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": {
+"2019-10-30 21": {
+"key_as_string": "2019-10-30 21",
+"key": 1572469200000,
+"doc_count": 6
+},
+"2020-02-07 21": {
+"key_as_string": "2020-02-07 21",
+"key": 1581109200000,
+"doc_count": 17
+},
+"2020-05-17 21": {
+"key_as_string": "2020-05-17 21",
+"key": 1589749200000,
+"doc_count": 13
+},
+"2020-08-25 21": {
+"key_as_string": "2020-08-25 21",
+"key": 1598389200000,
+"doc_count": 12
+},
+"2020-12-03 21": {
+"key_as_string": "2020-12-03 21",
+"key": 1607029200000,
+"doc_count": 14
+},
+"2021-03-13 21": {
+"key_as_string": "2021-03-13 21",
+"key": 1615669200000,
+"doc_count": 17
+},
+"2021-06-21 21": {
+"key_as_string": "2021-06-21 21",
+"key": 1624309200000,
+"doc_count": 19
+},
+"2021-09-29 21": {
+"key_as_string": "2021-09-29 21",
+"key": 1632949200000,
+"doc_count": 14
+},
+"2022-01-07 21": {
+"key_as_string": "2022-01-07 21",
+"key": 1641589200000,
+"doc_count": 10
+},
+"2022-04-17 21": {
+"key_as_string": "2022-04-17 21",
+"key": 1650229200000,
+"doc_count": 14
+},
+"2022-07-26 21": {
+"key_as_string": "2022-07-26 21",
+"key": 1658869200000,
+"doc_count": 12
+},
+"2022-11-03 21": {
+"key_as_string": "2022-11-03 21",
+"key": 1667509200000,
+"doc_count": 20
+},
+"2023-02-11 21": {
+"key_as_string": "2023-02-11 21",
+"key": 1676149200000,
+"doc_count": 13
+},
+"2023-05-22 21": {
+"key_as_string": "2023-05-22 21",
+"key": 1684789200000,
+"doc_count": 16
+},
+"2023-08-30 21": {
+"key_as_string": "2023-08-30 21",
+"key": 1693429200000,
+"doc_count": 13
+},
+"2023-12-08 21": {
+"key_as_string": "2023-12-08 21",
+"key": 1702069200000,
+"doc_count": 12
+},
+"2024-03-17 21": {
+"key_as_string": "2024-03-17 21",
+"key": 1710709200000,
+"doc_count": 10
+},
+"2024-06-25 21": {
+"key_as_string": "2024-06-25 21",
+"key": 1719349200000,
+"doc_count": 11
+},
+"2024-10-03 21": {
+"key_as_string": "2024-10-03 21",
+"key": 1727989200000,
+"doc_count": 11
+},
+"2025-01-11 21": {
+"key_as_string": "2025-01-11 21",
+"key": 1736629200000,
+"doc_count": 19
+},
+"2025-04-21 21": {
+"key_as_string": "2025-04-21 21",
+"key": 1745269200000,
+"doc_count": 18
+},
+"2025-07-30 21": {
+"key_as_string": "2025-07-30 21",
+"key": 1753909200000,
+"doc_count": 7
+},
+"2025-11-07 21": {
+"key_as_string": "2025-11-07 21",
+"key": 1762549200000,
+"doc_count": 9
+}
+}
+}
+}
+},
+"agg: date_histogram, bounds": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2018",
+"key": 1514764800000,
+"doc_count": 0
+},
+{
+"key_as_string": "2019",
+"key": 1546300800000,
+"doc_count": 0
+},
+{
+"key_as_string": "2020",
+"key": 1577836800000,
+"doc_count": 293
+},
+{
+"key_as_string": "2021",
+"key": 1609459200000,
+"doc_count": 290
+},
+{
+"key_as_string": "2022",
+"key": 1640995200000,
+"doc_count": 302
+},
+{
+"key_as_string": "2023",
+"key": 1672531200000,
+"doc_count": 293
+},
+{
+"key_as_string": "2024",
+"key": 1704067200000,
+"doc_count": 297
+},
+{
+"key_as_string": "2025",
+"key": 1735689600000,
+"doc_count": 300
+},
+{
+"key_as_string": "2026",
+"key": 1767225600000,
+"doc_count": 0
+},
+{
+"key_as_string": "2027",
+"key": 1798761600000,
+"doc_count": 0
+}
+]
+}
+}
+},
+"agg: histogram, hard_bounds": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": 25.0,
+"doc_count": 401
+},
+{
+"key": 35.0,
+"doc_count": 291
+},
+{
+"key": 45.0,
+"doc_count": 202
+}
+]
+}
+}
+},
+"agg: histogram, extended_bounds": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": 200.0,
+"doc_count": 0
+},
+{
+"key": 150.0,
+"doc_count": 0
+},
+{
+"key": 100.0,
+"doc_count": 0
+},
+{
+"key": 50.0,
+"doc_count": 165
+},
+{
+"key": 0.0,
+"doc_count": 1610
+},
+{
+"key": -50.0,
+"doc_count": 0
+},
+{
+"key": -100.0,
+"doc_count": 0
+}
+]
+}
+}
+},
+"agg: terms, include, exclude": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 444
+},
+{
+"key": "Garden",
+"doc_count": 245
+}
+]
+}
+}
+},
+"agg: terms, a partition": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "1152",
+"doc_count": 1
+},
+{
+"key": "1746",
+"doc_count": 1
+},
+{
+"key": "1987",
+"doc_count": 1
+},
+{
+"key": "2186",
+"doc_count": 1
+},
+{
+"key": "2224",
+"doc_count": 1
+},
+{
+"key": "2328",
+"doc_count": 1
+},
+{
+"key": "2760",
+"doc_count": 1
+},
+{
+"key": "2848",
+"doc_count": 1
+},
+{
+"key": "324",
+"doc_count": 1
+},
+{
+"key": "399",
+"doc_count": 1
+},
+{
+"key": "501",
+"doc_count": 1
+},
+{
+"key": "791",
+"doc_count": 1
+},
+{
+"key": "8",
+"doc_count": 1
+}
+]
+}
+}
+},
+"agg: terms, missing": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "none",
+"doc_count": 533,
+"doc_count_error_upper_bound": 0
+},
+{
+"key": "Alpha",
+"doc_count": 269,
+"doc_count_error_upper_bound": 0
+},
+{
+"key": "Beta",
+"doc_count": 264,
+"doc_count_error_upper_bound": 0
+},
+{
+"key": "Delta",
+"doc_count": 248,
+"doc_count_error_upper_bound": 0
+},
+{
+"key": "alpha",
+"doc_count": 233,
+"doc_count_error_upper_bound": 0
+},
+{
+"key": "Gamma",
+"doc_count": 228,
+"doc_count_error_upper_bound": 0
+}
+]
+}
+}
+},
+"agg: terms, by another": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 381,
+"s": {
+"count": 381,
+"min": 10.06,
+"max": 59.95,
+"avg": 27.46,
+"sum": 10462.26
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 444,
+"s": {
+"count": 444,
+"min": 10.01,
+"max": 59.9,
+"avg": 29.89858108108108,
+"sum": 13274.97
+}
+},
+{
+"key": "Office",
+"doc_count": 183,
+"s": {
+"count": 183,
+"min": 10.11,
+"max": 59.83,
+"avg": 27.937650273224044,
+"sum": 5112.59
+}
+},
+{
+"key": "Books",
+"doc_count": 328,
+"s": {
+"count": 328,
+"min": 10.19,
+"max": 59.57,
+"avg": 28.942256097560975,
+"sum": 9493.06
+}
+},
+{
+"key": "Music",
+"doc_count": 69,
+"s": {
+"count": 69,
+"min": 10.4,
+"max": 58.17,
+"avg": 29.90855072463768,
+"sum": 2063.69
+}
+},
+{
+"key": "Garden",
+"doc_count": 245,
+"s": {
+"count": 245,
+"min": 10.01,
+"max": 58.04,
+"avg": 29.50742857142857,
+"sum": 7229.32
+}
+},
+{
+"key": "Pets",
+"doc_count": 125,
+"s": {
+"count": 125,
+"min": 10.14,
+"max": 56.68,
+"avg": 28.609119999999997,
+"sum": 3576.14
+}
+}
+]
+}
+}
+},
+"agg: terms, min_doc_count 0": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 660
+},
+{
+"key": "Books",
+"doc_count": 0
+},
+{
+"key": "Garden",
+"doc_count": 0
+},
+{
+"key": "Kitchen",
+"doc_count": 0
+},
+{
+"key": "Music",
+"doc_count": 0
+},
+{
+"key": "Office",
+"doc_count": 0
+},
+{
+"key": "Pets",
+"doc_count": 0
+}
+]
+}
+}
+},
+"agg: missing in a metric": {
+"status": 200,
+"answer": {
+"x": {
+"value": 44.090787937743194
+}
+}
+},
+"agg: the kind in the names": {
+"status": 200,
+"answer": {
+"x": {
+"meta": {
+"a": 1
+},
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": []
+}
+}
+},
+"agg: typed_keys": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"agg: with typed_keys": {
+"status": 200,
+"answer": {
+"sterms#a": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 2266,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 734,
+"cardinality#c": {
+"value": 5
+}
+}
+]
+},
+"histogram#b": {
+"buckets": [
+{
+"key": 0.0,
+"doc_count": 2686
+},
+{
+"key": 500.0,
+"doc_count": 5
+},
+{
+"key": 1000.0,
+"doc_count": 0
+},
+{
+"key": 1500.0,
+"doc_count": 1
+}
+]
+},
+"bucket_metric_value#m": {
+"value": 2686.0,
+"keys": [
+"0.0"
+]
+}
+}
+},
+"agg: derivative": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 67,
+"p": {
+"value": 27.997462686567165
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 68,
+"p": {
+"value": 29.22279411764706
+},
+"d": {
+"value": 1.2253314310798942
+},
+"u": {
+"value": 1.0,
+"normalized_value": 0.01098901098901099
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 81,
+"p": {
+"value": 30.64185185185185
+},
+"d": {
+"value": 1.4190577342047916
+},
+"dd": {
+"value": 0.19372630312489747
+},
+"u": {
+"value": 13.0,
+"normalized_value": 0.14285714285714285
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 77,
+"p": {
+"value": 29.42090909090909
+},
+"d": {
+"value": -1.220942760942762
+},
+"dd": {
+"value": -2.6400004951475537
+},
+"u": {
+"value": -4.0,
+"normalized_value": -0.043478260869565216
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 72,
+"p": {
+"value": 29.34305555555555
+},
+"d": {
+"value": -0.07785353535353678
+},
+"dd": {
+"value": 1.1430892255892253
+},
+"u": {
+"value": -5.0,
+"normalized_value": -0.05434782608695652
+}
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000Z",
+"key": 1617235200000,
+"doc_count": 72,
+"p": {
+"value": 28.528750000000002
+},
+"d": {
+"value": -0.8143055555555492
+},
+"dd": {
+"value": -0.7364520202020124
+},
+"u": {
+"value": 0.0,
+"normalized_value": 0.0
+}
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000Z",
+"key": 1625097600000,
+"doc_count": 59,
+"p": {
+"value": 28.79576271186441
+},
+"d": {
+"value": 0.2670127118644068
+},
+"dd": {
+"value": 1.081318267419956
+},
+"u": {
+"value": -13.0,
+"normalized_value": -0.14285714285714285
+}
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000Z",
+"key": 1633046400000,
+"doc_count": 87,
+"p": {
+"value": 28.882758620689657
+},
+"d": {
+"value": 0.08699590882524788
+},
+"dd": {
+"value": -0.1800168030391589
+},
+"u": {
+"value": 28.0,
+"normalized_value": 0.30434782608695654
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 69,
+"p": {
+"value": 29.034782608695654
+},
+"d": {
+"value": 0.1520239880059968
+},
+"dd": {
+"value": 0.06502807918074893
+},
+"u": {
+"value": -18.0,
+"normalized_value": -0.1956521739130435
+}
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000Z",
+"key": 1648771200000,
+"doc_count": 77,
+"p": {
+"value": 29.96038961038961
+},
+"d": {
+"value": 0.9256070016939546
+},
+"dd": {
+"value": 0.7735830136879578
+},
+"u": {
+"value": 8.0,
+"normalized_value": 0.08888888888888889
+}
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000Z",
+"key": 1656633600000,
+"doc_count": 76,
+"p": {
+"value": 27.821184210526315
+},
+"d": {
+"value": -2.139205399863293
+},
+"dd": {
+"value": -3.0648124015572478
+},
+"u": {
+"value": -1.0,
+"normalized_value": -0.01098901098901099
+}
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000Z",
+"key": 1664582400000,
+"doc_count": 80,
+"p": {
+"value": 28.13575
+},
+"d": {
+"value": 0.3145657894736864
+},
+"dd": {
+"value": 2.4537711893369796
+},
+"u": {
+"value": 4.0,
+"normalized_value": 0.043478260869565216
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 79,
+"p": {
+"value": 28.831772151898736
+},
+"d": {
+"value": 0.6960221518987346
+},
+"dd": {
+"value": 0.3814563624250482
+},
+"u": {
+"value": -1.0,
+"normalized_value": -0.010869565217391304
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 65,
+"p": {
+"value": 30.95907692307692
+},
+"d": {
+"value": 2.127304771178185
+},
+"dd": {
+"value": 1.4312826192794503
+},
+"u": {
+"value": -14.0,
+"normalized_value": -0.15555555555555556
+}
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000Z",
+"key": 1688169600000,
+"doc_count": 77,
+"p": {
+"value": 28.831818181818186
+},
+"d": {
+"value": -2.1272587412587356
+},
+"dd": {
+"value": -4.2545635124369205
+},
+"u": {
+"value": 12.0,
+"normalized_value": 0.13186813186813187
+}
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000Z",
+"key": 1696118400000,
+"doc_count": 72,
+"p": {
+"value": 27.061944444444446
+},
+"d": {
+"value": -1.7698737373737394
+},
+"dd": {
+"value": 0.35738500388499617
+},
+"u": {
+"value": -5.0,
+"normalized_value": -0.05434782608695652
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 75,
+"p": {
+"value": 27.963866666666664
+},
+"d": {
+"value": 0.9019222222222183
+},
+"dd": {
+"value": 2.6717959595959577
+},
+"u": {
+"value": 3.0,
+"normalized_value": 0.03260869565217391
+}
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000Z",
+"key": 1711929600000,
+"doc_count": 82,
+"p": {
+"value": 27.657317073170734
+},
+"d": {
+"value": -0.30654959349593014
+},
+"dd": {
+"value": -1.2084718157181484
+},
+"u": {
+"value": 7.0,
+"normalized_value": 0.07692307692307693
+}
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000Z",
+"key": 1719792000000,
+"doc_count": 67,
+"p": {
+"value": 27.27955223880597
+},
+"d": {
+"value": -0.3777648343647648
+},
+"dd": {
+"value": -0.07121524086883468
+},
+"u": {
+"value": -15.0,
+"normalized_value": -0.16483516483516483
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 73,
+"p": {
+"value": 28.485479452054797
+},
+"d": {
+"value": 1.2059272132488275
+},
+"dd": {
+"value": 1.5836920476135923
+},
+"u": {
+"value": 6.0,
+"normalized_value": 0.06521739130434782
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 75,
+"p": {
+"value": 28.3492
+},
+"d": {
+"value": -0.1362794520547972
+},
+"dd": {
+"value": -1.3422066653036246
+},
+"u": {
+"value": 2.0,
+"normalized_value": 0.021739130434782608
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 82,
+"p": {
+"value": 28.774756097560978
+},
+"d": {
+"value": 0.42555609756097823
+},
+"dd": {
+"value": 0.5618355496157754
+},
+"u": {
+"value": 7.0,
+"normalized_value": 0.07777777777777778
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 75,
+"p": {
+"value": 28.1428
+},
+"d": {
+"value": -0.6319560975609768
+},
+"dd": {
+"value": -1.057512195121955
+},
+"u": {
+"value": -7.0,
+"normalized_value": -0.07692307692307693
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 68,
+"p": {
+"value": 32.64941176470588
+},
+"d": {
+"value": 4.50661176470588
+},
+"dd": {
+"value": 5.138567862266857
+},
+"u": {
+"value": -7.0,
+"normalized_value": -0.07608695652173914
+}
+}
+]
+}
+}
+},
+"agg: cumulative_sum, serial_diff": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 67,
+"p": {
+"value": 27.997462686567165
+},
+"c": {
+"value": 67.0,
+"value_as_string": "067"
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 68,
+"p": {
+"value": 29.22279411764706
+},
+"c": {
+"value": 135.0,
+"value_as_string": "135"
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 81,
+"p": {
+"value": 30.64185185185185
+},
+"c": {
+"value": 216.0,
+"value_as_string": "216"
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 77,
+"p": {
+"value": 29.42090909090909
+},
+"c": {
+"value": 293.0,
+"value_as_string": "293"
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 72,
+"p": {
+"value": 29.34305555555555
+},
+"c": {
+"value": 365.0,
+"value_as_string": "365"
+},
+"s": {
+"value": 1.345592868988387
+}
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000Z",
+"key": 1617235200000,
+"doc_count": 72,
+"p": {
+"value": 28.528750000000002
+},
+"c": {
+"value": 437.0,
+"value_as_string": "437"
+},
+"s": {
+"value": -0.6940441176470564
+}
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000Z",
+"key": 1625097600000,
+"doc_count": 59,
+"p": {
+"value": 28.79576271186441
+},
+"c": {
+"value": 496.0,
+"value_as_string": "496"
+},
+"s": {
+"value": -1.8460891399874413
+}
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000Z",
+"key": 1633046400000,
+"doc_count": 87,
+"p": {
+"value": 28.882758620689657
+},
+"c": {
+"value": 583.0,
+"value_as_string": "583"
+},
+"s": {
+"value": -0.5381504702194313
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 69,
+"p": {
+"value": 29.034782608695654
+},
+"c": {
+"value": 652.0,
+"value_as_string": "652"
+},
+"s": {
+"value": -0.3082729468598977
+}
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000Z",
+"key": 1648771200000,
+"doc_count": 77,
+"p": {
+"value": 29.96038961038961
+},
+"c": {
+"value": 729.0,
+"value_as_string": "729"
+},
+"s": {
+"value": 1.431639610389606
+}
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000Z",
+"key": 1656633600000,
+"doc_count": 76,
+"p": {
+"value": 27.821184210526315
+},
+"c": {
+"value": 805.0,
+"value_as_string": "805"
+},
+"s": {
+"value": -0.9745785013380939
+}
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000Z",
+"key": 1664582400000,
+"doc_count": 80,
+"p": {
+"value": 28.13575
+},
+"c": {
+"value": 885.0,
+"value_as_string": "885"
+},
+"s": {
+"value": -0.7470086206896553
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 79,
+"p": {
+"value": 28.831772151898736
+},
+"c": {
+"value": 964.0,
+"value_as_string": "964"
+},
+"s": {
+"value": -0.20301045679691754
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 65,
+"p": {
+"value": 30.95907692307692
+},
+"c": {
+"value": 1029.0,
+"value_as_string": "1029"
+},
+"s": {
+"value": 0.9986873126873128
+}
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000Z",
+"key": 1688169600000,
+"doc_count": 77,
+"p": {
+"value": 28.831818181818186
+},
+"c": {
+"value": 1106.0,
+"value_as_string": "1106"
+},
+"s": {
+"value": 1.0106339712918704
+}
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000Z",
+"key": 1696118400000,
+"doc_count": 72,
+"p": {
+"value": 27.061944444444446
+},
+"c": {
+"value": 1178.0,
+"value_as_string": "1178"
+},
+"s": {
+"value": -1.0738055555555555
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 75,
+"p": {
+"value": 27.963866666666664
+},
+"c": {
+"value": 1253.0,
+"value_as_string": "1253"
+},
+"s": {
+"value": -0.8679054852320718
+}
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000Z",
+"key": 1711929600000,
+"doc_count": 82,
+"p": {
+"value": 27.657317073170734
+},
+"c": {
+"value": 1335.0,
+"value_as_string": "1335"
+},
+"s": {
+"value": -3.301759849906187
+}
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000Z",
+"key": 1719792000000,
+"doc_count": 67,
+"p": {
+"value": 27.27955223880597
+},
+"c": {
+"value": 1402.0,
+"value_as_string": "1402"
+},
+"s": {
+"value": -1.552265943012216
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 73,
+"p": {
+"value": 28.485479452054797
+},
+"c": {
+"value": 1475.0,
+"value_as_string": "1475"
+},
+"s": {
+"value": 1.4235350076103508
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 75,
+"p": {
+"value": 28.3492
+},
+"c": {
+"value": 1550.0,
+"value_as_string": "1550"
+},
+"s": {
+"value": 0.3853333333333353
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 82,
+"p": {
+"value": 28.774756097560978
+},
+"c": {
+"value": 1632.0,
+"value_as_string": "1632"
+},
+"s": {
+"value": 1.1174390243902437
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 75,
+"p": {
+"value": 28.1428
+},
+"c": {
+"value": 1707.0,
+"value_as_string": "1707"
+},
+"s": {
+"value": 0.8632477611940317
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 68,
+"p": {
+"value": 32.64941176470588
+},
+"c": {
+"value": 1775.0,
+"value_as_string": "1775"
+},
+"s": {
+"value": 4.1639323126510845
+}
+}
+]
+}
+}
+},
+"agg: normalize": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 67,
+"p": {
+"value": 27.997462686567165
+},
+"n": {
+"value": 0.04041364930987284,
+"value_as_string": "4.0%"
+},
+"z": {
+"value": -0.7164909797517608
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 68,
+"p": {
+"value": 29.22279411764706
+},
+"n": {
+"value": 0.04218238511634242,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": 0.2948942528854666
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 81,
+"p": {
+"value": 30.64185185185185
+},
+"n": {
+"value": 0.04423076008026837,
+"value_as_string": "4.4%"
+},
+"z": {
+"value": 1.4661806495540843
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 77,
+"p": {
+"value": 29.42090909090909
+},
+"n": {
+"value": 0.042468359211283814,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": 0.4584178133191916
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 72,
+"p": {
+"value": 29.34305555555555
+},
+"n": {
+"value": 0.04235597954636435,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": 0.3941577168522518
+}
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000Z",
+"key": 1617235200000,
+"doc_count": 72,
+"p": {
+"value": 28.528750000000002
+},
+"n": {
+"value": 0.04118054948965809,
+"value_as_string": "4.1%"
+},
+"z": {
+"value": -0.2779678753375374
+}
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000Z",
+"key": 1625097600000,
+"doc_count": 59,
+"p": {
+"value": 28.79576271186441
+},
+"n": {
+"value": 0.041565975777010315,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": -0.057576308732508415
+}
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000Z",
+"key": 1633046400000,
+"doc_count": 87,
+"p": {
+"value": 28.882758620689657
+},
+"n": {
+"value": 0.04169155223334913,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": 0.01422987794807585
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 69,
+"p": {
+"value": 29.034782608695654
+},
+"n": {
+"value": 0.04191099512382614,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": 0.1397100644314821
+}
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000Z",
+"key": 1648771200000,
+"doc_count": 77,
+"p": {
+"value": 29.96038961038961
+},
+"n": {
+"value": 0.04324708608263899,
+"value_as_string": "4.3%"
+},
+"z": {
+"value": 0.9037035677352002
+}
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000Z",
+"key": 1656633600000,
+"doc_count": 76,
+"p": {
+"value": 27.821184210526315
+},
+"n": {
+"value": 0.04015919566200667,
+"value_as_string": "4.0%"
+},
+"z": {
+"value": -0.8619907547329558
+}
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000Z",
+"key": 1664582400000,
+"doc_count": 80,
+"p": {
+"value": 28.13575
+},
+"n": {
+"value": 0.04061326364820216,
+"value_as_string": "4.1%"
+},
+"z": {
+"value": -0.6023490071233546
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 79,
+"p": {
+"value": 28.831772151898736
+},
+"n": {
+"value": 0.041617954518715736,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": -0.02785421480551468
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 65,
+"p": {
+"value": 30.95907692307692
+},
+"n": {
+"value": 0.04468866667431628,
+"value_as_string": "4.5%"
+},
+"z": {
+"value": 1.7280173610930787
+}
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000Z",
+"key": 1688169600000,
+"doc_count": 77,
+"p": {
+"value": 28.831818181818186
+},
+"n": {
+"value": 0.04161802096177321,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": -0.027816221835115215
+}
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000Z",
+"key": 1696118400000,
+"doc_count": 72,
+"p": {
+"value": 27.061944444444446
+},
+"n": {
+"value": 0.039063251719084154,
+"value_as_string": "3.9%"
+},
+"z": {
+"value": -1.4886651939656157
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 75,
+"p": {
+"value": 27.963866666666664
+},
+"n": {
+"value": 0.0403651542808173,
+"value_as_string": "4.0%"
+},
+"z": {
+"value": -0.7442210432602163
+}
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000Z",
+"key": 1711929600000,
+"doc_count": 82,
+"p": {
+"value": 27.657317073170734
+},
+"n": {
+"value": 0.03992265747650608,
+"value_as_string": "4.0%"
+},
+"z": {
+"value": -0.9972462444986179
+}
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000Z",
+"key": 1719792000000,
+"doc_count": 67,
+"p": {
+"value": 27.27955223880597
+},
+"n": {
+"value": 0.03937736322221837,
+"value_as_string": "3.9%"
+},
+"z": {
+"value": -1.3090523119798494
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 73,
+"p": {
+"value": 28.485479452054797
+},
+"n": {
+"value": 0.04111808951713555,
+"value_as_string": "4.1%"
+},
+"z": {
+"value": -0.31368326799773627
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 75,
+"p": {
+"value": 28.3492
+},
+"n": {
+"value": 0.04092137347735933,
+"value_as_string": "4.1%"
+},
+"z": {
+"value": -0.4261679573022809
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 82,
+"p": {
+"value": 28.774756097560978
+},
+"n": {
+"value": 0.04153565324553128,
+"value_as_string": "4.2%"
+},
+"z": {
+"value": -0.07491511108043487
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 75,
+"p": {
+"value": 28.1428
+},
+"n": {
+"value": 0.040623440149938204,
+"value_as_string": "4.1%"
+},
+"z": {
+"value": -0.5965299562859758
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 68,
+"p": {
+"value": 32.64941176470588
+},
+"n": {
+"value": 0.047128623475781284,
+"value_as_string": "4.7%"
+},
+"z": {
+"value": 3.1232151448706897
+}
+}
+]
+}
+}
+},
+"agg: bucket_sort": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 68,
+"p": {
+"value": 32.64941176470588
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 65,
+"p": {
+"value": 30.95907692307692
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 81,
+"p": {
+"value": 30.64185185185185
+}
+}
+]
+}
+}
+},
+"agg: bucket_sort, from": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Music",
+"doc_count": 69,
+"p": {
+"value": 58.17
+}
+},
+{
+"key": "Books",
+"doc_count": 328,
+"p": {
+"value": 59.57
+}
+}
+]
+}
+}
+},
+"agg: avg, sum, min and max of buckets": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 115,
+"p": {
+"value": 48.71801886792453
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 121,
+"p": {
+"value": 47.79390909090909
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 128,
+"p": {
+"value": 42.13213675213675
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 137,
+"p": {
+"value": 44.95677419354839
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 119,
+"p": {
+"value": 48.89407407407407
+}
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000Z",
+"key": 1617235200000,
+"doc_count": 136,
+"p": {
+"value": 56.932377049180324
+}
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000Z",
+"key": 1625097600000,
+"doc_count": 111,
+"p": {
+"value": 45.4331
+}
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000Z",
+"key": 1633046400000,
+"doc_count": 136,
+"p": {
+"value": 39.87268292682927
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 121,
+"p": {
+"value": 49.32
+}
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000Z",
+"key": 1648771200000,
+"doc_count": 128,
+"p": {
+"value": 51.30869565217391
+}
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000Z",
+"key": 1656633600000,
+"doc_count": 132,
+"p": {
+"value": 40.07252100840336
+}
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000Z",
+"key": 1664582400000,
+"doc_count": 144,
+"p": {
+"value": 52.644687499999996
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 125,
+"p": {
+"value": 43.89468468468469
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 117,
+"p": {
+"value": 51.56637254901961
+}
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000Z",
+"key": 1688169600000,
+"doc_count": 118,
+"p": {
+"value": 44.633738317757015
+}
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000Z",
+"key": 1696118400000,
+"doc_count": 116,
+"p": {
+"value": 48.50555555555556
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 134,
+"p": {
+"value": 42.46689655172413
+}
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000Z",
+"key": 1711929600000,
+"doc_count": 126,
+"p": {
+"value": 57.87384615384615
+}
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000Z",
+"key": 1719792000000,
+"doc_count": 106,
+"p": {
+"value": 39.6033
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 129,
+"p": {
+"value": 38.088173913043484
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 134,
+"p": {
+"value": 49.01875
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 134,
+"p": {
+"value": 45.18516949152543
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 122,
+"p": {
+"value": 40.73709090909091
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 111,
+"p": {
+"value": 53.271458333333335
+}
+}
+]
+},
+"a": {
+"value": 46.78850056561501
+},
+"b": {
+"value": 3000.0
+},
+"c": {
+"value": 38.088173913043484,
+"keys": [
+"2024-10-01T00:00:00.000Z"
+]
+},
+"d": {
+"value": 57.87384615384615,
+"value_as_string": "57.87",
+"keys": [
+"2024-04-01T00:00:00.000Z"
+]
+}
+}
+},
+"agg: stats of buckets": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 115,
+"p": {
+"value": 48.71801886792453
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 121,
+"p": {
+"value": 47.79390909090909
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 128,
+"p": {
+"value": 42.13213675213675
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 137,
+"p": {
+"value": 44.95677419354839
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 119,
+"p": {
+"value": 48.89407407407407
+}
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000Z",
+"key": 1617235200000,
+"doc_count": 136,
+"p": {
+"value": 56.932377049180324
+}
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000Z",
+"key": 1625097600000,
+"doc_count": 111,
+"p": {
+"value": 45.4331
+}
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000Z",
+"key": 1633046400000,
+"doc_count": 136,
+"p": {
+"value": 39.87268292682927
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 121,
+"p": {
+"value": 49.32
+}
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000Z",
+"key": 1648771200000,
+"doc_count": 128,
+"p": {
+"value": 51.30869565217391
+}
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000Z",
+"key": 1656633600000,
+"doc_count": 132,
+"p": {
+"value": 40.07252100840336
+}
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000Z",
+"key": 1664582400000,
+"doc_count": 144,
+"p": {
+"value": 52.644687499999996
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 125,
+"p": {
+"value": 43.89468468468469
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 117,
+"p": {
+"value": 51.56637254901961
+}
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000Z",
+"key": 1688169600000,
+"doc_count": 118,
+"p": {
+"value": 44.633738317757015
+}
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000Z",
+"key": 1696118400000,
+"doc_count": 116,
+"p": {
+"value": 48.50555555555556
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 134,
+"p": {
+"value": 42.46689655172413
+}
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000Z",
+"key": 1711929600000,
+"doc_count": 126,
+"p": {
+"value": 57.87384615384615
+}
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000Z",
+"key": 1719792000000,
+"doc_count": 106,
+"p": {
+"value": 39.6033
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 129,
+"p": {
+"value": 38.088173913043484
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 134,
+"p": {
+"value": 49.01875
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 134,
+"p": {
+"value": 45.18516949152543
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 122,
+"p": {
+"value": 40.73709090909091
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 111,
+"p": {
+"value": 53.271458333333335
+}
+}
+]
+},
+"a": {
+"count": 24,
+"min": 38.088173913043484,
+"max": 57.87384615384615,
+"avg": 46.78850056561501,
+"sum": 1122.9240135747602
+},
+"b": {
+"count": 24,
+"min": 38.088173913043484,
+"max": 57.87384615384615,
+"avg": 46.78850056561501,
+"sum": 1122.9240135747602,
+"sum_of_squares": 53226.80938262293,
+"variance": 28.619939097399158,
+"variance_population": 28.619939097399158,
+"variance_sampling": 29.864284275546947,
+"std_deviation": 5.34976065795463,
+"std_deviation_population": 5.34976065795463,
+"std_deviation_sampling": 5.464822437696118,
+"std_deviation_bounds": {
+"upper": 57.48802188152427,
+"lower": 36.08897924970575,
+"upper_population": 57.48802188152427,
+"lower_population": 36.08897924970575,
+"upper_sampling": 57.718145441007245,
+"lower_sampling": 35.858855690222775
+}
+},
+"c": {
+"values": {
+"25.0": 42.46689655172413,
+"50.0": 47.79390909090909
+}
+}
+}
+},
+"agg: one bucket by its name": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 734,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 581,
+"p": {
+"value": 22704.79
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 153,
+"p": {
+"value": 6302.49
+}
+}
+]
+}
+},
+{
+"key": "Toys",
+"doc_count": 660,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 516,
+"p": {
+"value": 22334.99
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 144,
+"p": {
+"value": 5785.75
+}
+}
+]
+}
+},
+{
+"key": "Books",
+"doc_count": 536,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 433,
+"p": {
+"value": 17923.03
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 103,
+"p": {
+"value": 4037.9
+}
+}
+]
+}
+},
+{
+"key": "Garden",
+"doc_count": 431,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 341,
+"p": {
+"value": 13756.05
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 90,
+"p": {
+"value": 4832.64
+}
+}
+]
+}
+},
+{
+"key": "Office",
+"doc_count": 304,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 231,
+"p": {
+"value": 11122.2
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 73,
+"p": {
+"value": 2609.51
+}
+}
+]
+}
+},
+{
+"key": "Pets",
+"doc_count": 222,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 174,
+"p": {
+"value": 7157.12
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 48,
+"p": {
+"value": 1867.19
+}
+}
+]
+}
+},
+{
+"key": "Music",
+"doc_count": 113,
+"s": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": 1,
+"key_as_string": "true",
+"doc_count": 91,
+"p": {
+"value": 4784.35
+}
+},
+{
+"key": 0,
+"key_as_string": "false",
+"doc_count": 22,
+"p": {
+"value": 714.74
+}
+}
+]
+}
+}
+]
+},
+"a": {
+"value": 22334.99,
+"keys": [
+"true"
+]
+}
+}
+},
+"agg: a path to nothing": {
+"status": 400,
+"error": "action_request_validation_exception"
+},
+"agg: bucket_sort, a bucket that isn't always there, skip": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 82,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 28,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 24,
+"p": {
+"value": 59.9
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 20,
+"p": {
+"value": 34.77
+}
+},
+{
+"key": "Garden",
+"doc_count": 10,
+"p": {
+"value": 55.29
+}
+}
+]
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 75,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 20,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 23,
+"p": {
+"value": 59.82
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 20,
+"p": {
+"value": 58.71
+}
+},
+{
+"key": "Books",
+"doc_count": 12,
+"p": {
+"value": 52.28
+}
+}
+]
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 65,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 22,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 18,
+"p": {
+"value": 52.99
+}
+},
+{
+"key": "Toys",
+"doc_count": 14,
+"p": {
+"value": 57.92
+}
+},
+{
+"key": "Garden",
+"doc_count": 11,
+"p": {
+"value": 53.75
+}
+}
+]
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 68,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 24,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 18,
+"p": {
+"value": 59.41
+}
+},
+{
+"key": "Toys",
+"doc_count": 16,
+"p": {
+"value": 57.89
+}
+},
+{
+"key": "Books",
+"doc_count": 10,
+"p": {
+"value": 55.77
+}
+}
+]
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 73,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 24,
+"buckets": [
+{
+"key": "Garden",
+"doc_count": 17,
+"p": {
+"value": 54.04
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 17,
+"p": {
+"value": 50.03
+}
+},
+{
+"key": "Toys",
+"doc_count": 15,
+"p": {
+"value": 57.42
+}
+}
+]
+}
+}
+]
+}
+}
+},
+"agg: bucket_sort, a bucket that is never there, skip": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": []
+}
+}
+},
+"agg: bucket_sort, a bucket that isn't always there, insert_zeros": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 82,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 28,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 24,
+"p": {
+"value": 59.9
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 20,
+"p": {
+"value": 34.77
+}
+},
+{
+"key": "Garden",
+"doc_count": 10,
+"p": {
+"value": 55.29
+}
+}
+]
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 75,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 20,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 23,
+"p": {
+"value": 59.82
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 20,
+"p": {
+"value": 58.71
+}
+},
+{
+"key": "Books",
+"doc_count": 12,
+"p": {
+"value": 52.28
+}
+}
+]
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 65,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 22,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 18,
+"p": {
+"value": 52.99
+}
+},
+{
+"key": "Toys",
+"doc_count": 14,
+"p": {
+"value": 57.92
+}
+},
+{
+"key": "Garden",
+"doc_count": 11,
+"p": {
+"value": 53.75
+}
+}
+]
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 68,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 24,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 18,
+"p": {
+"value": 59.41
+}
+},
+{
+"key": "Toys",
+"doc_count": 16,
+"p": {
+"value": 57.89
+}
+},
+{
+"key": "Books",
+"doc_count": 10,
+"p": {
+"value": 55.77
+}
+}
+]
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 73,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 24,
+"buckets": [
+{
+"key": "Garden",
+"doc_count": 17,
+"p": {
+"value": 54.04
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 17,
+"p": {
+"value": 50.03
+}
+},
+{
+"key": "Toys",
+"doc_count": 15,
+"p": {
+"value": 57.42
+}
+}
+]
+}
+}
+]
+}
+}
+},
+"agg: bucket_sort, a bucket that is never there, insert_zeros": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 67,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 26,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 17,
+"p": {
+"value": 53.47
+}
+},
+{
+"key": "Toys",
+"doc_count": 13,
+"p": {
+"value": 53.33
+}
+},
+{
+"key": "Garden",
+"doc_count": 11,
+"p": {
+"value": 57.58
+}
+}
+]
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 68,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 24,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 18,
+"p": {
+"value": 59.41
+}
+},
+{
+"key": "Toys",
+"doc_count": 16,
+"p": {
+"value": 57.89
+}
+},
+{
+"key": "Books",
+"doc_count": 10,
+"p": {
+"value": 55.77
+}
+}
+]
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 81,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 26,
+"buckets": [
+{
+"key": "Toys",
+"doc_count": 24,
+"p": {
+"value": 51.46
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 19,
+"p": {
+"value": 59.72
+}
+},
+{
+"key": "Books",
+"doc_count": 12,
+"p": {
+"value": 59.44
+}
+}
+]
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 77,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 34,
+"buckets": [
+{
+"key": "Books",
+"doc_count": 17,
+"p": {
+"value": 55.76
+}
+},
+{
+"key": "Garden",
+"doc_count": 13,
+"p": {
+"value": 56.4
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 13,
+"p": {
+"value": 59.33
+}
+}
+]
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 72,
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 23,
+"buckets": [
+{
+"key": "Books",
+"doc_count": 25,
+"p": {
+"value": 53.23
+}
+},
+{
+"key": "Kitchen",
+"doc_count": 14,
+"p": {
+"value": 54.59
+}
+},
+{
+"key": "Toys",
+"doc_count": 10,
+"p": {
+"value": 48.63
+}
+}
+]
+}
+}
+]
+}
+}
+},
+"agg: bucket_sort, many numbers at once": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"agg: a path with a dot": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key_as_string": "2020-01-01T00:00:00.000Z",
+"key": 1577836800000,
+"doc_count": 115,
+"p": {
+"value": 48.71801886792453
+}
+},
+{
+"key_as_string": "2020-04-01T00:00:00.000Z",
+"key": 1585699200000,
+"doc_count": 121,
+"p": {
+"value": 47.79390909090909
+}
+},
+{
+"key_as_string": "2020-07-01T00:00:00.000Z",
+"key": 1593561600000,
+"doc_count": 128,
+"p": {
+"value": 42.13213675213675
+}
+},
+{
+"key_as_string": "2020-10-01T00:00:00.000Z",
+"key": 1601510400000,
+"doc_count": 137,
+"p": {
+"value": 44.95677419354839
+}
+},
+{
+"key_as_string": "2021-01-01T00:00:00.000Z",
+"key": 1609459200000,
+"doc_count": 119,
+"p": {
+"value": 48.89407407407407
+}
+},
+{
+"key_as_string": "2021-04-01T00:00:00.000Z",
+"key": 1617235200000,
+"doc_count": 136,
+"p": {
+"value": 56.932377049180324
+}
+},
+{
+"key_as_string": "2021-07-01T00:00:00.000Z",
+"key": 1625097600000,
+"doc_count": 111,
+"p": {
+"value": 45.4331
+}
+},
+{
+"key_as_string": "2021-10-01T00:00:00.000Z",
+"key": 1633046400000,
+"doc_count": 136,
+"p": {
+"value": 39.87268292682927
+}
+},
+{
+"key_as_string": "2022-01-01T00:00:00.000Z",
+"key": 1640995200000,
+"doc_count": 121,
+"p": {
+"value": 49.32
+}
+},
+{
+"key_as_string": "2022-04-01T00:00:00.000Z",
+"key": 1648771200000,
+"doc_count": 128,
+"p": {
+"value": 51.30869565217391
+}
+},
+{
+"key_as_string": "2022-07-01T00:00:00.000Z",
+"key": 1656633600000,
+"doc_count": 132,
+"p": {
+"value": 40.07252100840336
+}
+},
+{
+"key_as_string": "2022-10-01T00:00:00.000Z",
+"key": 1664582400000,
+"doc_count": 144,
+"p": {
+"value": 52.644687499999996
+}
+},
+{
+"key_as_string": "2023-01-01T00:00:00.000Z",
+"key": 1672531200000,
+"doc_count": 125,
+"p": {
+"value": 43.89468468468469
+}
+},
+{
+"key_as_string": "2023-04-01T00:00:00.000Z",
+"key": 1680307200000,
+"doc_count": 117,
+"p": {
+"value": 51.56637254901961
+}
+},
+{
+"key_as_string": "2023-07-01T00:00:00.000Z",
+"key": 1688169600000,
+"doc_count": 118,
+"p": {
+"value": 44.633738317757015
+}
+},
+{
+"key_as_string": "2023-10-01T00:00:00.000Z",
+"key": 1696118400000,
+"doc_count": 116,
+"p": {
+"value": 48.50555555555556
+}
+},
+{
+"key_as_string": "2024-01-01T00:00:00.000Z",
+"key": 1704067200000,
+"doc_count": 134,
+"p": {
+"value": 42.46689655172413
+}
+},
+{
+"key_as_string": "2024-04-01T00:00:00.000Z",
+"key": 1711929600000,
+"doc_count": 126,
+"p": {
+"value": 57.87384615384615
+}
+},
+{
+"key_as_string": "2024-07-01T00:00:00.000Z",
+"key": 1719792000000,
+"doc_count": 106,
+"p": {
+"value": 39.6033
+}
+},
+{
+"key_as_string": "2024-10-01T00:00:00.000Z",
+"key": 1727740800000,
+"doc_count": 129,
+"p": {
+"value": 38.088173913043484
+}
+},
+{
+"key_as_string": "2025-01-01T00:00:00.000Z",
+"key": 1735689600000,
+"doc_count": 134,
+"p": {
+"value": 49.01875
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 134,
+"p": {
+"value": 45.18516949152543
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 122,
+"p": {
+"value": 40.73709090909091
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 111,
+"p": {
+"value": 53.271458333333335
+}
+}
+]
+},
+"a": {
+"value": 46.78850056561501
+}
+}
+},
+"agg: a bucket that is not there": {
+"status": 500,
+"error": "search_phase_execution_exception"
+},
+"agg: percentiles, one": {
+"status": 200,
+"answer": {
+"x": {
+"values": {
+"50.0": 124.15
+}
+}
+}
+},
+"agg: percentiles, null": {
+"status": 400,
+"error": "x_content_parse_exception"
+},
+"agg: percentiles, below 0": {
+"status": 400,
+"error": "x_content_parse_exception"
+},
+"agg: date_range, numbers": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": "*-2022",
+"to": 1640995200000.0,
+"to_as_string": "2022",
+"doc_count": 583
+},
+{
+"key": "2022-*",
+"from": 1640995200000.0,
+"from_as_string": "2022",
+"doc_count": 1192
+}
+]
+}
+}
+},
+"agg: histogram, bounds and an offset": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": [
+{
+"key": -17.0,
+"doc_count": 0
+},
+{
+"key": -7.0,
+"doc_count": 0
+},
+{
+"key": 3.0,
+"doc_count": 0
+},
+{
+"key": 13.0,
+"doc_count": 0
+},
+{
+"key": 23.0,
+"doc_count": 0
+},
+{
+"key": 33.0,
+"doc_count": 0
+},
+{
+"key": 43.0,
+"doc_count": 0
+},
+{
+"key": 53.0,
+"doc_count": 0
+},
+{
+"key": 63.0,
+"doc_count": 0
+},
+{
+"key": 73.0,
+"doc_count": 0
+},
+{
+"key": 83.0,
+"doc_count": 15
+},
+{
+"key": 93.0,
+"doc_count": 60
+},
+{
+"key": 103.0,
+"doc_count": 44
+},
+{
+"key": 113.0,
+"doc_count": 33
+},
+{
+"key": 123.0,
+"doc_count": 27
+},
+{
+"key": 133.0,
+"doc_count": 15
+},
+{
+"key": 143.0,
+"doc_count": 16
+},
+{
+"key": 153.0,
+"doc_count": 7
+},
+{
+"key": 163.0,
+"doc_count": 12
+},
+{
+"key": 173.0,
+"doc_count": 10
+},
+{
+"key": 183.0,
+"doc_count": 8
+},
+{
+"key": 193.0,
+"doc_count": 8
+},
+{
+"key": 203.0,
+"doc_count": 9
+},
+{
+"key": 213.0,
+"doc_count": 3
+},
+{
+"key": 223.0,
+"doc_count": 8
+},
+{
+"key": 233.0,
+"doc_count": 1
+},
+{
+"key": 243.0,
+"doc_count": 0
+},
+{
+"key": 253.0,
+"doc_count": 1
+},
+{
+"key": 263.0,
+"doc_count": 1
+},
+{
+"key": 273.0,
+"doc_count": 1
+},
+{
+"key": 283.0,
+"doc_count": 2
+},
+{
+"key": 293.0,
+"doc_count": 1
+},
+{
+"key": 303.0,
+"doc_count": 1
+},
+{
+"key": 313.0,
+"doc_count": 7
+},
+{
+"key": 323.0,
+"doc_count": 2
+},
+{
+"key": 333.0,
+"doc_count": 2
+},
+{
+"key": 343.0,
+"doc_count": 0
+},
+{
+"key": 353.0,
+"doc_count": 0
+},
+{
+"key": 363.0,
+"doc_count": 2
+},
+{
+"key": 373.0,
+"doc_count": 0
+},
+{
+"key": 383.0,
+"doc_count": 2
+},
+{
+"key": 393.0,
+"doc_count": 0
+},
+{
+"key": 403.0,
+"doc_count": 0
+},
+{
+"key": 413.0,
+"doc_count": 0
+},
+{
+"key": 423.0,
+"doc_count": 1
+},
+{
+"key": 433.0,
+"doc_count": 1
+},
+{
+"key": 443.0,
+"doc_count": 0
+},
+{
+"key": 453.0,
+"doc_count": 0
+},
+{
+"key": 463.0,
+"doc_count": 0
+},
+{
+"key": 473.0,
+"doc_count": 0
+},
+{
+"key": 483.0,
+"doc_count": 1
+},
+{
+"key": 493.0,
+"doc_count": 0
+},
+{
+"key": 503.0,
+"doc_count": 0
+},
+{
+"key": 513.0,
+"doc_count": 0
+},
+{
+"key": 523.0,
+"doc_count": 1
+},
+{
+"key": 533.0,
+"doc_count": 0
+},
+{
+"key": 543.0,
+"doc_count": 0
+},
+{
+"key": 553.0,
+"doc_count": 0
+},
+{
+"key": 563.0,
+"doc_count": 0
+},
+{
+"key": 573.0,
+"doc_count": 0
+},
+{
+"key": 583.0,
+"doc_count": 0
+},
+{
+"key": 593.0,
+"doc_count": 0
+},
+{
+"key": 603.0,
+"doc_count": 1
+},
+{
+"key": 613.0,
+"doc_count": 0
+},
+{
+"key": 623.0,
+"doc_count": 0
+},
+{
+"key": 633.0,
+"doc_count": 0
+},
+{
+"key": 643.0,
+"doc_count": 1
+},
+{
+"key": 653.0,
+"doc_count": 0
+},
+{
+"key": 663.0,
+"doc_count": 0
+},
+{
+"key": 673.0,
+"doc_count": 0
+},
+{
+"key": 683.0,
+"doc_count": 0
+},
+{
+"key": 693.0,
+"doc_count": 1
+},
+{
+"key": 703.0,
+"doc_count": 0
+},
+{
+"key": 713.0,
+"doc_count": 0
+},
+{
+"key": 723.0,
+"doc_count": 0
+},
+{
+"key": 733.0,
+"doc_count": 0
+},
+{
+"key": 743.0,
+"doc_count": 0
+},
+{
+"key": 753.0,
+"doc_count": 0
+},
+{
+"key": 763.0,
+"doc_count": 0
+},
+{
+"key": 773.0,
+"doc_count": 0
+},
+{
+"key": 783.0,
+"doc_count": 0
+},
+{
+"key": 793.0,
+"doc_count": 0
+},
+{
+"key": 803.0,
+"doc_count": 0
+},
+{
+"key": 813.0,
+"doc_count": 0
+},
+{
+"key": 823.0,
+"doc_count": 0
+},
+{
+"key": 833.0,
+"doc_count": 0
+},
+{
+"key": 843.0,
+"doc_count": 0
+},
+{
+"key": 853.0,
+"doc_count": 0
+},
+{
+"key": 863.0,
+"doc_count": 0
+},
+{
+"key": 873.0,
+"doc_count": 0
+},
+{
+"key": 883.0,
+"doc_count": 0
+},
+{
+"key": 893.0,
+"doc_count": 0
+},
+{
+"key": 903.0,
+"doc_count": 0
+},
+{
+"key": 913.0,
+"doc_count": 0
+},
+{
+"key": 923.0,
+"doc_count": 0
+},
+{
+"key": 933.0,
+"doc_count": 0
+},
+{
+"key": 943.0,
+"doc_count": 0
+},
+{
+"key": 953.0,
+"doc_count": 0
+},
+{
+"key": 963.0,
+"doc_count": 0
+},
+{
+"key": 973.0,
+"doc_count": 0
+},
+{
+"key": 983.0,
+"doc_count": 1
+},
+{
+"key": 993.0,
+"doc_count": 0
+},
+{
+"key": 1003.0,
+"doc_count": 0
+},
+{
+"key": 1013.0,
+"doc_count": 0
+},
+{
+"key": 1023.0,
+"doc_count": 0
+},
+{
+"key": 1033.0,
+"doc_count": 0
+},
+{
+"key": 1043.0,
+"doc_count": 0
+},
+{
+"key": 1053.0,
+"doc_count": 0
+},
+{
+"key": 1063.0,
+"doc_count": 0
+},
+{
+"key": 1073.0,
+"doc_count": 0
+},
+{
+"key": 1083.0,
+"doc_count": 0
+},
+{
+"key": 1093.0,
+"doc_count": 0
+},
+{
+"key": 1103.0,
+"doc_count": 0
+},
+{
+"key": 1113.0,
+"doc_count": 0
+},
+{
+"key": 1123.0,
+"doc_count": 0
+},
+{
+"key": 1133.0,
+"doc_count": 0
+},
+{
+"key": 1143.0,
+"doc_count": 0
+},
+{
+"key": 1153.0,
+"doc_count": 0
+},
+{
+"key": 1163.0,
+"doc_count": 0
+},
+{
+"key": 1173.0,
+"doc_count": 0
+},
+{
+"key": 1183.0,
+"doc_count": 0
+},
+{
+"key": 1193.0,
+"doc_count": 0
+},
+{
+"key": 1203.0,
+"doc_count": 0
+},
+{
+"key": 1213.0,
+"doc_count": 0
+},
+{
+"key": 1223.0,
+"doc_count": 0
+},
+{
+"key": 1233.0,
+"doc_count": 0
+},
+{
+"key": 1243.0,
+"doc_count": 0
+},
+{
+"key": 1253.0,
+"doc_count": 0
+},
+{
+"key": 1263.0,
+"doc_count": 0
+},
+{
+"key": 1273.0,
+"doc_count": 0
+},
+{
+"key": 1283.0,
+"doc_count": 0
+},
+{
+"key": 1293.0,
+"doc_count": 0
+},
+{
+"key": 1303.0,
+"doc_count": 0
+},
+{
+"key": 1313.0,
+"doc_count": 0
+},
+{
+"key": 1323.0,
+"doc_count": 0
+},
+{
+"key": 1333.0,
+"doc_count": 0
+},
+{
+"key": 1343.0,
+"doc_count": 0
+},
+{
+"key": 1353.0,
+"doc_count": 0
+},
+{
+"key": 1363.0,
+"doc_count": 0
+},
+{
+"key": 1373.0,
+"doc_count": 0
+},
+{
+"key": 1383.0,
+"doc_count": 0
+},
+{
+"key": 1393.0,
+"doc_count": 0
+},
+{
+"key": 1403.0,
+"doc_count": 0
+},
+{
+"key": 1413.0,
+"doc_count": 0
+},
+{
+"key": 1423.0,
+"doc_count": 0
+},
+{
+"key": 1433.0,
+"doc_count": 0
+},
+{
+"key": 1443.0,
+"doc_count": 0
+},
+{
+"key": 1453.0,
+"doc_count": 0
+},
+{
+"key": 1463.0,
+"doc_count": 0
+},
+{
+"key": 1473.0,
+"doc_count": 0
+},
+{
+"key": 1483.0,
+"doc_count": 0
+},
+{
+"key": 1493.0,
+"doc_count": 0
+},
+{
+"key": 1503.0,
+"doc_count": 0
+},
+{
+"key": 1513.0,
+"doc_count": 1
+}
+]
+}
+}
+},
+"agg: top_hits, fields of the request": {
+"status": 200,
+"answer": {
+"c": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 1606,
+"buckets": [
+{
+"key": "Kitchen",
+"doc_count": 734,
+"t": {
+"hits": {
+"total": {
+"value": 734,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "products",
+"_id": "100",
+"_score": null,
+"fields": {
+"price": [
+53.47
+]
+},
+"sort": [
+"100"
+]
+}
+]
+}
+}
+},
+{
+"key": "Toys",
+"doc_count": 660,
+"t": {
+"hits": {
+"total": {
+"value": 660,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "products",
+"_id": "1000",
+"_score": null,
+"fields": {
+"price": [
+7.6
+]
+},
+"sort": [
+"1000"
+]
+}
+]
+}
+}
+}
+]
+}
+}
+},
+"agg: bucket_script": {
+"status": 400,
+"error": "search_phase_execution_exception"
+},
+"agg: bucket_selector": {
+"status": 200,
+"answer": {
+"x": {
+"buckets": []
+}
+}
+},
+"agg: scripted_metric": {
+"status": 200,
+"answer": {
+"x": {
+"value": [
+1775
+]
+}
+}
+},
 "index: create": {
 "status": 200,
 "answer": true
@@ -50761,9 +57724,288 @@ true
 "status": 400,
 "error": "search_phase_execution_exception"
 },
-"cakes: nested aggregation": {
+"cakes: nested aggregation, none inside": {
 "status": 200,
-"answer": true
+"answer": {
+"x": {
+"doc_count": 615
+}
+}
+},
+"cakes: nested aggregation, terms and back": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 615,
+"k": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "sugar",
+"doc_count": 210,
+"n": {
+"count": 168,
+"min": 1.0,
+"max": 12.0,
+"avg": 5.630952380952381,
+"sum": 946.0
+},
+"b": {
+"doc_count": 163,
+"i": {
+"value": 398.0
+}
+}
+},
+{
+"key": "flavor",
+"doc_count": 206,
+"n": {
+"count": 163,
+"min": 1.0,
+"max": 12.0,
+"avg": 4.883435582822086,
+"sum": 796.0
+},
+"b": {
+"doc_count": 161,
+"i": {
+"value": 393.0
+}
+}
+},
+{
+"key": "color",
+"doc_count": 199,
+"n": {
+"count": 151,
+"min": 1.0,
+"max": 12.0,
+"avg": 6.311258278145695,
+"sum": 953.0
+},
+"b": {
+"doc_count": 159,
+"i": {
+"value": 393.0
+}
+}
+}
+]
+}
+}
+}
+},
+"cakes: nested aggregation, a filter": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 298,
+"f": {
+"doc_count": 95,
+"d": {
+"buckets": [
+{
+"key_as_string": "2026-02-01T00:00:00.000Z",
+"key": 1769904000000,
+"doc_count": 63
+}
+]
+},
+"w": {
+"doc_count_error_upper_bound": 0,
+"sum_other_doc_count": 0,
+"buckets": [
+{
+"key": "plum",
+"doc_count": 52
+},
+{
+"key": "mint",
+"doc_count": 25
+},
+{
+"key": "gold",
+"doc_count": 18
+}
+]
+}
+}
+}
+}
+},
+"cakes: nested aggregation, hits": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 36,
+"t": {
+"hits": {
+"total": {
+"value": 36,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "cakes",
+"_id": "1",
+"_nested": {
+"field": "parts",
+"offset": 2
+},
+"_score": null,
+"_source": {
+"key": "sugar",
+"word": "gold",
+"n": 12,
+"day": "2026-02-12"
+},
+"sort": [
+12.0
+]
+},
+{
+"_index": "cakes",
+"_id": "5",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_score": null,
+"_source": {
+"key": "flavor",
+"n": 12,
+"day": "2026-02-12"
+},
+"sort": [
+12.0
+]
+},
+{
+"_index": "cakes",
+"_id": "8",
+"_nested": {
+"field": "parts",
+"offset": 0
+},
+"_score": null,
+"_source": {
+"key": "flavor",
+"word": [
+"plum",
+"mint"
+],
+"n": 12,
+"day": "2026-02-12T10:00:00Z"
+},
+"sort": [
+12.0
+]
+}
+]
+}
+}
+}
+}
+},
+"cakes: nested aggregation, composite": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 615,
+"c": {
+"after_key": {
+"k": "flavor",
+"w": "gold"
+},
+"buckets": [
+{
+"key": {
+"k": "color",
+"w": null
+},
+"doc_count": 46
+},
+{
+"key": {
+"k": "color",
+"w": "gold"
+},
+"doc_count": 39
+},
+{
+"key": {
+"k": "color",
+"w": "mint"
+},
+"doc_count": 50
+},
+{
+"key": {
+"k": "color",
+"w": "plum"
+},
+"doc_count": 114
+},
+{
+"key": {
+"k": "flavor",
+"w": null
+},
+"doc_count": 54
+},
+{
+"key": {
+"k": "flavor",
+"w": "gold"
+},
+"doc_count": 48
+}
+]
+}
+}
+}
+},
+"cakes: nested aggregation, a field of the record": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 615,
+"i": {
+"value": null
+}
+}
+}
+},
+"cakes: nested aggregation, significant_terms": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 54,
+"s": {
+"doc_count": 54,
+"bg_count": 400,
+"buckets": []
+}
+}
+}
+},
+"cakes: nested aggregation, unknown path": {
+"status": 200,
+"answer": {
+"x": {
+"doc_count": 0,
+"m": {
+"value": null
+}
+}
+}
+},
+"cakes: reverse_nested outside of one": {
+"status": 400,
+"error": "search_phase_execution_exception"
 },
 "cakes: nested, score_mode avg": {
 "status": 200,
@@ -92208,6 +99450,628 @@ null,
 }
 }
 },
+"several: more aggregations": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 2,
+"successful": 2,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 100,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"p": {
+"values": {
+"1.0": 14.94,
+"5.0": 15.36875,
+"25.0": 17.84375,
+"50.0": 188.0,
+"75.0": 441.25,
+"95.0": 798.5,
+"99.0": 855.0500000000001
+}
+},
+"d": {
+"buckets": [
+{
+"key_as_string": "2025-02-01T00:00:00.000Z",
+"key": 1738368000000,
+"doc_count": 20,
+"x": {
+"doc_count": 20
+},
+"m": {
+"value": 823.0
+}
+},
+{
+"key_as_string": "2025-03-01T00:00:00.000Z",
+"key": 1740787200000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-04-01T00:00:00.000Z",
+"key": 1743465600000,
+"doc_count": 20,
+"x": {
+"doc_count": 20
+},
+"m": {
+"value": 860.0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-05-01T00:00:00.000Z",
+"key": 1746057600000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-06-01T00:00:00.000Z",
+"key": 1748736000000,
+"doc_count": 20,
+"x": {
+"doc_count": 20
+},
+"m": {
+"value": 840.0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-07-01T00:00:00.000Z",
+"key": 1751328000000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-08-01T00:00:00.000Z",
+"key": 1754006400000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-09-01T00:00:00.000Z",
+"key": 1756684800000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-10-01T00:00:00.000Z",
+"key": 1759276800000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-11-01T00:00:00.000Z",
+"key": 1761955200000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2025-12-01T00:00:00.000Z",
+"key": 1764547200000,
+"doc_count": 0,
+"m": {
+"value": null
+},
+"x": {
+"doc_count": 0
+},
+"c": {
+"value": null
+}
+},
+{
+"key_as_string": "2026-01-01T00:00:00.000Z",
+"key": 1767225600000,
+"doc_count": 40,
+"x": {
+"doc_count": 0
+},
+"m": {
+"value": 19.875
+},
+"c": {
+"value": null
+}
+}
+]
+},
+"e": {
+"count": 100,
+"min": 9.0,
+"max": 860.0,
+"avg": 263.235,
+"sum": 26323.5,
+"sum_of_squares": 14275801.9375,
+"variance": 73465.35415,
+"variance_population": 73465.35415,
+"variance_sampling": 74207.42843434344,
+"std_deviation": 271.044930131519,
+"std_deviation_population": 271.044930131519,
+"std_deviation_sampling": 272.4104044164676,
+"std_deviation_bounds": {
+"upper": 805.324860263038,
+"lower": -278.85486026303795,
+"upper_population": 805.324860263038,
+"lower_population": -278.85486026303795,
+"upper_sampling": 808.0558088329352,
+"lower_sampling": -281.5858088329352
+}
+},
+"g": {
+"doc_count": 100
+},
+"b": {
+"count": 4,
+"min": 19.875,
+"max": 860.0,
+"avg": 635.71875,
+"sum": 2542.875
+}
+}
+}
+},
+"several: composite": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"c": {
+"after_key": {
+"i": "web",
+"d": 1743465600000
+},
+"buckets": [
+{
+"key": {
+"i": "jobs",
+"d": 1767225600000
+},
+"doc_count": 40,
+"t": {
+"hits": {
+"total": {
+"value": 40,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-3",
+"_id": "140",
+"_score": null,
+"_source": {
+"at": "2026-01-01T00:00:00Z",
+"level": "info",
+"msg": "query full full",
+"ms": 17.5,
+"app": "jobs",
+"extra": 0
+},
+"sort": [
+1767225600000,
+17.5
+]
+}
+]
+}
+}
+},
+{
+"key": {
+"i": "web",
+"d": 1735689600000
+},
+"doc_count": 20,
+"t": {
+"hits": {
+"total": {
+"value": 20,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "0",
+"_score": null,
+"_source": {
+"at": "2025-01-01T00:00:00Z",
+"level": "warn",
+"msg": "query disk user",
+"ms": 97,
+"app": "web"
+},
+"sort": [
+1735689600000,
+97
+]
+}
+]
+}
+}
+},
+{
+"key": {
+"i": "web",
+"d": 1738368000000
+},
+"doc_count": 20,
+"t": {
+"hits": {
+"total": {
+"value": 20,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "1",
+"_score": null,
+"_source": {
+"at": "2025-02-02T01:00:00Z",
+"level": "warn",
+"msg": "disk stopped disk started disk disk",
+"ms": 435,
+"app": "web"
+},
+"sort": [
+1738458000000,
+435
+]
+}
+]
+}
+}
+},
+{
+"key": {
+"i": "web",
+"d": 1740787200000
+},
+"doc_count": 20,
+"t": {
+"hits": {
+"total": {
+"value": 20,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "56",
+"_score": null,
+"_source": {
+"at": "2025-03-01T08:00:00Z",
+"level": "info",
+"msg": "query disk slow disk",
+"ms": 751,
+"app": "web"
+},
+"sort": [
+1740816000000,
+751
+]
+}
+]
+}
+}
+},
+{
+"key": {
+"i": "web",
+"d": 1743465600000
+},
+"doc_count": 20,
+"t": {
+"hits": {
+"total": {
+"value": 20,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "57",
+"_score": null,
+"_source": {
+"at": "2025-04-02T09:00:00Z",
+"level": "info",
+"msg": "started login full user started started",
+"ms": 855,
+"app": "web"
+},
+"sort": [
+1743584400000,
+855
+]
+}
+]
+}
+}
+}
+]
+}
+}
+}
+},
+"several: top_hits": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 2,
+"successful": 2,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 120,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"t": {
+"hits": {
+"total": {
+"value": 120,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-2",
+"_id": "83",
+"_score": null,
+"_source": {
+"at": "2025-06-28T11:00:00Z",
+"level": "warn",
+"msg": "query query login stopped",
+"ms": 370,
+"app": "web"
+},
+"sort": [
+1751108400000,
+370
+]
+},
+{
+"_index": "sv-2",
+"_id": "53",
+"_score": null,
+"_source": {
+"at": "2025-06-26T05:00:00Z",
+"level": "info",
+"msg": "login started login timeout",
+"ms": 45,
+"app": "web"
+},
+"sort": [
+1750914000000,
+45
+]
+},
+{
+"_index": "sv-2",
+"_id": "23",
+"_score": null,
+"_source": {
+"at": "2025-06-24T23:00:00Z",
+"level": "error",
+"msg": "query full retry retry started",
+"ms": 709,
+"app": "web"
+},
+"sort": [
+1750806000000,
+709
+]
+},
+{
+"_index": "sv-2",
+"_id": "107",
+"_score": null,
+"_source": {
+"at": "2025-06-24T11:00:00Z",
+"level": "info",
+"msg": "started timeout login full query",
+"ms": 219,
+"app": "web"
+},
+"sort": [
+1750762800000,
+219
+]
+}
+]
+}
+},
+"m": {
+"top": [
+{
+"sort": [
+897
+],
+"metrics": {
+"at": "2025-01-07T06:00:00.000Z"
+}
+}
+]
+}
+}
+}
+},
+"several: top_hits, by two types": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"t": {
+"hits": {
+"total": {
+"value": 160,
+"relation": "eq"
+},
+"max_score": null,
+"hits": [
+{
+"_index": "sv-1",
+"_id": "104",
+"_score": null,
+"_source": {
+"at": "2025-03-21T08:00:00Z",
+"level": "info",
+"msg": "started query started timeout retry query query",
+"ms": 7,
+"app": "web"
+},
+"sort": [
+7.0
+]
+},
+{
+"_index": "sv-2",
+"_id": "119",
+"_score": null,
+"_source": {
+"at": "2025-06-08T23:00:00Z",
+"level": "error",
+"msg": "retry login user full started",
+"ms": 9,
+"app": "web"
+},
+"sort": [
+9.0
+]
+},
+{
+"_index": "sv-1",
+"_id": "82",
+"_score": null,
+"_source": {
+"at": "2025-05-27T10:00:00Z",
+"level": "error",
+"msg": "login full",
+"ms": 13,
+"app": "web"
+},
+"sort": [
+13.0
+]
+}
+]
+}
+}
+}
+}
+},
 "several: a name that is missing": {
 "status": 404,
 "error": "index_not_found_exception"
@@ -92904,6 +100768,52 @@ null
 "alias: GET sv_*,-sv_web,nope": {
 "status": 404,
 "error": "alias [nope] missing"
+},
+"several: what stands out, through a filter": {
+"status": 200,
+"answer": {
+"timed_out": false,
+"_shards": {
+"total": 3,
+"successful": 3,
+"skipped": 0,
+"failed": 0
+},
+"hits": {
+"total": {
+"value": 26,
+"relation": "eq"
+},
+"max_score": null,
+"hits": []
+},
+"aggregations": {
+"c": {
+"doc_count": 26,
+"bg_count": 39,
+"buckets": [
+{
+"key": "web",
+"doc_count": 26,
+"score": 0.8387096774193549,
+"bg_count": 31
+}
+]
+},
+"s": {
+"doc_count": 26,
+"bg_count": 39,
+"buckets": [
+{
+"key": "web",
+"doc_count": 26,
+"score": 0.2580645161290323,
+"bg_count": 31
+}
+]
+}
+}
+}
 },
 "alias: must_exist when adding": {
 "status": 400,

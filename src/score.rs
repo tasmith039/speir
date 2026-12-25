@@ -41,9 +41,9 @@ enum Texts { Numbers(Numbers), Words(Arc<FieldDef>, String), Seq }
 impl Numbers {
     fn of(&self, key: u64) -> f64 {
         let int = (key ^ (1 << 63)) as i64;
-        match self.ty { Type::Float(_) => f64::from_bits(if key >> 63 == 1 { key ^ (1 << 63) } else { !key }), Type::Unsigned => signed(int) as f64, Type::DateNanos(_) if !self.whole_nanos => int.div_euclid(1_000_000) as f64, _ => int as f64 }
+        match self.ty { Type::Float(_) => crate::columns::key_f64(key), Type::Unsigned => signed(int) as f64, Type::DateNanos(_) if !self.whole_nanos => int.div_euclid(1_000_000) as f64, _ => int as f64 }
     }
-    fn open(&self, r: &SegmentReader) -> tantivy::Result<Option<Column<u64>>> { Ok(r.fast_fields().u64_lenient(&self.slot)?.map(|c| c.0)) }
+    fn open(&self, r: &SegmentReader) -> tantivy::Result<Option<Column<u64>>> { crate::columns::keys(r, &self.slot, crate::columns::scale(&self.ty)) }
 }
 
 impl Query for Scores {
@@ -108,7 +108,7 @@ impl Open {
             What::Random { seed, .. } => {
                 let text = match &self.values {
                     Values::Seq(c) => c.first(doc).map(|n| n.to_string()),
-                    Values::Numbers(n, c) => c.values_for_doc(doc).min().map(|k| match n.ty { Type::Float(_) => crate::aggs::java_number(n.of(k)), _ => (n.of(k) as i64).to_string() }),
+                    Values::Numbers(n, c) => c.values_for_doc(doc).min().map(|k| match n.ty { Type::Float(_) => crate::numbers::java_number(n.of(k)), _ => (n.of(k) as i64).to_string() }),
                     Values::Words(w) => w.of(doc).min().and_then(|o| w.text(o).ok()),
                     Values::None => None,
                 };
@@ -172,7 +172,7 @@ impl DocSet for ScoresScorer {
 impl Scorer for ScoresScorer { fn score(&mut self) -> Score { self.now } }
 
 /// MurmurHash3, the 32-bit one, by Austin Appleby, who put it in the public domain.
-fn murmur3(data: &[u8], seed: u32) -> u32 {
+pub fn murmur3(data: &[u8], seed: u32) -> u32 {
     let scramble = |k: u32| k.wrapping_mul(0xcc9e_2d51).rotate_left(15).wrapping_mul(0x1b87_3593);
     let mut h = seed;
     let mut parts = data.chunks_exact(4);

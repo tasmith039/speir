@@ -52,7 +52,7 @@ def find(answer, path, kept):
     if path in ('', '$body'): return answer
     at = answer
     for part in re.split(r'(?<!\\)\.', path.removeprefix('$body.')):
-        part = part.replace('\\.', '.'); part = str(kept.get(part[1:], part)) if part.startswith('$') else part
+        part = re.sub(r'\\+\.', '.', part); part = str(kept.get(part[1:], part)) if part.startswith('$') else part
         if isinstance(at, list) and part.lstrip('-').isdigit() and int(part) < len(at): at = at[int(part)]
         elif isinstance(at, dict) and part == '_arbitrary_key_' and at: at = next(iter(at))
         elif isinstance(at, dict) and part in at: at = at[part]
@@ -69,9 +69,10 @@ def fill(v, kept):
 
 def same(want, got):
     if isinstance(want, str) and len(want) > 1 and want.strip().startswith('/') and want.strip().endswith('/'): return isinstance(got, (str, int, float)) and re.search(want.strip()[1:-1], str(got), re.X) is not None
+    if isinstance(want, str) and isinstance(got, float) and re.fullmatch(r'-?\d+(\.\d+)?E\d+', want): return float(want) == got # Not a number in YAML.
     if isinstance(want, bool) or isinstance(got, bool): return want is got or str(want).lower() == str(got).lower()
     if isinstance(want, (int, float)) and isinstance(got, (int, float)): return abs(want - got) <= 1e-6 * max(1, abs(want))
-    if isinstance(want, dict): return isinstance(got, dict) and want.keys() == got.keys() and all(same(w, got[k]) for k, w in want.items())
+    if isinstance(want, dict): want = {str(k): v for k, v in want.items()}; return isinstance(got, dict) and want.keys() == got.keys() and all(same(w, got[k]) for k, w in want.items())
     if isinstance(want, list): return isinstance(got, list) and len(want) == len(got) and all(map(same, want, got))
     return want == got or (want is not None and got is not None and str(want) == str(got) and not isinstance(got, (dict, list)))
 

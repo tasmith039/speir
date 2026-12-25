@@ -14,6 +14,11 @@ pub struct EsError {
 }
 pub type Res<T> = Result<T, EsError>;
 
+/// What Elasticsearch's JSON reader calls the start of a value.
+pub fn token(v: &Value) -> &'static str {
+    match v { Value::Null => "VALUE_NULL", Value::Bool(_) => "VALUE_BOOLEAN", Value::Number(_) => "VALUE_NUMBER", Value::String(_) => "VALUE_STRING", Value::Array(_) => "START_ARRAY", Value::Object(_) => "START_OBJECT" }
+}
+
 impl EsError {
     pub fn new(status: u16, kind: &'static str, reason: impl Into<String>) -> Self {
         EsError { status, kind, reason: reason.into(), index: None, about: None, alone: false }
@@ -45,7 +50,7 @@ impl EsError {
     }
     /// It happened in this index.
     pub fn of(self, index: &str) -> Self {
-        EsError { index: self.index.or_else(|| Some(index.into())), ..self }
+        EsError { reason: self.reason.replace("] in [_all]. Text", &format!("] in [{index}]. Text")), index: self.index.or_else(|| Some(index.into())), ..self }
     }
     pub fn is_alone(&self) -> bool {
         self.alone || self.kind == "query_shard_exception"

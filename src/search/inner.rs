@@ -4,7 +4,7 @@ use super::*;
 /// How many objects can be asked for, together with those that are skipped.
 const MOST: usize = 100;
 
-pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Condition>, count: Option<String>, from: usize, size: usize, sort: Vec<SortField>, track_scores: bool, version: bool, source: SourceFilter, fetch: Fetch }
+pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Condition>, count: Option<String>, from: usize, size: usize, sort: Vec<SortField>, track_scores: bool, show: Show }
 
 impl Inner {
     /// `test` says which objects match, and `names` are the parts of it that have a [_name].
@@ -26,7 +26,7 @@ impl Inner {
         let (sort, track_scores) = (parse_sort(o.get("sort"), index, m, Some(path))?, yes("track_scores")?);
         // Without either, it gives some queries a best score of 0.
         if track_scores && !sort.is_empty() && !sort.iter().any(|s| matches!(s.by, By::Score)) { return Err(EsError::unsupported("[track_scores] in [inner_hits] that aren't sorted by score")) }
-        Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, version: yes("version")?, source, fetch })
+        Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, show: Show { source, fetch, version: yes("version")?, seq: false, highlight: None } })
     }
 
     /// The best objects of a record.
@@ -39,60 +39,74 @@ impl Inner {
         let mut max = Value::Null;
         if self.size > 0 && total > 0 {
             if by_score || self.track_scores { max = single(hits.iter().map(|h| h.score).fold(0.0, f32::max)) }
-            for s in &self.sort { self.keys(s, reader, at.doc_id, &mut hits)? }
+            ObjectKeys::open(&self.sort, reader)?.add(at.doc_id, &mut hits)?;
             hits.sort_by(|a, b| compare(a, b, &self.sort));
         }
         let hits: Vec<Hit> = hits.into_iter().skip(self.from).take(self.size).collect();
-        let mut out = vec![];
-        if !hits.is_empty() {
-            let (own, source) = index.source(searcher, at)?;
-            let mut objects = vec![];
-            objects_at(&source, &self.path, &mut objects);
-            let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
-            let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
-            for h in hits {
-                let object = objects.get(h.seq as usize).cloned().unwrap_or(json!({}));
-                // As if it were the only one in the record.
-                let alone = self.path.rsplit('.').fold(object, |v, part| json!({part: v}));
-                let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": self.path, "offset": h.seq}, "_score": if by_score { single(h.score) } else { Value::Null }});
-                if self.version { hit["_version"] = json!(version) }
-                self.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[] }, &alone, Some(&self.path), &mut hit)?;
-                if let Some(s) = self.source.apply(alone) { hit["_source"] = self.path.split('.').try_fold(&s, |v, part| v.get(part)).cloned().unwrap_or(json!({})) }
-                if !by_score { hit["sort"] = h.keys.iter().zip(&self.sort).map(|(k, s)| sort_json(k, s)).collect() }
-                names.of_object(reader, at.doc_id, &self.path, h.seq as i64)?.show(&mut hit);
-                out.push(hit);
-            }
+        let mut out = if hits.is_empty() { vec![] } else { show_objects(index, m, searcher, at, &self.path, &hits.iter().map(|h| h.seq).collect::<Vec<_>>(), &self.show)? };
+        for (h, hit) in hits.iter().zip(&mut out) {
+            if by_score { hit["_score"] = single(h.score) } else { hit["sort"] = h.keys.iter().zip(&self.sort).map(|(k, s)| sort_json(k, s)).collect() }
+            names.of_object(reader, at.doc_id, &self.path, h.seq as i64)?.show(hit);
         }
         Ok(json!({"hits": {"total": {"value": total, "relation": "eq"}, "max_score": max, "hits": out}}))
     }
+}
 
-    /// Give each object its value to sort by.
-    fn keys(&self, s: &SortField, reader: &SegmentReader, doc: DocId, hits: &mut [Hit]) -> Res<()> {
+/// Everything about some of a record's objects, given their numbers, but for how well they match.
+pub(super) fn show_objects(index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, path: &str, numbers: &[u64], show: &Show) -> Res<Vec<Value>> {
+    let reader = searcher.segment_reader(at.segment_ord);
+    let (own, source) = index.source(searcher, at)?;
+    let mut objects = vec![];
+    objects_at(&source, path, &mut objects);
+    let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
+    let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
+    numbers.iter().map(|n| {
+        let object = objects.get(*n as usize).cloned().unwrap_or(json!({}));
+        // As if it were the only one in the record.
+        let alone = path.rsplit('.').fold(object, |v, part| json!({part: v}));
+        let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": path, "offset": n}, "_score": null});
+        if show.version { hit["_version"] = json!(version) }
+        show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[] }, &alone, Some(path), &mut hit)?;
+        if let Some(s) = show.source.apply(alone) { hit["_source"] = path.split('.').try_fold(&s, |v, part| v.get(part)).cloned().unwrap_or(json!({})) }
+        Ok(hit)
+    }).collect()
+}
+
+/// What the objects in a segment are sorted by.
+pub(super) struct ObjectKeys<'s>(Vec<(&'s SortField, Of)>);
+/// Values, and which object of the record each is of.
+enum Of { Score, Place, Numbers(Column<u64>, Column<i64>), Words(Words, Column<i64>), Nothing }
+impl<'s> ObjectKeys<'s> {
+    pub fn open(sort: &'s [SortField], reader: &SegmentReader) -> Res<Self> {
         let ff = reader.fast_fields();
-        let missing = || match &s.missing { Miss::First => Key { rank: 0, value: KeyValue::None }, Miss::Last => Key { rank: 2, value: KeyValue::None }, Miss::Number(n) => Key { rank: 1, value: KeyValue::Number(*n) }, Miss::Word(w) => Key { rank: 1, value: KeyValue::Text(w.clone()) } };
-        // The values of the field, and which object each is of.
-        let values = |objects: &str, of: &mut dyn Iterator<Item = u64>| -> Res<Vec<(u64, u64)>> { Ok(match ff.column_opt::<i64>(objects)? { Some(c) => of.zip(c.values_for_doc(doc)).map(|(v, o)| (o as u64, v)).collect(), None => vec![] }) };
-        let own = |all: &[(u64, u64)], h: &Hit| -> Vec<u64> { all.iter().filter(|(o, _)| *o == h.seq).map(|(_, v)| *v).collect() };
-        match &s.by {
-            By::Score => for h in hits { h.keys.push(Key { rank: 1, value: KeyValue::Number(h.score.to_bits() as u64) }) },
-            By::Doc => for h in hits { h.keys.push(Key { rank: 1, value: KeyValue::Number(h.seq) }) },
-            By::Within(by, objects) => match &**by {
-                By::Number(slot) => {
-                    let all = match ff.u64_lenient(slot)? { Some((c, _)) => values(objects, &mut c.values_for_doc(doc))?, None => vec![] };
-                    for h in hits { let k = choose(own(&all, h), s).map_or_else(missing, |n| Key { rank: 1, value: KeyValue::Number(n) }); h.keys.push(k) }
-                }
-                By::Text(f, slot) => {
-                    let words = Words::open(reader, f, slot)?;
-                    let all = match &words { Some(w) => values(objects, &mut w.of(doc))?, None => vec![] };
-                    for h in hits {
-                        let k = match (own(&all, h), &words) { (v, Some(w)) if !v.is_empty() => Key { rank: 1, value: KeyValue::Text(w.text(if s.pick == Pick::Max { v.into_iter().max() } else { v.into_iter().min() }.unwrap_or_default())?) }, _ => missing() };
-                        h.keys.push(k)
-                    }
-                }
-                _ => for h in hits { h.keys.push(missing()) },
+        Ok(ObjectKeys(sort.iter().map(|s| Ok((s, match &s.by {
+            By::Score => Of::Score,
+            By::Doc => Of::Place,
+            By::Within(by, objects) => match (&**by, ff.column_opt::<i64>(objects)?) {
+                (By::Number(slot, scale), Some(o)) => keys(reader, slot, *scale)?.map_or(Of::Nothing, |c| Of::Numbers(c, o)),
+                (By::Text(f, slot), Some(o)) => Words::open(reader, f, slot)?.map_or(Of::Nothing, |w| Of::Words(w, o)),
+                _ => Of::Nothing,
             },
             // The rest are values of the record, which its objects don't have.
-            _ => for h in hits { h.keys.push(missing()) },
+            _ => Of::Nothing,
+        }))).collect::<Res<_>>()?))
+    }
+    /// Give each of a record's objects its values to sort by. `seq` is the number of the object.
+    pub fn add(&self, doc: DocId, hits: &mut [Hit]) -> Res<()> {
+        for (s, of) in &self.0 {
+            let missing = || match &s.missing { Miss::First => Key { rank: 0, value: KeyValue::None }, Miss::Last => Key { rank: 2, value: KeyValue::None }, Miss::Number(n) => Key { rank: 1, value: KeyValue::Number(*n) }, Miss::Word(w) => Key { rank: 1, value: KeyValue::Text(w.clone()) } };
+            let number = |n: u64| Key { rank: 1, value: KeyValue::Number(n) };
+            for h in &mut *hits {
+                let own = |all: &mut dyn Iterator<Item = u64>, objects: &Column<i64>| -> Vec<u64> { all.zip(objects.values_for_doc(doc)).filter(|(_, o)| *o as u64 == h.seq).map(|(v, _)| v).collect() };
+                let key = match of {
+                    Of::Score => number(h.score.to_bits() as u64),
+                    Of::Place => number(h.seq),
+                    Of::Numbers(c, objects) => choose(own(&mut c.values_for_doc(doc), objects), s).map_or_else(missing, number),
+                    Of::Words(w, objects) => { let v = own(&mut w.of(doc), objects).into_iter(); match if s.pick == Pick::Max { v.max() } else { v.min() } { Some(v) => Key { rank: 1, value: KeyValue::Text(w.text(v)?) }, None => missing() } }
+                    Of::Nothing => missing(),
+                };
+                h.keys.push(key)
+            }
         }
         Ok(())
     }

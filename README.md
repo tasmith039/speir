@@ -150,25 +150,32 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - **Searches:** sort, from/size, search_after, scroll, point in time (`pit`), slice, `_source`, `fields`, `docvalue_fields`, `stored_fields`, post_filter, min_score, highlight (the default highlighter), collapse, rescore, inner_hits (in `nested` and `collapse`), suggest (`term` for "did you mean", `completion` while typing), `?q=`, `filter_path`, routing. Hit counts are always exact.
 - **Several indexes in one search**: a list (`a,b`), a pattern (`logs-*,-logs-old`) or all of them, also when a field has another type in each, and with `indices_boost`, scrolls and points in time. When one can't answer, the others do, and `_shards` says which failed and why.
 - **Aliases**: names for one or more indexes, with a `filter`, `routing` or an index to write to. A list of changes is made in one go, so an alias can move to a rebuilt index without a pause. **Templates**, made of components, give new indexes their mapping, settings and aliases.
-- **Aggregations**, nested as deep as you like: terms, range, histogram, date_histogram, filter, filters, missing, avg, min, max, sum, stats, value_count, cardinality (exact).
+- **Aggregations**, nested as deep as you like:
+  - Groups: terms, multi_terms, rare_terms, significant_terms, significant_text, composite (to page through all of them), range, date_range, histogram, date_histogram and auto_date_histogram (with time zones), filter, filters, adjacency_matrix, missing, global, nested, reverse_nested, sampler, diversified_sampler.
+  - Numbers: avg, min, max, sum, stats, extended_stats, value_count, cardinality, percentiles, percentile_ranks, boxplot, median_absolute_deviation, weighted_avg, string_stats, matrix_stats, rate, top_metrics. And top_hits, for the records themselves.
+  - Worked out from other groups: derivative, cumulative_sum, serial_diff, normalize, bucket_sort, and avg, min, max, sum, stats, extended_stats and percentiles over buckets.
 - **Fields:** text, keyword, wildcard, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, binary, completion, flattened, alias, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`, or your way, with `dynamic_templates`). `copy_to`, `null_value`, `normalizer`, `ignore_above` and `ignore_malformed` too.
 - **Analyzers:** one for each of 35 languages, from `arabic` to `turkish`, with `cjk` for Chinese, Japanese and Korean. Also standard, simple, stop, whitespace, keyword, pattern, fingerprint, and your own, made of Elasticsearch's character filters (`html_strip`, `mapping`, `pattern_replace`), 12 tokenizers (`ngram`, `edge_ngram`, `pattern`, `path_hierarchy` and so on) and most token filters: stemmers, stop words, `asciifolding`, `shingle`, `word_delimiter_graph`, `multiplexer`. One named `default` is for every text field that doesn't name another, and `default_search` for searching those.
 - **Synonyms**, also of several words ("ny, new york"), with `synonym` and `synonym_graph`. The rules are in the settings of an index, or in a set of their own (`/_synonyms`) that you can change at any time without saving the records again.
 - **Requests:** index create/get/delete/exists/open/close, `_aliases`, `_alias`, `_index_template`, `_component_template`, `_mapping`, `_settings`, `_doc`, `_create`, `_update` (with `doc`), `_bulk`, `_mget`, `_search`, `_msearch`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_cluster/health`, `_cat/indices`, `_cat/aliases`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
 
-**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: percentiles, geo, vectors, scripts, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: geo, vectors, scripts, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
 
 ## Where it differs from Elasticsearch
 
 - A record deleted and added again starts at `_version` 1.
 - With several indexes, `terms` still counts exactly. Elasticsearch counts the best of each index and can miss some, unless `shard_size` is high enough.
+- `cardinality`, `percentiles`, `percentile_ranks`, `boxplot` and `median_absolute_deviation` are exact. Elasticsearch estimates them once there are a few thousand values, so its answers can be a little off. Asking for its other way to estimate (`hdr`) is an error.
+- Aggregations: `bucket_script`, `bucket_selector`, `moving_fn`, `scripted_metric`, `moving_percentiles`, `cumulative_cardinality`, `variable_width_histogram`, `categorize_text`, `time_series` and `t_test` are errors, and so are several paths in one `buckets_path`.
+- Some answers of Elasticsearch can't be right, and Speir gives the right ones: aggregations inside `rare_terms`, or inside an `adjacency_matrix` that is itself in groups, miss records or count others. `significant_terms` also counts records that were deleted, until the files are merged.
+- Groups that are equally `significant`, and records of several indexes with the same sort value in `top_hits`, can come in another order.
 - `_shards.skipped` counts the indexes that can't have a match only when the search is sorted by a field. In Elasticsearch it also depends on how fast each one answers. For an API key with a `query` it's always 0, as it would say something about the dates of hidden records.
 - Several indexes: a scroll sorted by `_doc` goes through one after the other. Collapsing on a field that has another type in another index, and `format` on a field that the first index doesn't have, are errors.
 - Templates: `{index}` in the name of an alias, data streams and the old `_template` are errors. So are index names with a date in them (`<logs-{now/d}>`).
 - With `collapse` and `rescore` together over several indexes, and with `min_score` and `filter` aggregations, Elasticsearch gives answers that can't be right: groups that are mixed up, and counts that include what `min_score` leaves out. Speir gives the right ones.
 - A word beside a fuzzy word that also finds it (`fox box~` in `query_string`) gets a slightly higher score.
 - A phrase with `slop` can't have the same word twice (an error).
-- The fields of a `nested` field can't be sorted or counted by. Text inside it can't be searched, and it can't hold another `nested`. Its `inner_hits` can't have `highlight` or `collapse` (all errors).
+- The fields of a `nested` field can't be sorted by. Text inside it can't be searched, and it can't hold another `nested`. Its `inner_hits` can't have `highlight` or `collapse` (all errors).
 - `intervals` can't have the same rule twice unless `ordered`, `max_gaps` around groups, or words the analyzer drops before others (all errors).
 - Highlighting: only the default highlighter, with the English sentence rules. The others, and `matched_fields`, are errors.
 - "Did you mean": there's `term`, not `phrase`. `completion` has no contexts. When a record has several inputs that match, Elasticsearch sometimes leaves out other records that should be in the list. Speir gives them.
@@ -203,7 +210,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 758 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 850 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, spans and so on
 tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index
@@ -217,7 +224,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 (cd examples/files && npm install && npm test)    # reading files of every kind, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 733 give the same answer, the ten examples among them; the other 25 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 823 give the same answer, the ten examples among them; the other 27 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 

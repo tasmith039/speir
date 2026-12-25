@@ -275,7 +275,7 @@ impl Engine {
                 Response::ok(json!({"_shards": {"total": of.len(), "successful": of.len(), "failed": 0}}))
             }
             ("GET" | "POST", [i, "_search"]) => {
-                p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int", "scroll"]].concat())?;
+                p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int", "typed_keys", "scroll"]].concat())?;
                 let mut b = json_body(&r.body)?;
                 if !b.is_object() { return Err(EsError::parse("the search body must be a JSON object")) }
                 p.search(&mut b)?;
@@ -662,7 +662,7 @@ impl Engine {
             if pit.is_some() { wrong.push("using [point in time] is not allowed in a scroll context".into()) }
             invalid(&wrong)?;
             if let Some(n) = b["size"].as_u64().filter(|n| *n > search::MAX_WINDOW as u64) { return Err(too_large(n as usize)) }
-            let mut page = Page::new(Paging::Scroll, slice, None);
+            let mut page = Page::new(Paging::Scroll, slice, None).typed(p.flag("typed_keys")?);
             let of = of()?;
             self.makes_sense(&of, &b)?;
             let found = whole(search::search(&of, &b, &mut page)?, p)?;
@@ -676,7 +676,7 @@ impl Engine {
             if p.flag("rest_total_hits_as_int")? { match &b["track_total_hits"] { Value::Null => b["track_total_hits"] = json!(true), Value::Bool(_) => {}, n => return Err(EsError::bad(format!("[rest_total_hits_as_int] cannot be used if the tracking of total hits is not accurate, got {n}"))) } }
             let of = of()?;
             self.makes_sense(&of, &b)?;
-            return answer(None, whole(search::search(&of, &b, &mut Page::default())?, p)?, p)
+            return answer(None, whole(search::search(&of, &b, &mut Page::default().typed(p.flag("typed_keys")?))?, p)?, p)
         };
         let pit = pit.as_object().ok_or_else(|| EsError::parse("[pit] must be an object"))?;
         if let Some(k) = pit.keys().find(|k| *k != "id" && *k != "keep_alive") { return Err(EsError::parse(format!("[pit] unknown field [{k}]"))) }
@@ -692,7 +692,7 @@ impl Engine {
         self.makes_sense(&context.of, &same)?;
         let same = json!([same, slice]).to_string();
         let total = context.counted.lock().unwrap().as_ref().filter(|(k, _)| *k == same).map(|(_, n)| *n);
-        let mut page = Page::new(Paging::Moment, slice, total);
+        let mut page = Page::new(Paging::Moment, slice, total).typed(p.flag("typed_keys")?);
         let boosted = boosts.map(|b| { let mut of = context.of.clone(); self.boost(&mut of, &b, options).map(|()| of) }).transpose()?;
         let found = whole(search::search(boosted.as_ref().unwrap_or(&context.of), &b, &mut page)?, p)?;
         if let Some(n) = page.total { *context.counted.lock().unwrap() = Some((same, n)) }
@@ -752,7 +752,7 @@ impl Engine {
     }
 
     fn msearch(&self, who: &Access, default: &str, body: &[u8], p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &["max_concurrent_searches", "rest_total_hits_as_int", "routing"])?;
+        p.check(path, &["max_concurrent_searches", "rest_total_hits_as_int", "typed_keys", "routing"])?;
         let lines: Vec<&[u8]> = body.split(|b| *b == b'\n').collect();
         let lines = lines.strip_suffix(&[&b""[..]]).unwrap_or(&lines);
         if lines.is_empty() || !lines.len().is_multiple_of(2) { return Err(EsError::parse("[_msearch] needs a header line and a body line for each search")) }
@@ -865,8 +865,23 @@ fn too_large(n: usize) -> EsError {
 }
 /// With `rest_total_hits_as_int`, the total is only a number.
 fn as_number(mut r: Value, p: &Params) -> Res<Value> {
-    if p.flag("rest_total_hits_as_int")? { r["hits"]["total"] = r["hits"]["total"].get("value").cloned().unwrap_or(json!(-1)) }
+    if p.flag("rest_total_hits_as_int")? {
+        r["hits"]["total"] = r["hits"]["total"].get("value").cloned().unwrap_or(json!(-1));
+        for hit in r["hits"]["hits"].as_array_mut().into_iter().flatten() { if let Some(i) = hit.get_mut("inner_hits") { totals(i) } }
+        if let Some(a) = r.get_mut("aggregations") { totals(a) }
+    }
     Ok(r)
+}
+/// The same for the hits inside others, and those in aggregations.
+fn totals(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(totals),
+        Value::Object(o) => {
+            if let Some(h) = o.get_mut("hits").filter(|h| h["hits"].is_array()) && let Some(n) = h["total"].get("value").cloned() { h["total"] = n }
+            for (k, v) in o { if k != "_source" && k != "fields" { totals(v) } }
+        }
+        _ => {}
+    }
 }
 /// Without `allow_partial_search_results`, an index that couldn't be searched is an error.
 fn whole(found: Value, p: &Params) -> Res<Value> {

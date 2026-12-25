@@ -106,6 +106,8 @@ impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
         FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
     }
+    /// A field that isn't mapped, with the type that a request gives it.
+    pub fn unmapped(path: &str, ty: Type) -> Self { Self::new(path, ty) }
     pub fn kind(&self) -> Kind {
         match self.ty { Type::Text { .. } => Kind::Text, Type::Keyword { .. } | Type::Flattened { .. } | Type::Binary => Kind::Keyword, Type::Completion { .. } => Kind::Completion, Type::Float(_) => Kind::Float, _ => Kind::Int }
     }

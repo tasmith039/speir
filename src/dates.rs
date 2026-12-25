@@ -1,6 +1,7 @@
 //! Dates are kept as epoch milliseconds (UTC). Parses ISO 8601 with any number of leading parts, epoch
 //! numbers, and date math (`now-7d/d`, `2024-01-01||+1M`).
 use crate::error::{EsError, Res};
+use crate::zones::Zone;
 use chrono::{DateTime, Datelike, Days, Months, NaiveDate, TimeZone, Timelike, Utc};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -73,13 +74,14 @@ impl Unit {
     }
 }
 
-/// A parsed date: milliseconds, the nanoseconds within the millisecond, and the unit it was given to.
+/// A parsed date: milliseconds, the nanoseconds within the millisecond, the unit it was given to, and whether it says
+/// which time zone it's in. Without one, it's read as UTC.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Moment { pub ms: i64, pub nanos: u32, pub unit: Unit }
+pub struct Moment { pub ms: i64, pub nanos: u32, pub unit: Unit, pub zoned: bool }
 impl Moment {
     /// Nanoseconds since 1970, which is what a `date_nanos` field holds. It ends in 2262.
     pub fn epoch_nanos(self) -> Option<i64> { self.ms.checked_mul(1_000_000)?.checked_add(self.nanos as i64).filter(|n| *n >= 0) }
-    fn of_nanos(ms: i64, nanos: u32) -> Self { Moment { ms, nanos, unit: Unit::Milli } }
+    fn of_nanos(ms: i64, nanos: u32) -> Self { Moment { ms, nanos, unit: Unit::Milli, zoned: true } }
 }
 
 fn digits(s: &str) -> bool { !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) }
@@ -113,11 +115,11 @@ pub fn parse_iso(s: &str) -> Option<Moment> {
     let d = NaiveDate::from_ymd_opt(year as i32, month.unwrap_or(1), day.unwrap_or(1))?;
     let Some(time) = time.filter(|t| !t.is_empty()) else {
         let unit = if day.is_some() { Unit::Day } else if month.is_some() { Unit::Month } else { Unit::Year };
-        return Some(Moment { ms: d.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis(), nanos: 0, unit });
+        return Some(Moment { ms: d.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis(), nanos: 0, unit, zoned: false });
     };
     day?;
     let (clock, offset) = time.split_at(time.find(['Z', '+', '-']).unwrap_or(time.len()));
-    let offset = zone(offset)?;
+    let (offset, zoned) = (zone(offset)?, !offset.is_empty());
     let (hms, frac) = match clock.split_once(['.', ',']) { Some((a, f)) => (a, Some(f)), None => (clock, None) };
     let mut c = hms.split(':');
     let (h, m, sec) = (num(c.next(), 2)??, num(c.next(), 2)?, num(c.next(), 2)?);
@@ -125,7 +127,7 @@ pub fn parse_iso(s: &str) -> Option<Moment> {
     let (millis, nanos) = frac.map_or(Some((0, 0)), fraction)?;
     let t = d.and_hms_milli_opt(h, m.unwrap_or(0), sec.unwrap_or(0), millis)?;
     let unit = if frac.is_some() { Unit::Milli } else if sec.is_some() { Unit::Second } else if m.is_some() { Unit::Minute } else { Unit::Hour };
-    Some(Moment { ms: t.and_utc().timestamp_millis() - offset * 60_000, nanos, unit })
+    Some(Moment { ms: t.and_utc().timestamp_millis() - offset * 60_000, nanos, unit, zoned })
 }
 
 /// The formats a `date` field accepts (its `format`, split on `||`).
@@ -189,7 +191,7 @@ const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
 
 fn parse_pattern(mut s: &str, pattern: &[Piece]) -> Option<Moment> {
     let (mut year, mut month, mut day, mut of_year) = (1970, None, None, None);
-    let (mut hour, mut noon, mut minute, mut second, mut frac, mut offset) = (None, None, None, None, None, 0);
+    let (mut hour, mut noon, mut minute, mut second, mut frac, mut offset) = (None, None, None, None, None, None);
     for (i, p) in pattern.iter().enumerate() {
         match p {
             Piece::Text(t) => s = s.strip_prefix(t.as_str())?,
@@ -203,7 +205,7 @@ fn parse_pattern(mut s: &str, pattern: &[Piece]) -> Option<Moment> {
                     ('a', _) => { noon = Some(if s.get(..2)? == "PM" { 12 } else if s.get(..2)? == "AM" { 0 } else { return None }); s = &s[2..] }
                     ('X' | 'x' | 'Z', _) => {
                         let len = if s.starts_with('Z') && (*c == 'X' || *n == 5) { 1 } else { 1 + s.get(1..)?.bytes().take_while(|b| b.is_ascii_digit() || *b == b':').count() };
-                        (offset, s) = (zone(s.get(..len)?).filter(|_| len > 0)?, &s[len..]);
+                        (offset, s) = (Some(zone(s.get(..len)?).filter(|_| len > 0)?), &s[len..]);
                     }
                     ('S', n) => { let part = s.get(..*n).filter(|p| digits(p))?; (frac, s) = (Some(fraction(part)?), &s[*n..]) }
                     _ => {
@@ -220,17 +222,17 @@ fn parse_pattern(mut s: &str, pattern: &[Piece]) -> Option<Moment> {
     let (millis, nanos) = frac.unwrap_or((0, 0));
     let t = date.and_hms_milli_opt(hour.unwrap_or(0) + noon.unwrap_or(0), minute.unwrap_or(0), second.unwrap_or(0), millis)?;
     let unit = if frac.is_some() { Unit::Milli } else if second.is_some() { Unit::Second } else if minute.is_some() { Unit::Minute } else if hour.is_some() { Unit::Hour } else { Unit::Day };
-    Some(Moment { ms: t.and_utc().timestamp_millis() - offset * 60_000, nanos, unit })
+    Some(Moment { ms: t.and_utc().timestamp_millis() - offset.unwrap_or(0) * 60_000, nanos, unit, zoned: offset.is_some() })
 }
 
 /// "1704164645123" or "1704164645123.456789", with this many digits in a whole unit of a second.
 fn parse_epoch(s: &str, unit: i64) -> Option<Moment> {
     let (whole, part) = s.split_once('.').unwrap_or((s, ""));
     let n: i64 = whole.parse().ok()?;
-    if part.is_empty() { return if s.contains('.') { None } else { Some(Moment { ms: n.checked_mul(unit)?, nanos: 0, unit: if unit == 1 { Unit::Milli } else { Unit::Second } }) } }
+    if part.is_empty() { return if s.contains('.') { None } else { Some(Moment { ms: n.checked_mul(unit)?, nanos: 0, unit: if unit == 1 { Unit::Milli } else { Unit::Second }, zoned: true }) } }
     if n < 0 || !digits(part) { return None }
     let (ms, nanos) = if unit == 1 { (0, format!("{part:0<6}").get(..6)?.parse().ok()?) } else { fraction(part)? };
-    Some(Moment { ms: n.checked_mul(unit)?.checked_add(ms as i64)?, nanos, unit: Unit::Milli })
+    Some(Moment { ms: n.checked_mul(unit)?.checked_add(ms as i64)?, nanos, unit: Unit::Milli, zoned: true })
 }
 
 pub fn parse(s: &str, formats: &[Format]) -> Option<Moment> {
@@ -245,14 +247,19 @@ pub fn parse(s: &str, formats: &[Format]) -> Option<Moment> {
 /// A date in a query, with date math. `round_up` picks the last instant of a partly given date, which is
 /// what `gt` and `lte` mean by "2024-01-01". A year or month alone means its first day, as in Elasticsearch:
 /// `lte: "2024"` ends on 1 January. Use `"2024||/y"` for the whole year.
-pub fn parse_math(s: &str, formats: &[Format], now: i64, round_up: bool) -> Res<Moment> {
+pub fn parse_math(s: &str, formats: &[Format], now: i64, round_up: bool) -> Res<Moment> { parse_math_in(s, formats, now, round_up, None) }
+/// The same where dates without a time zone are those of a place, and days start when they do there.
+pub fn parse_math_in(s: &str, formats: &[Format], now: i64, round_up: bool, zone: Option<&Zone>) -> Res<Moment> {
     let bad = || EsError::parse(format!("failed to parse date field [{s}]"));
-    let end = |start: i64, unit: Unit| if round_up { unit.add(start, 1).map(|e| Moment::of_nanos(e - 1, 999_999)).unwrap_or(Moment::of_nanos(start, 0)) } else { Moment::of_nanos(start, 0) };
+    let (local, utc) = (|ms: i64| zone.map_or(ms, |z| z.local(ms)), |ms: i64| zone.map_or(ms, |z| z.utc(ms)));
+    // From the time on the clock to the moment it's that time, or the last one of the period that starts then.
+    let end = |start: i64, unit: Unit| if round_up { unit.add(start, 1).map(|e| Moment::of_nanos(utc(e) - 1, 999_999)).unwrap_or(Moment::of_nanos(utc(start), 0)) } else { Moment::of_nanos(utc(start), 0) };
     let (mut t, math) = if let Some(rest) = s.strip_prefix("now") { (Moment::of_nanos(now, 0), rest) } else {
         let (base, math) = s.split_once("||").unwrap_or((s, ""));
         let start = parse(base, formats).ok_or_else(bad)?;
         let unit = if matches!(start.unit, Unit::Year | Unit::Month) { Unit::Day } else { start.unit };
-        (if math.is_empty() && unit != Unit::Milli { end(start.ms, unit) } else { start }, math)
+        let clock = if start.zoned { local(start.ms) } else { start.ms };
+        (if math.is_empty() && unit != Unit::Milli { end(clock, unit) } else if start.zoned { start } else { Moment { ms: utc(start.ms), ..start } }, math)
     };
     let mut it = math.chars().peekable();
     while let Some(op) = it.next() {
@@ -260,10 +267,12 @@ pub fn parse_math(s: &str, formats: &[Format], now: i64, round_up: bool) -> Res<
         while let Some(c) = it.next_if(char::is_ascii_digit) { n.push(c) }
         let unit = it.next().and_then(Unit::math).ok_or_else(bad)?;
         t = match (op, n.is_empty()) {
-            ('/', true) => end(unit.floor(t.ms), unit),
+            ('/', true) => end(unit.floor(local(t.ms)), unit),
             ('+' | '-', _) => {
                 let n: i64 = if n.is_empty() { 1 } else { n.parse().map_err(|_| bad())? };
-                Moment { ms: unit.add(t.ms, if op == '-' { -n } else { n }).ok_or_else(bad)?, ..t }
+                let n = if op == '-' { -n } else { n };
+                // An hour is always as long, a day isn't.
+                Moment { ms: if matches!(unit, Unit::Hour | Unit::Minute | Unit::Second) { unit.add(t.ms, n) } else { unit.add(local(t.ms), n).map(utc) }.ok_or_else(bad)?, ..t }
             }
             _ => return Err(bad()),
         };
@@ -272,43 +281,62 @@ pub fn parse_math(s: &str, formats: &[Format], now: i64, round_up: bool) -> Res<
 }
 
 /// The way a field with these formats shows a date: in the first one.
-pub fn show(ms: i64, nanos: u32, formats: &[Format]) -> String {
-    let Some(d) = DateTime::from_timestamp_millis(ms) else { return ms.to_string() };
+pub fn show(ms: i64, nanos: u32, formats: &[Format]) -> String { show_in(ms, nanos, formats, None) }
+/// The same as the clock says it in a time zone.
+pub fn show_in(ms: i64, nanos: u32, formats: &[Format], zone: Option<&Zone>) -> String {
+    let offset = zone.map_or(0, |z| z.offset(ms));
+    // The calendar repeats every 400 years, and there are dates that chrono has no room for.
+    const AGE: i64 = 146_097 * 86_400_000;
+    let local = ms.saturating_add(offset);
+    let (d, ages) = match DateTime::from_timestamp_millis(local) { Some(d) => (d, 0), None => (DateTime::from_timestamp_millis(local.rem_euclid(AGE)).unwrap_or_default(), local.div_euclid(AGE)) };
+    let iso = |d: DateTime<Utc>| { let s = d.format("%Y-%m-%dT%H:%M:%S").to_string(); if ages == 0 { s } else { format!("{:+05}{}", i64::from(d.year()) + 400 * ages, &s[4..]) } };
     let nanos = d.nanosecond() + nanos;
     let trimmed = |f: String, least: usize| { let end = f.trim_end_matches('0').len().max(least); f[..end].to_string() };
     match formats.first() {
-        None | Some(Format::Iso(Shown::Full)) => format!("{}.{:03}Z", d.format("%Y-%m-%dT%H:%M:%S"), nanos / 1_000_000),
-        Some(Format::Iso(Shown::Nanos)) => format!("{}.{}Z", d.format("%Y-%m-%dT%H:%M:%S"), trimmed(format!("{nanos:09}"), 3)),
+        None | Some(Format::Iso(Shown::Full)) => format!("{}.{:03}{}", iso(d), nanos / 1_000_000, ahead(offset, "Z", true, false)),
+        Some(Format::Iso(Shown::Nanos)) => format!("{}.{}{}", iso(d), trimmed(format!("{nanos:09}"), 3), ahead(offset, "Z", true, false)),
         Some(Format::EpochMillis) => { let part = trimmed(format!("{:06}", nanos % 1_000_000), 0); if part.is_empty() { ms.to_string() } else { format!("{ms}.{part}") } }
         Some(Format::EpochSecond) => { let part = trimmed(format!("{nanos:09}"), 0); if part.is_empty() { ms.div_euclid(1000).to_string() } else { format!("{}.{part}", ms.div_euclid(1000)) } }
-        Some(Format::Iso(Shown::As(p))) => print(d, nanos, &pieces(p, p).unwrap_or_default()),
-        Some(Format::Pattern(p)) => print(d, nanos, p),
+        Some(Format::Iso(Shown::As(p))) => print(d, ages * 400, nanos, offset, &pieces(p, p).unwrap_or_default()),
+        Some(Format::Pattern(p)) => print(d, ages * 400, nanos, offset, p),
     }
 }
-fn print(d: DateTime<Utc>, nanos: u32, pattern: &[Piece]) -> String {
+/// `+02:00`, or `none` in UTC. `short` is without the minutes when there are none.
+fn ahead(offset: i64, none: &str, colon: bool, short: bool) -> String {
+    if offset == 0 { return none.into() }
+    let (sign, s) = (if offset < 0 { '-' } else { '+' }, offset.abs() / 1000);
+    let (h, m, s, c) = (s / 3600, s / 60 % 60, s % 60, if colon { ":" } else { "" });
+    if short && m == 0 { return format!("{sign}{h:02}") }
+    if s != 0 && !short { format!("{sign}{h:02}{c}{m:02}{c}{s:02}") } else { format!("{sign}{h:02}{c}{m:02}") }
+}
+fn print(d: DateTime<Utc>, years: i64, nanos: u32, offset: i64, pattern: &[Piece]) -> String {
     let mut out = String::new();
+    let year = i64::from(d.year()) + years;
     for p in pattern {
         match p {
             Piece::Text(t) => out += t,
             Piece::Part(c, n) => out += &match (c, n) {
-                ('y' | 'u', 2) => format!("{:02}", d.year().rem_euclid(100)),
-                ('y' | 'u', _) => format!("{:0n$}", d.year()),
+                ('y' | 'u', 2) => format!("{:02}", year.rem_euclid(100)),
+                ('y' | 'u', _) => if *n > 3 && year > 9999 { format!("{year:+}") } else { format!("{year:0n$}") },
                 ('M' | 'L', 4) => MONTHS[d.month0() as usize].into(),
                 ('M' | 'L', 3) => MONTHS[d.month0() as usize][..3].into(),
                 ('E', _) => { let day = DAYS[d.weekday().num_days_from_monday() as usize]; day[..if *n == 4 { day.len() } else { 3 }].into() }
                 ('a', _) => if d.hour() < 12 { "AM".into() } else { "PM".into() },
                 ('S', _) => format!("{nanos:09}")[..*n].into(),
-                ('X', _) | ('Z', 5) => "Z".into(),
-                ('x', 3 | 5) => "+00:00".into(),
-                ('x', 1) => "+00".into(),
-                ('x' | 'Z', _) => "+0000".into(),
+                ('X' | 'Z', 5) | ('X', 3) => ahead(offset, "Z", true, false),
+                ('X', 1) => ahead(offset, "Z", false, true),
+                ('X', _) => ahead(offset, "Z", false, false),
+                ('x', 3 | 5) => ahead(offset, "+00:00", true, false),
+                ('x', 1) => ahead(offset, "+00", false, true),
+                ('x' | 'Z', _) => ahead(offset, "+0000", false, false),
                 _ => format!("{:0n$}", match c { 'M' | 'L' => d.month(), 'd' => d.day(), 'D' => d.ordinal(), 'H' => d.hour(), 'k' => (d.hour() + 23) % 24 + 1, 'h' => (d.hour() + 11) % 12 + 1, 'K' => d.hour() % 12, 'm' => d.minute(), _ => d.second() }),
             },
         }
     }
     out
 }
-pub fn format(ms: i64) -> String { show(ms, 0, &[]) }
+#[cfg(test)]
+fn format(ms: i64) -> String { show(ms, 0, &[]) }
 
 #[cfg(test)]
 mod tests {
@@ -329,6 +357,9 @@ mod tests {
         assert_eq!(m("now", false), "2026-03-15T10:20:30.000Z");
         assert_eq!(m("now-1M/M", false), "2026-02-01T00:00:00.000Z");
         assert_eq!(m("now/d", true), "2026-03-15T23:59:59.999Z");
+        let zone = Zone::named("America/New_York").unwrap();
+        let there = |s: &str, up: bool| format(parse_math_in(s, &default_formats(), parse_iso("2026-03-15T02:20:30Z").unwrap().ms, up, Some(&zone)).unwrap().ms);
+        assert_eq!([there("now/d", false), there("2024-02-01", true), there("2024-02-01T00:00:00Z", false), there("2024-03-10||+1d", false), there("2024-03-10||+24h", false)], ["2026-03-14T04:00:00.000Z", "2024-02-02T04:59:59.999Z", "2024-02-01T00:00:00.000Z", "2024-03-11T04:00:00.000Z", "2024-03-11T05:00:00.000Z"]);
         assert_eq!(m("2024-01-31||+1M", false), "2024-02-29T00:00:00.000Z");
         assert!(parse_math("now-", &[], 0, false).is_err() && parse_math("tuesday", &default_formats(), 0, false).is_err());
     }

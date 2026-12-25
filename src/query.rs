@@ -17,6 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::sync::Arc;
+use crate::zones::Zone;
 use tantivy::query::*;
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{Searcher, Term};
@@ -37,8 +38,6 @@ pub struct Ctx<'a> {
     pub all_scores: Cell<bool>,
     /// Whether this is a filter, whatever the scores are for.
     pub filter: Cell<bool>,
-    /// How many aggregation buckets the answer has so far.
-    pub buckets: Cell<usize>,
     /// The queries that have a [_name].
     pub names: RefCell<Vec<(String, Q)>>,
     /// What to look for in the text of the records found, when that's to be shown.
@@ -235,7 +234,7 @@ pub fn check_like(o: &Opts, kind: &str) -> Res<()> {
 pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(index: &'a Arc<Index>, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default() } }
+    pub fn new(index: &'a Arc<Index>, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default() } }
     /// Build something whose score isn't used.
     pub fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
         let before = self.unscored.replace(!self.all_scores.get());
@@ -517,13 +516,13 @@ impl<'a> Ctx<'a> {
     /// The first and last instant of a date in a query: a day means the whole day. In what the field holds,
     /// milliseconds or nanoseconds.
     fn moment(&self, formats: &[dates::Format], nanos: bool, v: &Value) -> Res<(Bound<i64>, Bound<i64>)> {
-        let at = |up: bool| self.instant(formats, nanos, v, up, false);
+        let at = |up: bool| self.instant(formats, nanos, v, up, false, None);
         Ok((Bound::Included(at(false)?), Bound::Included(at(true)?)))
     }
-    fn instant(&self, formats: &[dates::Format], nanos: bool, v: &Value, up: bool, as_text: bool) -> Res<i64> {
+    fn instant(&self, formats: &[dates::Format], nanos: bool, v: &Value, up: bool, as_text: bool, zone: Option<&Zone>) -> Res<i64> {
         let bad = || cant(format!("failed to parse date field [{v}]"));
         // A number is milliseconds whatever the field's format, unless the query has a format of its own.
-        let m = match v { Value::Number(n) if !as_text => dates::parse(&n.to_string(), &[dates::Format::EpochMillis]).ok_or_else(bad)?, v => dates::parse_math(&text(v, "range")?, formats, self.now, up).map_err(|e| cant(e.reason))? };
+        let m = match v { Value::Number(n) if !as_text => dates::parse(&n.to_string(), &[dates::Format::EpochMillis]).ok_or_else(bad)?, v => dates::parse_math_in(&text(v, "range")?, formats, self.now, up, zone).map_err(|e| cant(e.reason))? };
         if !nanos { return Ok(m.ms) }
         Ok(m.ms.saturating_mul(1_000_000).saturating_add(m.nanos as i64).max(0))
     }
@@ -557,7 +556,7 @@ impl<'a> Ctx<'a> {
 
     fn range(&self, body: &Value) -> Res<Q> {
         let (name, o) = field_body(body, "range", "")?;
-        check(&o, "range", &["gt", "gte", "lt", "lte", "format"])?;
+        check(&o, "range", &["gt", "gte", "lt", "lte", "format", "time_zone"])?;
         let Some(f) = self.lookup(&name, "range")? else { return Ok(never()) };
         Ok(boosted(self.between(&f, &o)?, boost(&o)?))
     }
@@ -595,6 +594,7 @@ impl<'a> Ctx<'a> {
         if f.date().is_some() && !o.contains_key("format") && ["gt", "gte", "lt", "lte"].iter().filter_map(|k| o.get(*k)).filter(|v| !v.is_null()).map(Value::is_number).collect::<BTreeSet<_>>().len() > 1 {
             return Err(EsError::parse(format!("[range] on [{}] can't mix a number and text", f.path)));
         }
+        let zone = o.get("time_zone").filter(|z| !z.is_null()).map(|z| z.as_str().and_then(Zone::named).ok_or_else(|| EsError::bad(format!("Unknown time-zone ID: {}", z.as_str().map_or_else(|| z.to_string(), str::to_string))))).transpose()?;
         let int = |n: i64| Term::from_field_i64(field, n);
         // Whole numbers become inclusive bounds: `gt: 10.5` on a long means `gte: 11`.
         let bound = |key: &str, open: bool, lower: bool| -> Res<Option<Bound<Term>>> {
@@ -611,7 +611,7 @@ impl<'a> Ctx<'a> {
                 }
                 Type::Float(Precision::Double) => wrap(Term::from_field_f64(field, number()?)),
                 Type::Float(_) => wrap(Term::from_field_f64(field, number()? as f32 as f64)),
-                Type::Date(_) | Type::DateNanos(_) => wrap(int(self.instant(&formats, matches!(f.ty, Type::DateNanos(_)), v, open == lower, o.contains_key("format"))?)),
+                Type::Date(_) | Type::DateNanos(_) => wrap(int(self.instant(&formats, matches!(f.ty, Type::DateNanos(_)), v, open == lower, o.contains_key("format"), zone.as_deref())?)),
                 Type::Bool => wrap(match self.mapping.convert(f, v)? { Some(Typed::Int(n)) => int(n), _ => return Ok(None) }),
                 Type::Int { .. } => {
                     if let Some(n) = v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())) { wrap(int(n)) } else {
@@ -640,6 +640,12 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    /// The same for the objects of a nested field.
+    fn inside(&self, path: &str, unscored: bool) -> Self {
+        Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(unscored), all_scores: self.all_scores.clone(), filter: Cell::new(true), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.into()), tests: RefCell::default(), inner: RefCell::default() }
+    }
+    /// A query as a test for the objects of a nested field.
+    pub fn test(&self, path: &str, query: &Value) -> Res<Test> { Ok(self.inside(path, true).object_test(query, 1.0)?.1) }
     fn nested(&self, body: &Value) -> Res<Q> {
         let o = object(body, "nested")?;
         check(o, "nested", &["path", "query", "score_mode", "ignore_unmapped", "inner_hits"])?;
@@ -653,7 +659,7 @@ impl<'a> Ctx<'a> {
         let join = match o.get("score_mode").map_or(Some("avg"), Value::as_str) { Some("avg") => Join::Avg, Some("sum") => Join::Sum, Some("max") => Join::Max, Some("min") => Join::Min, Some("none") => Join::None, _ => return Err(EsError::bad(format!("No score mode for child query [{}] found", o["score_mode"]))) };
         let hits = match o.get("inner_hits") { None | Some(Value::Null) => None, Some(v) => Some(v.as_object().ok_or_else(|| EsError::parse("[inner_hits] must be an object"))?) };
         let scored = !self.unscored.get() && join != Join::None;
-        let inside = Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(!scored && hits.is_none()), all_scores: self.all_scores.clone(), filter: Cell::new(true), buckets: Cell::new(0), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.clone()), tests: RefCell::default(), inner: RefCell::default() };
+        let inside = self.inside(&path, !scored && hits.is_none());
         let (candidates, test) = inside.object_test(query, 1.0)?;
         if let Some(h) = hits {
             let inner = Inner::parse(h, &path, test.clone(), inside.tests.borrow().clone(), &self.index.name, self.mapping)?;

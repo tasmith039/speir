@@ -208,7 +208,7 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
     if f.kind() == Kind::Keyword { typed.dedup() }
     Ok(typed.into_iter().map(|t| match (&f.ty, t) {
         (_, Typed::Str(s)) => json!(s),
-        (_, Typed::Float(n)) => json!(n),
+        (ty, Typed::Float(n)) => json!(crate::columns::scale(ty).map_or(n, |s| crate::columns::steps(n, s))),
         (Type::Bool, Typed::Int(n)) => json!(n != 0),
         (Type::Unsigned, Typed::Int(n)) => json!(signed(n)),
         (Type::Date(own), Typed::Int(n)) => json!(dates::show(n, 0, formats.unwrap_or(own))),

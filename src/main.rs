@@ -25,6 +25,7 @@ mod heap;
 mod highlight;
 mod marks;
 mod nested;
+mod numbers;
 mod phrase;
 mod porter;
 mod query;
@@ -34,6 +35,7 @@ mod search;
 mod spans;
 mod strings;
 mod suggest;
+mod zones;
 
 use api::{Body, Engine, Request};
 use axum::http::{HeaderMap, StatusCode, header};
