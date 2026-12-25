@@ -25,7 +25,7 @@ impl Mapping {
         p.object(obj, "", &self.json, dynamic_of(&self.json, Dynamic::True)?)?;
         for (path, values) in &p.texts {
             let def = self.own(path).expect("texts are of mapped fields");
-            if let Type::Text { analyzer, .. } = &def.ty && def.nested.is_none() && !self.analyzers.any_words(analyzer, values)? { p.names.insert(wordless(path)); }
+            if let Type::Text { analyzer, .. } = &def.ty && (def.nested.is_none() || self.analyzers.get(analyzer)?.scripts()) && !self.analyzers.any_words(analyzer, values)? && def.nested.is_none() { p.names.insert(wordless(path)); }
             p.doc.add_text(schema.get_field(def.slot()?)?, if let [one] = values.as_slice() { one.clone() } else { join_values(values) });
             if let Some(l) = &def.lengths { p.doc.add_text(schema.get_field(l)?, "") }
         }
@@ -41,7 +41,7 @@ impl Mapping {
         let names = schema.get_field(FIELDS)?;
         for n in &p.names { p.doc.add_text(names, n) }
         p.doc.add_text(schema.get_field(ID)?, id);
-        let new = p.new.get("properties").is_some().then_some(p.new);
+        let new = (p.new.get("properties").is_some() || p.new.get("runtime").is_some()).then_some(p.new);
         Ok((p.doc, new))
     }
 
@@ -99,8 +99,11 @@ impl Parser<'_> {
         let full = join(path, key);
         let child = &node["properties"][key];
         if child["enabled"] == false { return Ok(()) }
+        // What's in a runtime field stays in the record alone, and nothing is said about it here.
+        let made = child.is_null() && self.m.makes(&full);
+        if made && !value.is_object() && !value.is_array() { return Ok(()) }
         if let Some(def) = self.m.own(&full) { match def.ty { Type::Completion { .. } => return self.leaf(def, value), Type::Point { height } => return self.points(def, value, height), Type::Vector(space) => return self.vector(def, space, value), _ => {} } }
-        if let Value::Array(items) = value && child.is_null() && dynamic == Dynamic::True && self.is_vector(&full, items) { let n = numbers(items).count(); return self.add(&full, json!({"type": "dense_vector", "dims": n})) }
+        if let Value::Array(items) = value && child.is_null() && !made && dynamic == Dynamic::True && self.is_vector(&full, items) { let n = numbers(items).count(); return self.add(&full, json!({"type": "dense_vector", "dims": n})) }
         if let Value::Array(items) = value { return items.iter().try_for_each(|v| self.member(key, v, path, node, dynamic)) }
         let m = self.m;
         if let Some(def) = m.own(&full) {
@@ -122,9 +125,11 @@ impl Parser<'_> {
                     match dynamic {
                         Dynamic::False => return Ok(()),
                         Dynamic::Strict => return Err(strict(&full, path)),
+                        // Only what's in it becomes a field.
+                        Dynamic::Runtime => {}
                         Dynamic::True => match m.template(&full, "object", "object") {
                             // What's in it depends on what it is, so that's for the next time around.
-                            Some(def) => { self.add(&full, def)?; return Ok(()) }
+                            Some((def, _)) => { self.add(&full, def)?; return Ok(()) }
                             None => self.add(&full, json!({"type": "object"}))?,
                         },
                     }
@@ -148,14 +153,14 @@ impl Parser<'_> {
                 match dynamic {
                     Dynamic::False => Ok(()),
                     Dynamic::Strict => Err(strict(&full, path)),
-                    Dynamic::True => self.guess(&full, leaf),
+                    Dynamic::True | Dynamic::Runtime => self.guess(&full, leaf, dynamic == Dynamic::Runtime),
                 }
             }
         }
     }
 
     /// Elasticsearch's default dynamic mapping, and the index's own templates for it.
-    fn guess(&mut self, full: &str, v: &Value) -> Res<()> {
+    fn guess(&mut self, full: &str, v: &Value, runtime: bool) -> Res<()> {
         let json = &self.m.json;
         let on = |k: &str, default: bool| json[k].as_bool().unwrap_or(default);
         let (kind, default) = match v {
@@ -170,16 +175,17 @@ impl Parser<'_> {
             },
             _ => return Ok(()),
         };
-        let mut def = self.m.template(full, kind, default["type"].as_str().unwrap_or_default()).unwrap_or_else(|| default.clone());
+        let (mut def, runtime) = self.m.template(full, kind, default["type"].as_str().unwrap_or_default()).unwrap_or_else(|| (if runtime { json!({"type": match kind { "string" => "keyword", k => k }}) } else { default.clone() }, runtime));
         // The format that recognised it is the one it has.
         if def["type"] == "date" && def.get("format").is_none() && let Some(f) = default.get("format") { def["format"] = f.clone() }
+        if runtime { let all = &mut self.new["runtime"]; if all.get(full).is_none() { all[full] = def } return Ok(()) }
         self.add(full, def)
     }
     /// The mapping for text that looks like a date.
     fn date(&self, s: &str) -> Option<Value> {
-        if !s.contains(['-', ':', '/']) { return None }
         let is = |format: &str| dates::parse_formats(Some(format)).is_ok_and(|f| dates::parse(s, &f).is_some());
         if let Some(own) = self.m.json["dynamic_date_formats"].as_array() { return own.iter().filter_map(Value::as_str).find(|f| is(f)).map(|f| json!({"type": "date", "format": f})) }
+        if !s.contains(['-', ':', '/']) { return None }
         if dates::parse_iso(s).is_some() { return Some(json!({"type": "date"})) }
         const SLASHES: &str = "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
         (s.contains('/') && is(SLASHES)).then(|| json!({"type": "date", "format": SLASHES, "locale": ""}))
@@ -323,7 +329,9 @@ impl Parser<'_> {
                 None => match parent.map_or_else(|| dynamic_of(&self.m.json, Dynamic::True), |p| self.m.dynamic_in(p))? {
                     Dynamic::False => {}
                     Dynamic::Strict => return Err(strict(to, parent.unwrap_or_default())),
-                    Dynamic::True => self.guess(to, v)?,
+                    Dynamic::Runtime => return Err(EsError::unsupported(format!("[copy_to] from [{}] to [{to}], which would become a runtime field", def.path))),
+                    Dynamic::True if self.m.makes(to) => return Err(EsError::unsupported(format!("[copy_to] from [{}] to the runtime field [{to}]", def.path))),
+                    Dynamic::True => self.guess(to, v, false)?,
                 },
             }
         }

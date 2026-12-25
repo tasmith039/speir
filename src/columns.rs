@@ -58,6 +58,7 @@ pub fn floats(reader: &SegmentReader, slot: &str, ty: &Type) -> tantivy::Result<
 pub fn keys(reader: &SegmentReader, slot: &str, scale: Option<f64>) -> tantivy::Result<Option<Column<u64>>> {
     Ok(reader.fast_fields().u64_lenient(slot)?.map(|(c, _)| match scale { None => c, Some(scale) => Column { index: c.index, values: Arc::new(Steps { values: c.values, scale }) } }))
 }
+pub fn i64_key(v: i64) -> u64 { (v as u64) ^ (1 << 63) }
 pub fn f64_key(v: f64) -> u64 { let b = v.to_bits(); if v.is_sign_negative() { !b } else { b ^ (1 << 63) } }
 pub fn key_f64(k: u64) -> f64 { f64::from_bits(if k >> 63 == 1 { k ^ (1 << 63) } else { !k }) }
 
@@ -73,22 +74,24 @@ pub fn starts(objects: &Column<i64>, first: &[u32]) -> Starts {
 /// The words of a field in one segment, by their number in alphabetical order. For one key of a `flattened` field,
 /// which shares its column with the other keys, only that key's words.
 #[derive(Clone)]
-pub struct Words { column: StrColumn, starts: Option<Starts>, pub range: Range<u64>, skip: usize, whole: bool }
+pub struct Words { column: StrColumn, starts: Option<Starts>, pub range: Range<u64>, skip: usize, whole: bool, /** Whether a record can have the same word several times, when a script gave them. */ pub again: bool }
 
 impl Words {
     pub fn open(reader: &SegmentReader, f: &FieldDef, slot: &str) -> tantivy::Result<Option<Words>> {
         let Some(column) = reader.fast_fields().str(slot)? else { return Ok(None) };
         let all = column.num_terms() as u64;
-        let Some(key) = &f.key else { return Ok(Some(Words { range: 0..all, column, starts: None, skip: 0, whole: true })) };
+        let Some(key) = &f.key else { return Ok(Some(Words { range: 0..all, column, starts: None, skip: 0, whole: true, again: false })) };
         let first = |word: String| -> tantivy::Result<u64> { Ok(match column.dictionary().term_ord_or_next(word)? { tantivy::columnar::TermOrdHit::Exact(o) | tantivy::columnar::TermOrdHit::Next(o) => o.min(all) }) };
-        Ok(Some(Words { range: first(format!("{key}\0"))?..first(format!("{key}\u{1}"))?, skip: key.len() + 1, column: column.clone(), starts: None, whole: false }))
+        Ok(Some(Words { range: first(format!("{key}\0"))?..first(format!("{key}\u{1}"))?, skip: key.len() + 1, column: column.clone(), starts: None, whole: false, again: false }))
     }
+    /// Those that were worked out for a search.
+    pub fn made(column: StrColumn) -> Self { Words { range: 0..column.num_terms() as u64, column, starts: None, skip: 0, whole: true, again: true } }
     /// The words of objects instead of records.
     pub fn within(self, starts: Option<Starts>) -> Self { Words { starts, ..self } }
     /// Whether a record can have several.
     pub fn many(&self) -> bool { !self.whole || self.starts.is_some() || self.column.ords().get_cardinality().is_multivalue() }
     /// An object can have the same word twice. In records, each is there once.
-    pub fn repeats(&self) -> bool { self.starts.is_some() }
+    pub fn repeats(&self) -> bool { self.again || self.starts.is_some() }
     pub fn of(&self, d: DocId) -> impl Iterator<Item = u64> + '_ {
         let ords = self.column.ords();
         let rows = match &self.starts { None => ords.index.value_row_ids(d), Some(s) => s[d as usize]..s[d as usize + 1] };

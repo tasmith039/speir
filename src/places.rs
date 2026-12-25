@@ -6,6 +6,7 @@ use crate::look::{Look, Scan, See};
 use crate::mapping::{FieldDef, Type};
 use crate::query::{Ctx, Opts, Q, all, any, boost, cant, field_body, none, text};
 use crate::ranges::{self, Span, Spanning};
+use crate::runtime::Is;
 use crate::shapes::{self, How, Parts, Relation};
 use serde_json::Value;
 use std::fmt;
@@ -20,7 +21,7 @@ pub const PLACES: [&str; 6] = ["geo_distance", "geo_bounding_box", "geo_polygon"
 
 /// What a query on places comes to.
 pub struct Found { pub field: Arc<FieldDef>, pub candidates: Q, pub look: Arc<dyn Look>, pub score: f32 }
-impl Found { pub fn query(self) -> Q { crate::query::boosted(Box::new(Scan { candidates: self.candidates.into(), look: self.look }), self.score) } }
+impl Found { pub fn query(self) -> Q { if self.field.made.is_some() { return crate::query::boosted(self.candidates, self.score) } crate::query::boosted(Box::new(Scan { candidates: self.candidates.into(), look: self.look }), self.score) } }
 
 /// Looks at each value of a field that holds whole numbers, points and dates among them. The best score counts.
 #[derive(Clone)]
@@ -133,14 +134,18 @@ impl Ctx<'_> {
     }
     /// A query for what's in, or crosses, some part of the map.
     fn related(&self, f: Arc<FieldDef>, parts: Parts, how: Relation, score: f32) -> Res<Found> {
+        if f.made.is_some() { return self.made_there(f, Is::Together(Arc::new(move |codes| { let mut found = Parts::default(); for c in codes { found.all.extend(Parts::point(*c).all) } found.relates(&parts, how) }), "shape".into()), score) }
         self.slot(&f)?;
         let squares = near(&parts);
         let candidates = if self.outside(&f) || parts.all.is_empty() { none() } else if how == Relation::Disjoint { if self.nested.is_some() { all() } else { self.exists(&f.path)? } } else { self.in_rows(&f, &squares.iter().map(|s| (s.low.0, s.high.0)).collect::<Vec<_>>())? };
         let look = Arc::new(Relating { slot: f.slot()?.into(), sides: f.sides.clone(), parts: Arc::new(parts), how });
         Ok(Found { field: f, candidates, look, score })
     }
+    /// The same for a runtime field, whose points are asked for with each record.
+    fn made_there(&self, f: Arc<FieldDef>, is: Is, score: f32) -> Res<Found> { let candidates = self.asking(&f, is)?; let look = Arc::new(Each { slot: String::new(), what: String::new(), score: Arc::new(|_| None) }); Ok(Found { field: f, candidates, look, score }) }
     /// The same for points, with a quicker test.
     fn points(&self, f: Arc<FieldDef>, what: &str, rows: (i64, i64), is: impl Fn(i64) -> bool + Send + Sync + 'static, score: f32) -> Res<Found> {
+        if f.made.is_some() { return self.made_there(f, Is::Together(Arc::new(move |codes| codes.iter().any(|c| is(*c))), what.into()), score) }
         self.slot(&f)?;
         let candidates = if self.outside(&f) { none() } else { self.in_rows(&f, &[rows])? };
         let look = Arc::new(Each { slot: f.slot()?.into(), what: what.into(), score: Arc::new(move |v| is(v).then_some(1.0)) });
@@ -281,26 +286,27 @@ impl Ctx<'_> {
         if let Some(v) = o.get("pivot").filter(|v| !v.is_string()) { return Err(EsError::new(400, "x_content_parse_exception", format!("[distance_feature] pivot doesn't support values of type: {}", crate::error::token(v)))) }
         let (name, origin, pivot, score) = (text(need("field")?, "distance_feature")?, need("origin")?, need("pivot")?, boost(o)?);
         let Some(f) = self.lookup(&name, "distance_feature")? else { return Ok(None) };
-        let slot: String = f.slot()?.into();
-        let candidates = if self.outside(&f) { none() } else if self.nested.is_some() { all() } else { self.exists(&f.path)? };
+        let slot: String = if f.made.is_some() { String::new() } else { f.slot()?.into() };
+        let candidates = if f.made.is_some() || self.outside(&f) { none() } else if self.nested.is_some() { all() } else { self.exists(&f.path)? };
         let near = |far: f64, pivot: f64| pivot / (pivot + far);
-        let look: Arc<dyn Look> = if let Type::Point { .. } = f.ty {
+        let how: Arc<dyn Fn(i64) -> Option<f64> + Send + Sync> = if let Type::Point { .. } = f.ty {
             let at = geo::point(origin, true)?;
             let pivot = geo::length(pivot, 1.0)?;
             if !(pivot > 0.0) { return Err(cant(format!("pivotDistance must be > 0, got {}", crate::numbers::java_number(pivot)))) }
             if !at.valid() { return Err(cant(at.off_the_map(""))) }
-            Arc::new(Each { slot, what: "nearness".into(), score: Arc::new(move |v| Some(near(geo::distance(at, Point::of(v)), pivot))) })
+            Arc::new(move |v| Some(near(geo::distance(at, Point::of(v)), pivot)))
         } else if let Some((formats, nanos)) = f.date() {
             // A day stands for its end here.
             let at = self.instant(formats, nanos, origin, true, false, None)?;
             let ms = crate::score::duration(&text(pivot, "distance_feature")?).ok_or_else(|| EsError::parse(format!("failed to parse setting [distance_feature.pivot] with value [{}] as a time value: unit is missing or unrecognized", text(pivot, "distance_feature").unwrap_or_default())))?;
             let pivot = ms * if nanos { 1e6 } else { 1.0 };
             if !(pivot > 0.0) { return Err(cant(format!("pivotDistance must be > 0, got {}", pivot as i64))) }
-            Arc::new(Each { slot, what: "nearness".into(), score: Arc::new(move |v| Some(near((v as f64 - at as f64).abs(), pivot))) })
+            Arc::new(move |v| Some(near((v as f64 - at as f64).abs(), pivot)))
         } else {
             return Err(cant(format!("Illegal data type of [{}]![distance_feature] query can only be run on a date, date_nanos or geo_point field type!", f.type_name())))
         };
-        Ok(Some(Found { field: f, candidates, look, score }))
+        if f.made.is_some() { return self.made_there(f, Is::Good(how, "nearness".into()), score).map(Some) }
+        Ok(Some(Found { field: f, candidates, look: Arc::new(Each { slot, what: "nearness".into(), score: how }), score }))
     }
 
     /// Records with a range that has this to do with the one in a query. `None` when that has nothing in it.
@@ -308,7 +314,7 @@ impl Ctx<'_> {
         let Type::Range(span) = &f.ty else { unreachable!("only for ranges") };
         if !f.indexed { return Err(cant(format!("Cannot search on field [{}] since it is not indexed.", f.path))) }
         if o.contains_key("gt") && o.contains_key("gte") || o.contains_key("lt") && o.contains_key("lte") { return Err(EsError::parse("[range] can't have both [gt] and [gte], or both [lt] and [lte]")) }
-        let formats = match (span, o.get("format")) { (Span::Date(_), Some(s)) => crate::dates::parse_formats(s.as_str())?, (Span::Date(own), None) => own.clone(), (_, Some(_)) => return Err(EsError::parse("[format] only works on date fields")), _ => vec![] };
+        let formats = match (span, o.get("format")) { (Span::Date(_), Some(s)) => crate::dates::plain(crate::dates::parse_formats(s.as_str())?), (Span::Date(own), None) => own.clone(), (_, Some(_)) => return Err(EsError::parse("[format] only works on date fields")), _ => vec![] };
         let zone = o.get("time_zone").filter(|z| !z.is_null()).map(|z| z.as_str().and_then(crate::zones::Zone::named).ok_or_else(|| EsError::bad(format!("Unknown time-zone ID: {z}")))).transpose()?;
         let end = |k: &str, up: bool| -> Res<Option<ranges::End>> {
             let Some(v) = o.get(k).filter(|v| !v.is_null()) else { return Ok(None) };

@@ -4,7 +4,7 @@ use crate::contexts::{self, Contexts, Scroll, invalid};
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch};
 use crate::filter::FilterPath;
-use crate::index::{Found, How, Index, OpType, Written, conflict};
+use crate::index::{Found, How, Index, OpType, Write_, Written, conflict};
 use crate::info;
 use crate::ingest::{Incoming, Processors};
 use crate::keys::{self, Access, Keys, Need};
@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 mod jobs;
 mod names;
+mod scripts;
 mod synonyms;
 mod templates;
 
@@ -138,6 +139,7 @@ fn check_index_name(n: &str) -> Res<()> {
 }
 
 fn written(index: &str, w: &Written, p: &Params) -> Value {
+    if w.result == "nothing" { return json!({"_index": index, "_id": w.id, "_version": -1, "result": "noop", "_shards": {"total": 0, "successful": 0, "failed": 0}, "_seq_no": -2, "_primary_term": 0, "get": {"found": false}}) }
     let mut v = json!({"_index": index, "_id": w.id, "_version": w.version, "result": w.result, "_shards": {"total": 1, "successful": if w.result == "noop" { 0 } else { 1 }, "failed": 0}, "_seq_no": w.seq, "_primary_term": 1});
     if p.forced() { v["forced_refresh"] = json!(true) }
     v
@@ -172,10 +174,12 @@ impl Shown {
         let mut v = json!({"_index": index, "_id": id, "_version": d.version, "_seq_no": d.seq, "_primary_term": 1});
         if let Some(r) = &d.routing { v["_routing"] = json!(r) }
         v["found"] = json!(true);
-        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[] }, &d.source, None, &mut v)?;
+        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[], made: None }, &d.source, None, &mut v)?;
         if let Some(s) = self.source.show(d.source, m, &|_| false) { v["_source"] = s }
         Ok(v)
     }
+    /// What's there after an update, in the answer to that.
+    fn after(&self, id: &str, done: &Written, w: &Write_, m: &Mapping) -> Res<Value> { if done.result == "deleted" { return Ok(json!({"_seq_no": done.seq, "_primary_term": 1, "found": true})) } let mut v = self.embed(id, w.get(id)?, m)?; if done.result == "nothing" { v = json!({"found": false}) } Ok(v) }
     /// The same, inside the answer to something else.
     fn embed(&self, id: &str, doc: Option<Found>, m: &Mapping) -> Res<Value> {
         let mut v = self.show("", id, doc, m)?;
@@ -207,6 +211,7 @@ impl Engine {
     pub fn open(root: PathBuf, locked: bool, processors: Processors) -> Res<Self> {
         std::fs::create_dir_all(&root)?;
         synonyms::load(&root)?;
+        crate::scripts::stored::load(&root)?;
         let mut names = Names::default();
         for e in std::fs::read_dir(&root)? {
             let e = e?;
@@ -245,7 +250,9 @@ impl Engine {
     }
 
     pub fn handle(self: &Arc<Self>, r: &Request) -> Response {
-        match self.route(r) {
+        let done = self.route(r);
+        // Whatever went wrong in a script about words where nobody asked.
+        match crate::analysis::scripted::wrong().and(done) {
             Ok(mut resp) => {
                 if r.method == "HEAD" { resp.body = Body::Empty }
                 if let (Body::Json(v), Some(f)) = (&mut resp.body, Params::parse(&r.query).ok().and_then(|p| FilterPath::parse(p.get("filter_path")?))) { *v = f.apply(v.take()) }
@@ -367,12 +374,12 @@ impl Engine {
                 p.check(path, &["fields", "include_unmapped", "include_empty_fields", "filters", "types"])?;
                 if p.get("include_empty_fields") == Some("false") { return Err(EsError::unsupported("[include_empty_fields=false]")) }
                 let body = json_body(&r.body)?;
-                if let Some(k) = body.as_object().into_iter().flat_map(|o| o.keys()).find(|k| *k != "fields") { return Err(EsError::unsupported(format!("[{k}] in [_field_caps]"))) }
+                if let Some(k) = body.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["fields", "runtime_mappings"].contains(&k.as_str())) { return Err(if k == "index_filter" { EsError::unsupported("[index_filter] in [_field_caps]") } else { EsError::parse(format!("[field_caps_request] unknown field [{k}]")) }) }
                 let fields = match &body["fields"] { Value::Null => p.list("fields"), Value::String(s) => vec![s.as_str()], Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), _ => return Err(EsError::parse("[fields] must be a name or a list of names")) };
                 if fields.is_empty() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no fields specified;")) }
                 // Whoever sees only some of the records doesn't hear about the fields of the others.
                 let may = |n: &str| match who.to(n, Need::Read) { Ok(None) => Ok(None), _ => who.to(n, Need::Metadata) };
-                let of: Vec<_> = self.reach(i, Options::new(&p)?, &may)?.into_iter().map(|v| (v.ix.name.clone(), v.ix.mapping())).collect();
+                let of: Vec<_> = self.reach(i, Options::new(&p)?, &may)?.into_iter().map(|v| Ok((v.ix.name.clone(), match body.get("runtime_mappings") { Some(r) => v.ix.mapping().with_runtime(r)?, None => v.ix.mapping() }))).collect::<Res<_>>()?;
                 Response::ok(info::field_caps(&of, &fields, &p.list("filters"), &p.list("types"), p.flag("include_unmapped")?)?)
             }
             ("GET", [i, "_stats", rest @ ..]) if rest.len() < 2 => {
@@ -433,7 +440,7 @@ impl Engine {
                 let mut w = ix.begin()?;
                 let done = w.update(id, &body, p.how(&to)?)?;
                 let mut out = written(&ix.name, &done, &p);
-                if let Some(s) = shown { out["get"] = s.embed(id, w.get(id)?, &ix.mapping())? }
+                if let Some(s) = shown { out["get"] = s.after(id, &done, &w, &ix.mapping())? }
                 w.finish(p.refresh()?)?;
                 Response::with(write_status(&done), out)
             }
@@ -441,6 +448,7 @@ impl Engine {
             ("GET", ["_data_stream", name]) if !name.contains('*') => { p.check(path, &[])?; Err(EsError::no_index(name)) }
             ("GET", ["_data_stream", ..]) => { p.check(path, &[])?; Response::ok(json!({"data_streams": []})) }
             (_, ["_synonyms", rest @ ..]) => self.synonyms(m, rest, r, &p, path),
+            (_, ["_scripts", rest @ ..]) => self.scripts(m, rest, r, &p, path),
             (_, ["_template", ..]) => Err(EsError::unsupported("[_template]; use [_index_template]")),
             (_, ["_index_template" | "_component_template", ..]) => self.template(m, &parts, r, &p, path),
             ("POST", ["_aliases"]) => {
@@ -608,7 +616,7 @@ impl Engine {
                 let id = op.id.as_deref().expect("every operation has an id by now");
                 let how = How { routing: op.routing.as_deref(), if_seq: op.if_seq, version: None };
                 let done = match op.action { "delete" => w.delete(id, how), "update" => w.update(id, &op.body, how), "create" => w.put(id, &op.body, OpType::Create, how), _ => w.put(id, &op.body, OpType::Index, how) };
-                item(*n, op, name, done.and_then(|d| Ok((d, op.shown.as_ref().map(|s| s.embed(id, w.get(id)?, &ix.mapping())).transpose()?))));
+                item(*n, op, name, done.and_then(|d| { let shown = op.shown.as_ref().map(|s| s.after(id, &d, &w, &ix.mapping())).transpose()?; Ok((d, shown)) }));
             }
             w.finish(refresh)?;
         }
@@ -857,6 +865,7 @@ impl Engine {
         let (mut tokens, mut place, mut from) = (vec![], 0, 0);
         for text in texts {
             let words = analyzer.words(text);
+            crate::analysis::scripted::wrong()?;
             let units = |to: usize| text[..to].encode_utf16().count();
             for w in &words.list {
                 let mut t = json!({"token": w.text, "start_offset": from + units(w.start), "end_offset": from + units(w.end), "type": w.kind, "position": place + w.place});

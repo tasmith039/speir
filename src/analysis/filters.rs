@@ -31,8 +31,11 @@ pub fn stop(set: Set, trailing: bool) -> Filter {
     Arc::new(move |w| {
         // The last word stays when it could be the start of a longer one.
         let last = w.list.pop_if(|l| !trailing && l.end == w.text.len() && set.has(&l.text));
+        let end = last.as_ref().or(w.list.last()).map_or(-1, |l| l.place);
         w.list.retain(|w| !set.has(&w.text));
         w.list.extend(last.map(|l| Word { kept: true, ..l }));
+        // (Lucene has another filter for that, which forgets the places of what it dropped at the end.)
+        if !trailing { w.next += w.list.last().map_or(-1, |l| l.place) - end }
     })
 }
 pub fn keep(set: Set) -> Filter { keep_if(move |w| set.has(&w.text)) }
@@ -129,6 +132,9 @@ pub fn shingles(s: Shingles) -> Filter {
         let least = if s.singles || s.singles_if_none && row.len() < s.min { 1 } else { s.min };
         let mut place = -1;
         for from in 0..row.len() {
+            // Lucene is done when a gap comes first and too few words are left for even the shortest that has one of them.
+            let gap = row[from..].iter().take_while(|p| p.1).count();
+            if gap > 0 && row.len() - from < s.min.max(gap + 1) { break }
             let mut any = false;
             for n in (least..=least.min(1)).chain(s.min..=s.max) {
                 let Some(part) = row.get(from..from + n) else { break };

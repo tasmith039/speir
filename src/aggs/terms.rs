@@ -5,6 +5,7 @@ use super::values::{Coded, Col, Family, Lead, One, Scale, Shown, Vals, Wanted, e
 use super::*;
 use crate::dates;
 use crate::mapping::{Kind, Type, Typed};
+use crate::painless::{Run, Thing, V};
 use crate::regexp::{Flags, translate};
 use crate::score::murmur3;
 use std::cmp::Ordering;
@@ -43,6 +44,46 @@ pub enum Often { Once, OnceOfObjects, Each }
 /// How many are in both, in what's looked at, with the value, and in all.
 struct Found { both: f64, some: f64, having: f64, all: f64 }
 type Heuristic = Box<dyn Fn(&Found) -> Res<f64>>;
+/// One of those as a script sees it: a number of a class of its own, that's counted on while the script stays.
+struct Counted(Rc<Cell<i64>>);
+impl Thing for Counted {
+    fn class(&self) -> &'static str { "org.elasticsearch.search.aggregations.bucket.terms.heuristic.ScriptHeuristic.LongAccessor" }
+    fn whole(&self) -> Option<i64> { Some(self.0.get()) }
+    fn text(&self) -> String { self.0.get().to_string() }
+    fn call(&self, name: &str, args: &[V]) -> Option<Run<V>> {
+        let n = self.0.get();
+        if !args.is_empty() { return None }
+        Some(Ok(match name { "longValue" => V::Long(n), "intValue" => V::Int(n as i32), "doubleValue" => V::Double(n as f64), "floatValue" => V::Float(n as f32), "shortValue" => V::Short(n as i16), "byteValue" => V::Byte(n as i8), "toString" => V::text(self.text()), "hashCode" => V::Int(n as i32), _ => return None }))
+    }
+}
+
+/// The best `most` of these, best first. Those that are as good as each other come in the order that Lucene's `PriorityQueue`
+/// gives them, when it takes these in this order.
+fn best<T>(all: impl Iterator<Item = T>, most: usize, worse: impl Fn(&T, &T) -> bool) -> Vec<T> {
+    fn down<T>(heap: &mut [T], worse: &impl Fn(&T, &T) -> bool) {
+        let mut i = 0;
+        loop {
+            let (left, right) = (2 * i + 1, 2 * i + 2);
+            if left >= heap.len() { return }
+            let next = if right < heap.len() && worse(&heap[right], &heap[left]) { right } else { left };
+            if !worse(&heap[next], &heap[i]) { return }
+            heap.swap(i, next);
+            i = next;
+        }
+    }
+    let mut heap: Vec<T> = vec![];
+    for x in all {
+        if heap.len() < most {
+            heap.push(x);
+            let mut i = heap.len() - 1;
+            while i > 0 && worse(&heap[i], &heap[(i - 1) / 2]) { heap.swap(i, (i - 1) / 2); i = (i - 1) / 2 }
+        } else if heap.first().is_some_and(|w| worse(w, &x)) { heap[0] = x; down(&mut heap, &worse) }
+    }
+    let mut out = vec![];
+    while !heap.is_empty() { out.push(heap.swap_remove(0)); down(&mut heap, &worse) }
+    out.reverse();
+    out
+}
 
 /// `a>b.c` or `a>b[c]`: the aggregations to go through, and which of the last one's numbers.
 fn path(p: &str) -> Res<(Vec<&str>, Option<&str>)> {
@@ -152,7 +193,7 @@ impl Agg<'_> {
         let around = self.around(None);
         let out = groups.iter().map(|g| {
             let having = self.over.having(g);
-            let made = all(&Place { over: self.over, seen: if having.contains(&true) { &having } else { self.seen }, level: self.level, whole: self.whole, within: &around }, &spec, g)?;
+            let made = all(&Place { over: self.over, seen: if having.contains(&true) { &having } else { self.seen }, level: self.level, whole: self.whole, within: &around, moment: self.moment }, &spec, g)?;
             // They aren't part of the answer.
             self.over.buckets.set(before);
             Ok(order.iter().map(|(k, _)| if k == "_count" || k == "_key" { 0.0 } else { number_at(&made, k, self.subs) }).collect())
@@ -268,7 +309,7 @@ impl Agg<'_> {
                 Value::Array(a) => Ok(Rule::List(a.iter().map(|v| Ok(match f {
                     _ if family == Family::Ip => One::Text(crate::ip::word(crate::ip::parse(&crate::mapping::plain_text(v).unwrap_or_default()).map_err(EsError::alone)?)),
                     _ if family == Family::Text => One::Text(crate::mapping::plain_text(v).ok_or_else(|| EsError::parse(format!("[{k}] in [{}] must have single values", self.name)))?),
-                    Some(f) if f.date().is_some() && v.is_string() => { let formats = match self.shown(w, Lead::FirstMapped)? { Some(Shown::Date(f, _)) => f, _ => vec![] }; One::Int(dates::parse_math(v.as_str().unwrap_or_default(), &formats, self.over.ctxs[0].now, false).map_err(EsError::alone)?.ms) }
+                    Some(f) if f.date().is_some() && v.is_string() && family == Family::Int => { let formats = match self.shown(w, Lead::FirstMapped)? { Some(Shown::Date(f, _)) => f, _ => vec![] }; One::Int(dates::parse_math(v.as_str().unwrap_or_default(), &formats, self.over.ctxs[0].now, false).map_err(EsError::alone)?.ms) }
                     Some(f) if f.ty == Type::Bool => match self.over.ctxs[0].mapping.convert(f, v) { Ok(Some(Typed::Int(n))) => One::Int(n), _ => return Err(EsError::bad(format!("Cannot parse boolean [{}], expected either [true] or [false]", v.as_str().map_or_else(|| v.to_string(), str::to_string))).alone()) },
                     Some(f) if f.ty == Type::Unsigned => One::Int(crate::mapping::unsigned(v.as_u64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::bad(format!("bad value {v} in [{k}]")))?)),
                     _ => { let n = values::number(v).ok_or_else(|| EsError::new(400, "number_format_exception", format!("For input string: {v}")).alone())?; if family == Family::Float { One::float(n) } else { One::Int(v.as_i64().unwrap_or(n as i64)) } }
@@ -317,7 +358,13 @@ impl Agg<'_> {
         if !mapped { return Ok(json!({"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []})) }
         let (cols, shown, only) = (self.columns(&w)?, self.shown(&w, Lead::FirstMapped)?, self.only(&w, family)?);
         let mut counts = self.tally(&cols, self.docs, family, Often::Once)?;
-        if min == 0 { for (k, _) in self.tally(&cols, &*self.background_docs()?, family, Often::Once)? { counts.entry(k).or_default(); } }
+        if min == 0 {
+            let every = self.background_docs()?;
+            // What scripts make is only there for the records it was made for.
+            let made = w.worked.is_some() || w.fields.iter().flatten().any(|f| f.made.is_some());
+            let more = if made { Some(self.of_records(&every).columns(&w)?) } else { None };
+            for (k, _) in self.tally(more.as_ref().unwrap_or(&cols), &*every, family, Often::Once)? { counts.entry(k).or_default(); }
+        }
         let all: Vec<Candidate<One>> = counts.into_iter().filter(|(k, _)| only.wants(k, family)).map(|(key, n)| Candidate { key, n, by: vec![] }).collect();
         let groups = |of: &[Candidate<One>]| self.having_each(&w, &cols, &of.iter().map(|c| &c.key).collect::<Vec<_>>(), family);
         let (top, others, unsure) = self.choose(all, &order, min, groups)?;
@@ -366,7 +413,7 @@ impl Agg<'_> {
         let mut parts = vec![];
         for t in list {
             self.check_in(t, &["field", "missing", "value_type", "script", "format"])?;
-            let of = Agg { over: self.over, name: self.name, kind: self.kind, body: t, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), says: Cell::new("") };
+            let of = Agg { over: self.over, name: self.name, kind: self.kind, body: t, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), moment: self.moment, gap: Cell::new(false), says: Cell::new("") };
             let w = of.fields(t)?;
             let family = of.family(&w)?;
             let shown = of.shown(&w, Lead::FirstMapped)?;
@@ -403,7 +450,7 @@ impl Agg<'_> {
         let asked: Vec<&str> = ALL.iter().copied().filter(|k| self.body.get(k).is_some()).collect();
         let name = match asked[..] { [] => "jlh", [one] => one, _ => return Err(EsError::parse(format!("[{}] can only have one of [{}]", self.name, ALL.join(", ")))) };
         let o = self.body.get(name).cloned().unwrap_or(json!({}));
-        self.check_in(&o, match name { "chi_square" | "mutual_information" => &["include_negatives", "background_is_superset"], "gnd" => &["background_is_superset"], _ => &[] })?;
+        self.check_in(&o, match name { "chi_square" | "mutual_information" => &["include_negatives", "background_is_superset"], "gnd" => &["background_is_superset"], "script_heuristic" => &["script"], _ => &[] })?;
         let yes = |k: &str, d: bool| o.get(k).map_or(Ok(d), |v| v.as_bool().ok_or_else(|| EsError::parse(format!("[{k}] must be true or false"))));
         let (negatives, superset) = (yes("include_negatives", false)?, yes("background_is_superset", true)?);
         // Those with and without the value, inside and outside of what's looked at.
@@ -440,11 +487,19 @@ impl Agg<'_> {
                 if with == inside && with == t[0] { return Ok(1.0) }
                 Ok((-(with.ln().max(inside.ln()) - t[0].ln()) / (n.ln() - with.ln().min(inside.ln()))).exp())
             }),
-            _ => return Err(EsError::unsupported("[script_heuristic]")),
+            _ => {
+                let script = match o.get("script") { None => return Err(EsError::bad("Required [script]")), Some(v @ (Value::String(_) | Value::Object(_))) => crate::scripts::Script::parse(v, crate::scripts::Context::Heuristic)?, Some(v) => return Err(EsError::new(400, "x_content_parse_exception", format!("[script_heuristic] script doesn't support values of type: {}", crate::error::token(v)))) };
+                let by = crate::scripts::Runner::new(&script, None);
+                let all: Vec<Rc<Cell<i64>>> = ["_subset_freq", "_subset_size", "_superset_freq", "_superset_size"].into_iter().map(|n| { let c = Rc::new(Cell::new(0)); by.give(n, V::thing(Counted(c.clone()))); c }).collect();
+                Box::new(move |f| {
+                    for (c, n) in all.iter().zip([f.both, f.some, f.having, f.all]) { c.set(n as i64) }
+                    by.run(0.0, &[])?.double().map_err(|t| EsError::bad(t.why))
+                })
+            }
         })
     }
     /// This one, about these records. Not about their objects, even when it's in a nested field.
-    fn of_records<'b>(&'b self, docs: &'b Matches) -> Agg<'b> { Agg { over: self.over, name: self.name, kind: self.kind, body: self.body, subs: None, docs, seen: self.seen, level: &Level::Records, whole: true, within: self.within, used: Cell::new(true), says: Cell::new("") } }
+    fn of_records<'b>(&'b self, docs: &'b Matches) -> Agg<'b> { Agg { over: self.over, name: self.name, kind: self.kind, body: self.body, subs: None, docs, seen: self.seen, level: &Level::Records, whole: true, within: self.within, used: Cell::new(true), says: Cell::new(""), moment: self.moment, gap: Cell::new(false) } }
     /// The records that the values here are compared with: those that match [background_filter], or all of them.
     fn compared_with(&self) -> Res<(u64, Rc<Matches>)> {
         let every = self.over.everything(true)?;
@@ -461,9 +516,12 @@ impl Agg<'_> {
         for (k, n) in here { if n >= min && only.wants(&k, family) { keys.push(k); counts.push(n) } }
         let having = background(&keys)?;
         let mut all: Vec<(One, u64, u64, f64)> = keys.into_iter().zip(counts).zip(having).map(|((k, n), of)| { let s = heuristic(&Found { both: n as f64, some: some as f64, having: of as f64, all: size as f64 })?; Ok((k, n, of, s)) }).filter(|r| r.as_ref().map_or(true, |(.., s)| *s > 0.0)).collect::<Res<_>>()?;
-        all.sort_by(|a, b| b.3.total_cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
-        all.truncate(most);
-        Ok(all)
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        // Which of those with the same score comes first is up to how Elasticsearch goes through them.
+        let mut all: Vec<(String, (One, u64, u64, f64))> = all.into_iter().map(|x| (match &x.0 { One::Text(s) => s.to_string(), One::Int(n) => n.to_string(), One::Float(n) => n.float().to_string() }, x)).collect();
+        all = best(all.into_iter(), most + most / 2 + 10, |a, b| a.1.3 < b.1.3);
+        crate::score::java_order(&mut all, 16, |x| &x.0);
+        Ok(best(all.into_iter().map(|x| x.1), most, |a, b| a.3 < b.3))
     }
     fn significant(&self, w: Option<&Wanted>, family: Family, found: Vec<(One, u64, u64, f64)>, size: u64, groups: Vec<Matches>) -> Res<Value> {
         let shown = w.map(|w| self.shown(w, Lead::FirstMapped)).transpose()?.flatten();
@@ -489,17 +547,18 @@ impl Agg<'_> {
         self.say(["sigsterms", "siglterms", "siglterms", "", "umsigterms"], family, mapped);
         if !mapped { return Ok(json!({"buckets": []})) }
         let (cols, only) = (self.columns(&w)?, self.only(&w, family)?);
+        let here = self.tally(&cols, self.docs, family, Often::Once)?;
         // The same for every bucket this is in.
         let known = format!("{} {}", self.body["field"], self.body["background_filter"]);
         let before = self.over.backgrounds.borrow().get(&known).cloned();
-        let background = match before { Some(b) => b, None => {
+        let background = match before { Some(b) => b, None if here.is_empty() => Rc::new(Background { size: self.compared_with()?.0, counts: HashMap::new() }), None => {
             let (size, docs) = self.compared_with()?;
             let records = self.of_records(&docs);
             let b = Rc::new(Background { size, counts: records.tally(&records.columns_in(&w, self.level.path())?, &docs, family, if self.level.path().is_some() { Often::OnceOfObjects } else { Often::Once })? });
             self.over.backgrounds.borrow_mut().insert(known, b.clone());
             b
         } };
-        let found = self.standing_out(self.tally(&cols, self.docs, family, Often::Once)?, family, &only, background.size, |keys| Ok(keys.iter().map(|k| background.counts.get(k).copied().unwrap_or(0)).collect()))?;
+        let found = self.standing_out(here, family, &only, background.size, |keys| Ok(keys.iter().map(|k| background.counts.get(k).copied().unwrap_or(0)).collect()))?;
         let groups = if self.subs.is_some() { self.having_each(&w, &cols, &found.iter().map(|f| &f.0).collect::<Vec<_>>(), family)? } else { vec![] };
         self.significant(Some(&w), family, found, background.size, groups)
     }

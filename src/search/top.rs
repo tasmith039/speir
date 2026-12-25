@@ -8,7 +8,7 @@ use std::ops::Range;
 pub struct Counted<'a> { at: &'a Frozen, pub ctx: &'a Ctx<'a>, query: &'a Value, asking: OnceCell<Asking>, inner: &'a [(Inner, Names)], around: &'a Map<String, Value> }
 /// The query again, this time for its scores. Only built when something needs those.
 struct Asking { failed: crate::score::Failed, weight: Box<dyn Weight>, found: Vec<Mark>, names: Names }
-impl Asking { fn check(&self) -> Res<()> { self.failed.get().map_or(Ok(()), |e| Err(e.clone())) } }
+impl Asking { fn check(&self) -> Res<()> { self.failed.check() } }
 
 /// How many hits each bucket can have, together with those that are skipped.
 const MOST: usize = 100;
@@ -30,7 +30,9 @@ impl<'a> Counted<'a> {
     /// Every record that whoever asks may see. `filtered` is for only those that the alias they named stands for.
     pub fn everything(&self, filtered: bool) -> Res<Vec<Docs>> {
         let at = Frozen { filter: self.at.filter.clone().filter(|_| filtered), ..self.at.clone() };
-        matching(&at.searcher, &*at.visible(crate::query::all())?)
+        let all = matching(&at.searcher, &*at.visible(self.ctx, crate::query::all())?)?;
+        self.ctx.check_failed()?;
+        Ok(all)
     }
     /// The scores of a segment's records, asked for in order. Without `scored` they're all 1.
     fn scores(&self, segment: usize, scored: bool) -> Res<impl FnMut(DocId) -> f32 + use<>> {
@@ -75,6 +77,7 @@ impl<'a> Counted<'a> {
             }
         }
         if let Some(a) = self.asking.get() { a.check()? }
+        self.ctx.check_failed()?;
         hits.sort_by(|a, b| compare(a, b, sort));
         hits.truncate(limit);
         Ok((hits, max))
@@ -100,7 +103,6 @@ fn together(all: Vec<Vec<Hit>>, sorts: &[Vec<SortField>]) -> Res<Vec<(usize, Hit
 /// `top_hits`: the best of the records in a bucket.
 pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Matches, spans: &[Range<usize>], level: &Level, whole: bool) -> Res<Value> {
     const KEYS: [&str; 5] = ["from", "size", "sort", "track_scores", "explain"];
-    if o.contains_key("script_fields") { return Err(EsError::unsupported(format!("[script_fields] in [top_hits], used by [{name}]"))) }
     if let Some((k, v)) = o.iter().find(|(k, _)| ![&KEYS[..], &Show::KEYS, &Fetch::KEYS].iter().any(|l| l.contains(&k.as_str()))) { return Err(EsError::parse(format!("Unknown key for a {} in [{k}].", crate::error::token(v)))) }
     // The request's own [fields] are for these hits too, if they have none.
     let around = of.first().map(|c| c.around);
@@ -124,7 +126,7 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
     let show_score = by_score || yes("track_scores");
     if by_score && around.and_then(|a| a.get("rescore")).is_some_and(|r| !r.is_null()) { return Err(EsError::unsupported("[top_hits] by score together with [rescore]")) }
     if path.is_some() && !by_score && show_score { return Err(EsError::unsupported("[track_scores] in [top_hits] for nested objects that aren't sorted by score")) }
-    let scored = show_score || sorts.iter().flatten().any(|s| matches!(s.by, By::Score));
+    let scored = show_score || sorts.iter().flatten().any(SortField::scored);
     let shows = each(of, spans, |c, _| {
         let found = if o.contains_key("highlight") { c.asking()?.found.clone() } else { vec![] };
         let mut show = if path.is_none() { Show::parse(o, c.ctx, found)? } else { let fetch = Fetch::parse(o)?; fetch.check(&c.at.mapping, path)?; Show { source: SourceFilter::of_objects(o, &fetch, &c.at.mapping)?, fetch, version: yes("version"), seq: false, highlight: None } };
@@ -141,7 +143,7 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
     for (i, c) in of.iter().enumerate() {
         let (places, mine): (Vec<usize>, Vec<&Hit>) = hits.iter().enumerate().filter(|(_, (of, _))| *of == i).map(|(place, (_, h))| (place, h)).unzip();
         if mine.is_empty() { continue }
-        let (index, mapping, searcher, show) = (&*c.at.index, &*c.at.mapping, &c.at.searcher, &shows[i]);
+        let (index, mapping, searcher, show) = (&c.at.index, &c.at.mapping, &c.at.searcher, &shows[i]);
         let at: Vec<DocAddress> = mine.iter().map(|h| h.addr).collect();
         let shown = match path {
             None => show.hits(index, mapping, searcher, &at)?,
@@ -174,22 +176,33 @@ pub fn top_by(of: &[Counted], sort: &Value, size: usize, docs: &Matches, spans: 
         let name = match sort.get(0).unwrap_or(sort) { Value::String(s) => s.as_str(), Value::Object(o) => o.keys().next().map_or("", String::as_str), _ => "" };
         let field = c.at.mapping.field(name);
         if let Some(f) = &field {
+            if f.made.is_some() && level.path().is_some() { return Err(crate::runtime::inside_nested(f)) }
             if f.kind() == Kind::Keyword || matches!(f.ty, Type::Text { .. }) { return Err(EsError::bad(format!("error building sort for field [{name}] of type [{}] in index [{index}]: only supported on numeric fields", f.type_name()))) }
             if let Some(p) = &f.nested { return Err(EsError::new(400, "query_shard_exception", format!("it is mandatory to set the [nested] context on the nested sort field: [{p}.{}].", name.rsplit('.').next().unwrap_or(name)))) }
         }
         let mut s = sort_fields(Some(sort), c.ctx, None)?;
         if let Some(s) = s.first() && matches!(s.out, Out::Text | Out::Ip) { return Err(EsError::unsupported(format!("[top_metrics] sorted by [{name}]"))) }
         if s.len() != 1 { return Err(EsError::parse("[sort] must contain exactly one sort")) }
+        if sort.get(0).unwrap_or(sort)[name].get("format").is_some_and(|f| !f.is_null()) { return Err(EsError::unsupported("[format] in the [sort] of [top_metrics]")) }
+        if let Out::Date { shown, .. } = &mut s[0].out { *shown = true }
         if let By::Doc = s[0].by { return Err(EsError::unsupported("[top_metrics] sorted by [_doc]")) }
         if level.path().is_some() { if let By::Number(..) | By::Far(_) = s[0].by { s[0].by = By::Nothing } }
         Ok(s)
     })?;
     let mut n = 0;
-    let found = each(of, spans, |c, span| { let scored = !whole && matches!(sorts[n][0].by, By::Score); let hits = c.best(&sorts[n], size, scored, &docs[span.clone()], span.start, level)?.0; n += 1; Ok(hits) })?;
+    let found = each(of, spans, |c, span| { let scored = !whole && sorts[n][0].scored(); let hits = c.best(&sorts[n], size, scored, &docs[span.clone()], span.start, level)?.0; n += 1; Ok(hits) })?;
     Ok(together(found, &sorts)?.into_iter().take(size).map(|(i, h)| {
         let segment = spans[i].start + h.addr.segment_ord as usize;
         let doc = match level { Level::Records => h.addr.doc_id, Level::Objects { first, .. } => first[segment][h.addr.doc_id as usize] + (h.seq & ((1 << OBJECT) - 1)) as u32 };
-        (segment, doc, sort_json(&h.keys[0], &sorts[i][0]))
+        // Here the values are written as the field writes them, but numbers with 32 bits with all the digits they have in 64.
+        let (key, sort) = (&h.keys[0], &sorts[i][0]);
+        let json = match (&sort.out, &key.value) {
+            (Out::Flag, KeyValue::Number(n)) => json!((key_i64(*n) != 0).to_string()),
+            (Out::Unsigned, KeyValue::Number(n)) => json!(signed(key_i64(*n)).to_string()),
+            (Out::Single, KeyValue::Number(n)) if key_f64(*n).is_finite() => json!(key_f64(*n)),
+            _ => sort_json(key, sort),
+        };
+        (segment, doc, json)
     }).collect())
 }
 

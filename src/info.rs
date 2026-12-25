@@ -77,8 +77,8 @@ fn caps(m: &Mapping, patterns: &[&str], filters: &[&str], types: &[&str]) -> Map
             if !of_type(ty) || has("-nested") && f.nested.is_some() || has("-multifield") && f.parent.is_some() && name == f.path { continue }
             let text = f.kind() == Kind::Text;
             let vector = f.space().is_some() || matches!(f.ty, Type::Feature { .. } | Type::Features { .. });
-            add(&mut out, &name, ty, false, f.space().map_or(f.slot.is_some(), |s| s.indexed), !vector && !text && f.ty != Type::Binary && f.kind() != Kind::Completion && f.doc_values);
-            if let Some(o) = m.definition(&f.path)["meta"].as_object() { out[&name][ty]["meta"] = o.iter().map(|(k, v)| (k.clone(), json!([v]))).collect::<Map<_, _>>().into() }
+            add(&mut out, &name, ty, false, f.space().map_or(f.slot.is_some() || f.made.is_some(), |s| s.indexed), !vector && !text && f.ty != Type::Binary && f.kind() != Kind::Completion && f.doc_values);
+            if let Some(o) = f.made.as_ref().map_or(&m.definition(&f.path)["meta"], |m| m.meta.as_ref().unwrap_or(&Value::Null)).as_object() { out[&name][ty]["meta"] = o.iter().map(|(k, v)| (k.clone(), json!([v]))).collect::<Map<_, _>>().into() }
             if has("-parent") { continue }
             for (end, _) in name.match_indices('.') {
                 let parent = &name[..end];

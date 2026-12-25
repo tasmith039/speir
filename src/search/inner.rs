@@ -32,10 +32,12 @@ impl Inner {
     }
 
     /// The best objects of a record.
-    pub(super) fn hits(&self, index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, names: &Names) -> Res<Value> {
+    pub(super) fn hits(&self, index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Searcher, at: DocAddress, names: &Names) -> Res<Value> {
         let reader = searcher.segment_reader(at.segment_ord);
         let mut hits: Vec<Hit> = vec![];
-        for (object, score) in Objects::open(&self.test, self.count.as_deref(), reader)?.of(at.doc_id) { hits.push(Hit::new(vec![], at, score, object as u64, None)) }
+        let objects = Objects::open(&self.test, self.count.as_deref(), reader)?;
+        for (object, score) in objects.of(at.doc_id) { hits.push(Hit::new(vec![], at, score, object as u64, None)) }
+        objects.check()?;
         let total = hits.len();
         let by_score = self.sort.is_empty();
         let mut max = Value::Null;
@@ -55,20 +57,20 @@ impl Inner {
 }
 
 /// Everything about some of a record's objects, given their numbers, but for how well they match.
-pub(super) fn show_objects(index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, path: &str, numbers: &[u64], show: &Show) -> Res<Vec<Value>> {
+pub(super) fn show_objects(index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Searcher, at: DocAddress, path: &str, numbers: &[u64], show: &Show) -> Res<Vec<Value>> {
     let reader = searcher.segment_reader(at.segment_ord);
     let (own, source) = index.source(m, searcher, at, &|f| show.fetch.shows(m, f))?;
     let mut objects = vec![];
     objects_at(&source, path, &mut objects);
+    let mut scripts = Working::new(&show.fetch.scripts, index, m, searcher, Some(path));
     let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
     let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
     numbers.iter().map(|n| {
-        let object = objects.get(*n as usize).cloned().unwrap_or(json!({}));
-        // As if it were the only one in the record.
-        let alone = path.rsplit('.').fold(object, |v, part| json!({part: v}));
+        let alone = alone(path, objects.get(*n as usize));
         let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": path, "offset": n}, "_score": null});
         if show.version { hit["_version"] = json!(version) }
-        show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[] }, &alone, Some(path), &mut hit)?;
+        show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[], made: None }, &alone, Some(path), &mut hit)?;
+        scripts.add(at, *n as i64, &mut hit)?;
         // Whatever the request says, only an index that keeps them in its records shows vectors here.
         let mut alone = alone;
         if m.hides_vectors() { each_vector(m, &mut alone, "", &mut |_, _| None) }
@@ -80,12 +82,13 @@ pub(super) fn show_objects(index: &Index, m: &Mapping, searcher: &Searcher, at: 
 /// What the objects in a segment are sorted by.
 pub(super) struct ObjectKeys<'s>(Vec<(&'s SortField, Of)>);
 /// Values, and which object of the record each is of.
-enum Of { Score, Place, Numbers(Column<u64>, Column<i64>), Words(Words, Column<i64>), Nothing }
+enum Of { Script(Box<Runner>), Score, Place, Numbers(Column<u64>, Column<i64>), Words(Words, Column<i64>), Nothing }
 impl<'s> ObjectKeys<'s> {
     pub fn open(sort: &'s [SortField], reader: &SegmentReader) -> Res<Self> {
         let ff = reader.fast_fields();
         Ok(ObjectKeys(sort.iter().map(|s| Ok((s, match &s.by {
             By::Score => Of::Score,
+            By::Script(t, _) => Of::Script(Box::new(t.runner(reader))),
             By::Doc => Of::Place,
             By::Within(by, objects) => match (&**by, ff.column_opt::<i64>(objects)?) {
                 (By::Number(slot, scale), Some(o)) => keys(reader, slot, *scale)?.map_or(Of::Nothing, |c| Of::Numbers(c, o)),
@@ -104,6 +107,7 @@ impl<'s> ObjectKeys<'s> {
             for h in &mut *hits {
                 let own = |all: &mut dyn Iterator<Item = u64>, objects: &Column<i64>| -> Vec<u64> { all.zip(objects.values_for_doc(doc)).filter(|(_, o)| *o as u64 == h.seq).map(|(v, _)| v).collect() };
                 let key = match of {
+                    Of::Script(r) => match r.on(doc, h.seq as i64, f64::from(h.score), &[])? { V::Double(n) => number(f64_key(n)), V::Str(s) => Key { rank: 1, value: KeyValue::Text(s.to_string()) }, _ => missing() },
                     Of::Score => number(h.score.to_bits() as u64),
                     Of::Place => number(h.seq),
                     Of::Numbers(c, objects) => choose(own(&mut c.values_for_doc(doc), objects), s).map_or_else(missing, number),
@@ -116,6 +120,10 @@ impl<'s> ObjectKeys<'s> {
         Ok(())
     }
 }
+
+/// A record with only one of the objects it has at a path.
+fn alone(path: &str, object: Option<&Value>) -> Value { path.rsplit('.').fold(object.cloned().unwrap_or(json!({})), |v, part| json!({part: v})) }
+pub fn object_alone(source: &Value, path: &str, n: usize) -> Value { let mut all = vec![]; objects_at(source, path, &mut all); alone(path, all.get(n)) }
 
 /// The objects of a nested field, in the order they're counted in when the record is written.
 fn objects_at(v: &Value, path: &str, out: &mut Vec<Value>) {

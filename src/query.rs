@@ -1,21 +1,24 @@
 //! Elasticsearch query JSON → Tantivy query. Anything not understood is an error, never skipped.
 use crate::asks::{Ask, Asks, Piece, Places};
 use crate::dates;
-use crate::error::{EsError, Res};
+use crate::error::{EsError, Res, token};
 use crate::mapping::{self, FieldDef, Kind, Mapping, Precision, Type, Typed, unsigned};
 use crate::index::Index;
-use crate::intervals::{Intervals, Rule};
+use crate::intervals::{Intervals, Rule, Sieve, Where};
 use crate::ip;
 use crate::marks::{Find, Mark};
+use crate::late::{Check, Late, When};
+use crate::runtime::{self, Is};
 use crate::look::Scan;
 use crate::features::{WEIGHTS, Weighing};
 use crate::near::{Around, FOUND};
-use crate::nested::{Join, Nested, Place, Test};
+use crate::nested::{Asked, Join, Nested, Place, Test};
 use crate::places::Found;
 use crate::places::PLACES;
 use crate::ranges;
 use crate::search::{Condition, Inner};
 use crate::phrase::{Phrase, Same};
+use crate::scripts::Context;
 use crate::regexp::{ANY, Flags, translate};
 use crate::spans::{self, SPANS};
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder, SINK_STATE};
@@ -36,7 +39,7 @@ pub struct Ctx<'a> {
     pub index: &'a Arc<Index>,
     /// A query for the records that whoever asks may see, when that isn't all of them.
     pub only: Option<&'a Value>,
-    pub mapping: &'a Mapping,
+    pub mapping: &'a Arc<Mapping>,
     pub searcher: &'a Searcher,
     pub now: i64,
     /// Inside something that ignores scores, such as [filter].
@@ -62,8 +65,8 @@ pub struct Ctx<'a> {
 
 pub fn none() -> Q { Box::new(EmptyQuery) }
 pub fn all() -> Q { Box::new(AllQuery) }
-pub fn constant(q: Q, score: f32) -> Q { if is_never(&q) { q } else { Box::new(ConstScoreQuery::new(q, score)) } }
-pub fn boosted(q: Q, boost: f32) -> Q { if boost == 1.0 || is_never(&q) { q } else { Box::new(BoostQuery::new(q, boost)) } }
+pub fn constant(q: Q, score: f32) -> Q { if is_never(&q) { return q } match q.downcast::<Late>() { Ok(l) => Box::new(l.always(score)), Err(q) => Box::new(ConstScoreQuery::new(q, score)) } }
+pub fn boosted(q: Q, boost: f32) -> Q { if boost == 1.0 || is_never(&q) { return q } match q.downcast::<Late>() { Ok(l) => Box::new(l.boosted(boost)), Err(q) => Box::new(BoostQuery::new(q, boost)) } }
 
 /// Matches nothing in this index, whatever is in it. Elasticsearch sees that beforehand and doesn't search such an index,
 /// so nothing else in the request can fail there. The queries that come to this are the ones it does that for.
@@ -161,7 +164,7 @@ impl Fuzzy {
 pub type Opts<'v> = Map<String, Value>;
 
 /// Queries that Elasticsearch has and Speir doesn't.
-const ELSEWHERE: [&str; 14] = ["combined_fields", "common", "has_child", "has_parent", "parent_id", "percolate", "rule", "script", "script_score", "semantic", "shape", "terms_set", "text_expansion", "wrapper"];
+const ELSEWHERE: [&str; 11] = ["combined_fields", "common", "has_child", "has_parent", "parent_id", "percolate", "rule", "semantic", "shape", "text_expansion", "wrapper"];
 /// The text of a word.
 fn word_of(t: &Term) -> String { t.value().as_str().unwrap_or_default().to_string() }
 /// A query that can't work on this index, though there's nothing wrong with how it's written.
@@ -261,7 +264,7 @@ pub fn check_like(o: &Opts, kind: &str) -> Res<()> {
 pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(index: &'a Arc<Index>, mapping: &'a Mapping, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default(), around: Around::default() } }
+    pub fn new(index: &'a Arc<Index>, mapping: &'a Arc<Mapping>, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default(), around: Around::default() } }
     /// Build something whose score isn't used.
     pub fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
         let before = self.unscored.replace(!self.all_scores.get());
@@ -288,6 +291,7 @@ impl<'a> Ctx<'a> {
         let filter = self.filter.get();
         if !["bool", "constant_score", "query_string", "simple_query_string"].contains(&name.as_str()) { self.filter.set(false) }
         let built = self.taking(|| self.one(name, body));
+        crate::analysis::scripted::wrong().map_err(crate::scripts::in_query)?;
         self.filter.set(filter);
         let (q, marks) = built?;
         self.put(|| {
@@ -419,6 +423,9 @@ impl<'a> Ctx<'a> {
             "dense_vector" => Ok(self.by_vector(body)?.map_or_else(none, Found::query)),
             "pinned" => self.pinned(body),
             FOUND => self.found_before(body),
+            "script" => self.script(body),
+            "script_score" => self.script_score(body),
+            "terms_set" => self.terms_set(body),
             other if ELSEWHERE.contains(&other) => Err(EsError::parse(format!("Speir doesn't support the [{other}] query"))),
             other => Err(EsError::parse(format!("unknown query [{other}]"))),
         }
@@ -453,6 +460,7 @@ impl<'a> Ctx<'a> {
         if name.contains('*') { return Err(EsError::unsupported(format!("wildcards in field names ([{name}] in [{query}])"))) }
         // Nested objects are records of their own: their fields are only found from inside [nested], and nothing else is.
         let f = self.mapping.field(name);
+        if let Some(f) = f.as_ref().filter(|f| f.made.is_some() && self.nested.is_some()) { return Err(runtime::inside_nested(f)) }
         if let Some(f) = f.as_ref().filter(|f| f.kind() == Kind::Completion) { return Err(EsError::unsupported(format!("[{query}] on the [completion] field [{}]; it has the [completion] suggester for it", f.path))) }
         if self.marking() && self.nested.is_some() && f.as_ref().is_some_and(|f| f.nested != self.nested) { return Err(EsError::unsupported(format!("[highlight] with a query on [{name}] in [nested], which isn't in those objects"))) }
         Ok(f.filter(|f| self.nested.is_none() || f.nested == self.nested))
@@ -500,7 +508,13 @@ impl<'a> Ctx<'a> {
     }
     pub fn has(&self, name: &str) -> Res<Q> {
         self.may_exist(name)?;
-        let Some(f) = self.mapping.field(name) else { return self.raw_term(mapping::FIELDS, name) };
+        let (own, inside) = (self.mapping.field(name), format!("{name}."));
+        let made: Vec<_> = self.mapping.runtime().filter(|f| f.path == name || own.is_none() && f.path.starts_with(&inside)).map(|f| (f.clone(), Is::Any)).collect();
+        if !made.is_empty() {
+            let made = self.asking_one(made)?;
+            return Ok(if own.is_none() && self.mapping.fields().any(|f| f.path.starts_with(&inside)) { any(vec![self.raw_term(mapping::FIELDS, name)?, made]) } else { made })
+        }
+        let Some(f) = own else { return self.raw_term(mapping::FIELDS, name) };
         let Some(slot) = f.slot.as_deref().filter(|_| f.nested == self.nested) else { return Ok(none()) };
         if f.key.is_none() { return self.raw_term(mapping::FIELDS, &f.path) }
         // Every word that starts with the key.
@@ -511,15 +525,18 @@ impl<'a> Ctx<'a> {
     }
     fn pattern(&self, f: &FieldDef, re: &str, query: &str, word: Option<&str>) -> Res<Q> {
         self.mark(f, || word.map_or_else(|| Find::Like(re.into(), match query { "prefix" | "match_bool_prefix" => "prefix", "regexp" => "regexp", _ => "wildcard" }), |w| Find::Only(w.into())));
+        if f.made.is_some() { return self.asking(f, Is::like(re, query)?) }
         if self.outside(f) { return Ok(none()) }
         Ok(Box::new(RegexQuery::from_pattern(re, self.slot(f)?).map_err(|e| EsError::parse(format!("[{query}] can't use this pattern: {e}")))?))
     }
     pub fn slot(&self, f: &FieldDef) -> Res<Field> { Ok(self.searcher.schema().get_field(f.slot()?)?) }
+    /// The same for those who only want the values that a query has for a field. For a runtime field, it isn't the place of anything.
+    fn place_of(&self, f: &FieldDef) -> Res<Field> { if f.made.is_some() { Ok(Field::from_field_id(0)) } else { self.slot(f) } }
     /// The field with the lengths of this one's texts.
     pub fn lengths(&self, f: &FieldDef) -> Res<Field> { Ok(self.searcher.schema().get_field(match &f.lengths { Some(l) => l, None => f.slot()? })?) }
     fn need_words(&self, f: &FieldDef, query: &str) -> Res<()> {
         if f.has_words() || f.ty == Type::Binary { return Ok(()) }
-        Err(EsError::new(400, "query_shard_exception", format!("failed to create query: Can only use {query} queries on keyword, text and wildcard fields - not on [{}] which is of type [{}]", f.path, f.type_name())))
+        Err(EsError::new(400, "query_shard_exception", format!("failed to create query: Can only use {query} queries on {} fields - not on [{}] which is {}of type [{}]", if ["regexp", "fuzzy"].contains(&query) { "keyword and text" } else { "keyword, text and wildcard" }, f.path, if f.made.is_some() { "a runtime field " } else { "" }, f.type_name())))
     }
     fn raw_term(&self, field: &str, v: &str) -> Res<Q> {
         Ok(Box::new(TermQuery::new(Term::from_field_text(self.searcher.schema().get_field(field)?, v), IndexRecordOption::Basic)))
@@ -547,8 +564,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// The field's exact value for a query. `Ok(None)` when no record could ever hold it, such as 4.5 in a `long`.
-    fn value_term(&self, f: &FieldDef, v: &Value) -> Res<Option<Term>> {
-        let field = self.slot(f)?;
+    pub fn value_term(&self, f: &FieldDef, v: &Value) -> Res<Option<Term>> {
+        let field = self.place_of(f)?;
         if let Type::Text { .. } = f.ty { return Ok(Some(Term::from_field_text(field, &text(v, "term")?))) }
         if let Type::Int { .. } | Type::Unsigned = f.ty && let Some(n) = v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())) && (n.fract() != 0.0 || n < 0.0 && f.ty == Type::Unsigned) { return Ok(None) }
         let typed = self.mapping.convert(&f.asked(), v).map_err(|e| EsError::new(400, "query_shard_exception", format!("failed to create query: {}", e.reason)))?;
@@ -557,7 +574,7 @@ impl<'a> Ctx<'a> {
 
     /// The first and last instant of a date in a query: a day means the whole day. In what the field holds,
     /// milliseconds or nanoseconds.
-    fn moment(&self, formats: &[dates::Format], nanos: bool, v: &Value) -> Res<(Bound<i64>, Bound<i64>)> {
+    pub fn moment(&self, formats: &[dates::Format], nanos: bool, v: &Value) -> Res<(Bound<i64>, Bound<i64>)> {
         let at = |up: bool| self.instant(formats, nanos, v, up, false, None);
         Ok((Bound::Included(at(false)?), Bound::Included(at(true)?)))
     }
@@ -569,6 +586,11 @@ impl<'a> Ctx<'a> {
         Ok(m.ms.saturating_mul(1_000_000).saturating_add(m.nanos as i64).max(0))
     }
     pub fn term(&self, f: &FieldDef, v: &Value) -> Res<Q> {
+        if f.made.is_some() {
+            let is = self.meant(f, v)?;
+            if let Some(Is::Words(w)) = &is { self.mark(f, || Find::Words(w.iter().cloned().collect())) }
+            return is.map_or_else(|| Ok(none()), |is| self.asking(f, is))
+        }
         if let Type::Point { .. } | Type::Shape { .. } = f.ty { return Err(cant(format!("Geometry fields do not support exact searching, use dedicated geometry queries instead: [{}]", f.path))) }
         if let Type::Range(_) = f.ty { return Ok(self.around(f, v)?.map_or_else(none, |f| if self.outside(&f.field) { none() } else { f.query() })) }
         if let Type::Vector(_) = f.ty { return Err(cant(format!("Field [{}] of type [dense_vector] doesn't support term queries", f.path))) }
@@ -592,10 +614,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// The first and last word of an address or a network, such as `10.0.0.0/8`.
-    fn addresses(&self, f: &FieldDef, v: &Value) -> Res<(Term, Term)> {
+    pub fn addresses(&self, f: &FieldDef, v: &Value) -> Res<(Term, Term)> {
         let s = text(v, "term")?;
         let (low, high) = if s.contains('/') { ip::network(&s) } else { ip::parse(&s).map(|a| (a, a)) }.map_err(|e| cant(e.reason))?;
-        let field = self.slot(f)?;
+        let field = self.place_of(f)?;
         Ok((Term::from_field_text(field, &ip::word(low)), Term::from_field_text(field, &ip::word(high))))
     }
 
@@ -606,6 +628,11 @@ impl<'a> Ctx<'a> {
         let values = values.as_array().ok_or_else(|| EsError::parse("[terms] query needs an array of values; Speir doesn't support looking them up in another record"))?;
         if values.is_empty() { return Ok(never()) }
         let Some(f) = self.lookup(name, "terms")? else { return Ok(never()) };
+        if f.made.is_some() {
+            let is: Vec<Is> = values.iter().map(|v| self.meant(&f, v)).collect::<Res<Vec<_>>>()?.into_iter().flatten().collect();
+            self.mark(&f, || Find::Words(is.iter().flat_map(|i| if let Is::Words(w) = i { w.iter().cloned().collect() } else { vec![] }).collect::<BTreeSet<_>>().into_iter().collect()));
+            return Ok(if is.is_empty() { none() } else { constant(self.asking(&f, Is::Some(is))?, boost(o)?) })
+        }
         if f.date().is_some() || f.ty == Type::Ip || f.is_special() { return Ok(constant(any(values.iter().map(|v| self.term(&f, v)).collect::<Res<_>>()?), boost(o)?)) }
         let mut terms = vec![];
         for v in values { terms.extend(self.value_term(&f, v)?) }
@@ -630,7 +657,7 @@ impl<'a> Ctx<'a> {
             (l, u) => {
                 let word = |b: &Bound<Term>| b.as_ref().map(|t| t.value().as_str().unwrap_or_default().to_string());
                 if f.has_words() { self.mark(f, || Find::Between(word(&l), word(&u))) }
-                if self.outside(f) { none() } else if f.date().is_some() && !self.reaches(f, &l, &u)? { never() } else { Box::new(RangeQuery::new(l, u)) }
+                if f.made.is_some() { self.asking(f, Is::between(&l, &u))? } else if self.outside(f) { none() } else if f.date().is_some() && !self.reaches(f, &l, &u)? { never() } else { Box::new(RangeQuery::new(l, u)) }
             }
         }, 1.0))
     }
@@ -649,9 +676,9 @@ impl<'a> Ctx<'a> {
         Ok(false)
     }
     pub fn range_bounds(&self, f: &FieldDef, o: &Opts) -> Res<(Bound<Term>, Bound<Term>)> {
-        let field = self.slot(f)?;
+        let field = self.place_of(f)?;
         if o.contains_key("gt") && o.contains_key("gte") || o.contains_key("lt") && o.contains_key("lte") { return Err(EsError::parse("[range] can't have both [gt] and [gte], or both [lt] and [lte]")) }
-        let formats = match (f.date(), o.get("format")) { _ if f.ty == Type::Ip => vec![], (Some(_), Some(s)) => dates::parse_formats(s.as_str())?, (Some((d, _)), None) => d.to_vec(), (_, Some(_)) => return Err(EsError::parse("[format] only works on date fields")), _ => vec![] };
+        let formats = match (f.date(), o.get("format")) { _ if f.ty == Type::Ip => vec![], (Some(_), Some(s)) => dates::plain(dates::parse_formats(s.as_str())?), (Some((d, _)), None) => d.to_vec(), (_, Some(_)) => return Err(EsError::parse("[format] only works on date fields")), _ => vec![] };
         // Elasticsearch then reads both as milliseconds, and fails on the text.
         if f.date().is_some() && !o.contains_key("format") && ["gt", "gte", "lt", "lte"].iter().filter_map(|k| o.get(*k)).filter(|v| !v.is_null()).map(Value::is_number).collect::<BTreeSet<_>>().len() > 1 {
             return Err(EsError::parse(format!("[range] on [{}] can't mix a number and text", f.path)));
@@ -731,7 +758,16 @@ impl<'a> Ctx<'a> {
         let Some(count) = self.mapping.count_slot(&path) else { return Ok(none()) };
         // Elasticsearch shows these whichever object they're in.
         self.put(|| vec![Mark::Nested(inside.marks.take().unwrap_or_default())]);
-        let q: Q = Box::new(Nested { candidates: candidates.into(), test, count: count.into(), join: if scored { join } else { Join::None } });
+        let slow = test.is_slow();
+        let by = if scored && slow { boost(o)? } else { 1.0 };
+        let nested = Nested { candidates: candidates.into(), test: if by == 1.0 { test } else { test.boosted(by) }, count: count.into(), join: if scored { join } else { Join::None } };
+        if slow {
+            // A boost can make the difference for a lowest score.
+            let first = self.guarded(constant(nested.candidates.box_clone(), 0.0))?;
+            let q: Q = Box::new(Late::new(first, vec![(When::Must, Arc::new(nested))]));
+            return Ok(if scored { q } else { constant(q, 0.0) })
+        }
+        let q: Q = Box::new(nested);
         // Alone in a [filter], leave it as it is, so that it can be narrowed down.
         Ok(if self.unscored.get() { q } else if scored { boosted(q, boost(o)?) } else { constant(q, 0.0) })
     }
@@ -918,6 +954,43 @@ impl<'a> Ctx<'a> {
                 if clauses.len() > 1 { clauses.remove(0); }
                 Ok((Box::new(BooleanQuery::new(clauses)), Test::Every(tests)))
             }
+            "script" => {
+                let (tried, o) = self.script_of(body)?;
+                Ok((all(), worth(Test::Late(Box::new(Test::Always), Asked { by: Arc::new(tried), decides: true, least: None, boost: 1.0, inside: false, failed: self.failed.clone() }), o)?))
+            }
+            "script_score" => {
+                let (tried, least, o) = self.script_score_of(body)?;
+                let before = self.unscored.replace(self.unscored.get() && least.is_none() || !tried.scored());
+                let first = self.object_test(&o["query"], 1.0);
+                self.unscored.set(before);
+                let (q, first) = first?;
+                if self.unscored.get() && least.is_none() { return Ok((q, first)) }
+                Ok((q, Test::Late(Box::new(first), Asked { by: Arc::new(tried), decides: false, least, boost: times * boost(o)?, inside: false, failed: self.failed.clone() })))
+            }
+            "function_score" => {
+                let (o, least) = self.functions_of(body)?;
+                let before = self.unscored.replace(self.unscored.get() && least.is_none());
+                let first = self.object_test(o.get("query").unwrap_or(&json!({"match_all": {}})), 1.0);
+                self.unscored.set(before);
+                let ((q, first), by) = (first?, self.scores(o)?);
+                if self.unscored.get() && least.is_none() { return Ok((q, first)) }
+                Ok((q, Test::Late(Box::new(first), Asked { by, decides: false, least, boost: times * boost(o)?, inside: true, failed: self.failed.clone() })))
+            }
+            "boosting" => {
+                let (o, positive, by) = self.boosting_of(body)?;
+                let (q, first) = self.object_test(positive, 1.0)?;
+                if self.unscored.get() { return Ok((q, first)) }
+                Ok((q, Test::Late(Box::new(first), Asked { by, decides: false, least: None, boost: times * boost(o)?, inside: true, failed: self.failed.clone() })))
+            }
+            "dis_max" => {
+                let o = object(body, name)?;
+                check(o, name, &["queries", "tie_breaker"])?;
+                let tie = o.get("tie_breaker").map_or(Ok(0.0), |v| v.as_f64().ok_or_else(|| EsError::parse("[tie_breaker] must be a number")))? as f32;
+                let times = times * boost(o)?;
+                let (qs, tests): (Vec<Q>, Vec<Test>) = match o.get("queries") { Some(Value::Array(a)) => a.iter().map(|q| self.object_test(q, times)).collect::<Res<Vec<_>>>()?, Some(one) => vec![self.object_test(one, times)?], None => return Err(EsError::parse("[dis_max] requires 'queries' field with at least one clause")) }.into_iter().unzip();
+                if qs.is_empty() { return never() }
+                Ok((any(qs), Test::Best(tests, tie)))
+            }
             place if PLACES.contains(&place) => Ok(looking(self.place(name, body)?, 1.0)),
             w if WEIGHTS.contains(&w) => Ok(looking(self.weighing(name, body)?.map(Weighing::found), 1.0)),
             "knn" => Ok(looking(self.knn(body)?, 1.0)),
@@ -936,6 +1009,13 @@ impl<'a> Ctx<'a> {
         let rule = self.interval_rule(&f, &Value::Object(o))?;
         self.mark(&f, || Find::Rule(rule.clone()));
         if self.outside(&f) { return Ok(none()) }
+        // A script is only to be asked about records that are looked for.
+        if rule.has_script() {
+            let first = Intervals { rule: rule.without_scripts(), within: None, scored: false };
+            let scored = !self.unscored.get();
+            let q: Q = Box::new(Late::new(self.guarded(constant(Box::new(first), 0.0))?, vec![(When::Must, Arc::new(Intervals { rule, within: None, scored }))]));
+            return Ok(if scored { boosted(q, boost) } else { constant(q, 0.0) })
+        }
         if self.unscored.get() {
             if let Some(words) = rule.any_word() { return Ok(any(words.into_iter().map(|t| Box::new(TermQuery::new(t, IndexRecordOption::Basic)) as Q).collect())) }
             return Ok(Box::new(Intervals { rule, within: None, scored: false }));
@@ -951,9 +1031,9 @@ impl<'a> Ctx<'a> {
         let ordered = rule.get("ordered").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[ordered] must be true or false")))?;
         let list = || -> Res<Vec<Rule>> { rule.get("intervals").and_then(Value::as_array).ok_or_else(|| EsError::parse(format!("[{name}] needs a list of [intervals]")))?.iter().map(|r| self.interval_rule(f, r)).collect() };
         let together = |rules: Vec<Rule>| Rule::all(rules, ordered, max_gaps).map_err(EsError::unsupported);
-        match name.as_str() {
+        let found = match name.as_str() {
             "match" => {
-                check(rule, "intervals", &["query", "max_gaps", "ordered", "analyzer", "use_field"])?;
+                check(rule, "intervals", &["query", "max_gaps", "ordered", "analyzer", "use_field", "filter"])?;
                 let other = match rule.get("use_field") {
                     None => None,
                     Some(n) => { let n = text(n, "intervals")?; Some(self.lookup(&n, "intervals")?.filter(|f| f.path == n).ok_or_else(|| EsError::unsupported(format!("[use_field] with [{n}], which isn't a field of its own")))?) }
@@ -976,18 +1056,32 @@ impl<'a> Ctx<'a> {
                     places.iter().map(|(_, words)| if let [one] = words.as_slice() { word(one) } else { Rule::any(words.iter().map(word).collect()) }).collect()
                 };
                 let found = together(rules)?;
-                Ok(if rule.contains_key("use_field") { Rule::Field(Box::new(found)) } else { found })
+                if rule.contains_key("use_field") { Rule::Field(Box::new(found)) } else { found }
             }
             "any_of" => {
-                check(rule, "intervals", &["intervals"])?;
-                Ok(Rule::any(list()?))
+                check(rule, "intervals", &["intervals", "filter"])?;
+                Rule::any(list()?)
             }
             "all_of" => {
-                check(rule, "intervals", &["intervals", "max_gaps", "ordered"])?;
-                together(list()?)
+                check(rule, "intervals", &["intervals", "max_gaps", "ordered", "filter"])?;
+                together(list()?)?
             }
-            other => Err(EsError::parse(format!("Speir doesn't support [{other}] in [intervals]; it has match, any_of and all_of"))),
-        }
+            other => return Err(EsError::parse(format!("Speir doesn't support [{other}] in [intervals]; it has match, any_of and all_of"))),
+        };
+        let Some(filter) = rule.get("filter") else { return Ok(found) };
+        let filter = filter.as_object().ok_or_else(|| EsError::new(400, "x_content_parse_exception", format!("[{name}] filter doesn't support values of type: {}", token(filter))))?;
+        let mut each = filter.iter();
+        let (Some((how, other)), None) = (each.next(), each.next()) else { return Err(EsError::parse(if filter.is_empty() { "Expected [FIELD_NAME] but got [END_OBJECT]" } else { "Expected [END_OBJECT] but got [FIELD_NAME]" })) };
+        let by = if how == "script" {
+            if !other.is_object() { return Err(EsError::new(400, "x_content_parse_exception", format!("[script] Expected START_OBJECT but was: {}", token(other)))) }
+            Sieve::Script(Arc::new(self.tried(other, Context::Interval, false)?))
+        } else {
+            let not = how.strip_prefix("not_");
+            let at = match not.unwrap_or(how) { "containing" => Where::Inside, "contained_by" => Where::Around, "overlapping" => Where::Over, "before" if not.is_none() => Where::After, "after" if not.is_none() => Where::Before, _ => return Err(cant(format!("Unknown filter type [{how}]"))) };
+            let other = Box::new(self.interval_rule(f, other)?);
+            if not.is_some() { Sieve::HasNot(at, other) } else { Sieve::Has(at, other) }
+        };
+        found.only(by).map_err(EsError::unsupported)
     }
 
     fn bool(&self, body: &Value) -> Res<Q> {
@@ -1017,13 +1111,21 @@ impl<'a> Ctx<'a> {
         let filters = must.len()..must.len() + filter.len();
         if min > should.len() { self.each(&none(), parts, min, filters); return Ok(none()) }
         if !required && should.is_empty() { parts.push((Occur::Must, vec![Mark::Other(all().into())])) }
+        // What takes long to tell, or may fail, is only asked of records that match the rest.
+        let mut late: Vec<(When, Arc<dyn Check>)> = vec![];
+        let mut hold = |when: When, all: Vec<Q>| -> Vec<Q> { all.into_iter().filter_map(|q| match q.downcast::<Late>() { Ok(l) => { late.push((when, Arc::new(*l) as Arc<dyn Check>)); None } Err(q) => Some(q) }).collect() };
+        let (must, must_not) = (hold(When::Must, must), hold(When::Not, must_not));
+        let filter = hold(When::Must, filter.into_iter().map(|q| if q.is::<Late>() { constant(q, 0.0) } else { q }).collect());
+        let should = if required && min == 0 { hold(When::Maybe, should) } else { should };
+        let required = !must.is_empty() || !filter.is_empty();
         let mut clauses: Vec<(Occur, Q)> = must.into_iter().map(|q| (Occur::Must, q)).collect();
         clauses.extend(narrowed(filter).into_iter().map(|q| (Occur::Must, constant(q, 0.0))));
         clauses.extend(should.into_iter().map(|q| (Occur::Should, q)));
         clauses.extend(must_not.into_iter().map(|q| (Occur::MustNot, q)));
         // Nothing required: start from every record.
         if !required && min == 0 { clauses.push((Occur::Must, constant(all(), 0.0))) }
-        let q: Q = Box::new(BooleanQuery::with_minimum_required_clauses(clauses, min));
+        let mut q: Q = Box::new(BooleanQuery::with_minimum_required_clauses(clauses, min));
+        if !late.is_empty() { q = Box::new(Late::new(q, late)) }
         self.each(&q, parts, min, filters);
         Ok(boosted(q, boost(o)?))
     }
@@ -1104,9 +1206,13 @@ impl<'a> Ctx<'a> {
 
     /// The word and every indexed word within the allowed number of typos, ranked closest first.
     pub fn fuzzy_word(&self, f: &FieldDef, word: &str, fz: &Fuzzy) -> Res<Q> {
-        let field = self.slot(f)?;
+        let field = self.place_of(f)?;
         let edits = fz.edits_for(word);
         self.mark(f, || Find::Near { word: word.into(), edits, prefix: fz.prefix, transpositions: fz.transpositions });
+        if f.made.is_some() {
+            let (start, dfa): (String, _) = (word.chars().take(fz.prefix).collect(), LevenshteinAutomatonBuilder::new(edits, fz.transpositions).build_dfa(word));
+            return self.asking(f, Is::Like(Arc::new(move |w| w.starts_with(&start) && matches!(dfa.eval(w), Distance::Exact(_))), format!("near {word}")))
+        }
         if self.outside(f) { return Ok(none()) }
         if edits == 0 { return self.unmarked(|| self.word(f, word)) }
         let one = |t: &str| self.counted(f, vec![Term::from_field_text(field, t)]);
@@ -1266,6 +1372,7 @@ impl<'a> Ctx<'a> {
             "most_fields" => best_of(each(&|f| self.match_field(f, o))?, tie.unwrap_or(1.0)),
             "phrase" => best_of(each(&|f| self.phrase(f, o, false))?, tie.unwrap_or(0.0)),
             "phrase_prefix" => best_of(each(&|f| self.phrase(f, o, true))?, tie.unwrap_or(0.0)),
+            "bool_prefix" if fields.iter().any(|(f, _)| f.made.is_some()) => return Err(EsError::unsupported("[multi_match] type [bool_prefix] on a runtime field")),
             "bool_prefix" => best_of(each(&|f| self.bool_prefix(f, o))?, tie.unwrap_or(1.0)),
             "cross_fields" => self.cross_fields(&fields, o)?,
             other => return Err(EsError::parse(format!("Speir doesn't support [multi_match] type [{other}]"))),

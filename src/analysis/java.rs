@@ -2,12 +2,13 @@
 //! at more line breaks, and `$` also matches before the last one.
 use crate::error::{EsError, Res};
 use fancy_regex::{Captures, Regex, RegexBuilder};
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Default)]
 struct Flags { any_case: bool, dot_all: bool, lines: bool, spaced: bool }
 
 #[derive(Clone)]
-pub struct Pattern { regex: Regex, pub groups: usize }
+pub struct Pattern { regex: Regex, pub groups: usize, plain: String, all: Arc<OnceLock<Option<Regex>>> }
 impl Pattern {
     /// `flags` are names with `|` between them.
     pub fn new(pattern: &str, flags: &str) -> Res<Self> { Self::build(pattern, flags, false) }
@@ -28,8 +29,9 @@ impl Pattern {
         }
         let mut p = Parser { rest: pattern.chars().collect(), at: 0, out: String::new(), pattern };
         if literal { for c in pattern.chars() { p.letter(c, f) } } else { p.group(f, true)? }
-        let regex = RegexBuilder::new(&if whole { format!("\\A(?:{})\\z", p.out) } else { p.out }).build().map_err(|e| EsError::bad(format!("[{pattern}] isn't a regular expression Speir can read: {e}")))?;
-        Ok(Pattern { groups: regex.captures_len() - 1, regex })
+        let plain = p.out;
+        let regex = RegexBuilder::new(&if whole { format!("\\A(?:{plain})\\z") } else { plain.clone() }).build().map_err(|e| EsError::bad(format!("[{pattern}] isn't a regular expression Speir can read: {e}")))?;
+        Ok(Pattern { groups: regex.captures_len() - 1, regex, plain, all: Default::default() })
     }
     /// Every match in turn. After one that is empty the search goes on a letter further, as in Java.
     pub fn each<'t>(&self, text: &'t str, mut f: impl FnMut(&Captures<'t, str>)) {
@@ -41,7 +43,20 @@ impl Pattern {
         }
     }
     pub fn has(&self, text: &str) -> bool { self.regex.is_match(text).unwrap_or(false) }
+    /// Whether it matches all of a text, or what each group has of it then.
+    pub fn all(&self, text: &str) -> bool { self.groups_of_all(text).is_some() }
+    pub fn groups_of_all(&self, text: &str) -> Option<Groups> {
+        let all = self.all.get_or_init(|| RegexBuilder::new(&format!("\\A(?:{})\\z", self.plain)).build().ok()).as_ref()?;
+        all.captures(text).ok().flatten().map(|m| places(&m))
+    }
+    /// The first match from a place on, as the places of its groups.
+    pub fn groups_from(&self, text: &str, at: usize) -> Option<Groups> { if at > text.len() { return None } self.regex.captures_from_pos(text, at).ok().flatten().map(|m| places(&m)) }
+    pub fn group_named(&self, name: &str) -> Option<usize> { self.regex.capture_names().position(|n| n == Some(name)) }
 }
+
+/// Where each group of a match is: the first is all of it.
+pub type Groups = Vec<Option<(usize, usize)>>;
+fn places(m: &Captures<str>) -> Groups { (0..m.len()).map(|i| m.get(i).map(|g| (g.start(), g.end()))).collect() }
 
 /// What a match is replaced with: `$1` and `${name}` are groups, a backslash makes the next character plain.
 #[derive(Clone)]

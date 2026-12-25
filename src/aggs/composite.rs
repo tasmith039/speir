@@ -165,7 +165,7 @@ impl Agg<'_> {
         let only = |v: &'b Value| v.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()).ok_or_else(bad);
         let (name, def) = only(one)?;
         let (kind, body) = only(def)?;
-        let of = Agg { over: self.over, name: self.name, kind: match kind.as_str() { "terms" => "terms", "histogram" => "histogram", "date_histogram" => "date_histogram", "geotile_grid" => "geotile_grid", _ => return Err(EsError::parse(format!("invalid source type: {kind}"))) }, body, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), says: Cell::new("") };
+        let of = Agg { over: self.over, name: self.name, kind: match kind.as_str() { "terms" => "terms", "histogram" => "histogram", "date_histogram" => "date_histogram", "geotile_grid" => "geotile_grid", _ => return Err(EsError::parse(format!("invalid source type: {kind}"))) }, body, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), moment: self.moment, gap: Cell::new(false), says: Cell::new("") };
         const ANY: [&str; 6] = ["field", "missing_bucket", "missing_order", "order", "script", "value_type"];
         let o = body.as_object().ok_or_else(bad)?;
         let more: &[&str] = match of.kind { "histogram" => &["interval"], "date_histogram" => &["calendar_interval", "fixed_interval", "format", "time_zone", "offset"], "geotile_grid" => &["precision", "bounds"], _ => &[] };
@@ -177,7 +177,7 @@ impl Agg<'_> {
         let w = if ["terms", "geotile_grid"].contains(&of.kind) { of.fields(body)? } else { of.number_fields(body)? };
         if let Some(f) = w.fields.iter().flatten().find(|f| matches!(f.ty, Type::Range(_))) && of.kind != "terms" { return Err(of.wrong(f)) }
         let family = of.family(&w)?;
-        if w.fields.iter().flatten().any(|f| (f.kind() == crate::mapping::Kind::Float) != (family == Family::Float)) { return Err(EsError::unsupported(format!("[composite] on [{}], which has whole numbers in one index and fractions in another", body["field"].as_str().unwrap_or_default()))) }
+        if w.worked.is_none() && w.fields.iter().flatten().any(|f| (f.kind() == crate::mapping::Kind::Float) != (family == Family::Float)) { return Err(EsError::unsupported(format!("[composite] on [{}], which has whole numbers in one index and fractions in another", body["field"].as_str().unwrap_or_default()))) }
         let what = match of.kind {
             "terms" => What::Terms,
             "geotile_grid" => What::Tiles(Arc::new(Cells::parse(true, body)?)),
@@ -186,6 +186,8 @@ impl Agg<'_> {
         };
         let shown = if w.fields.iter().flatten().any(|f| f.ty == Type::Bool) { Some(Shown::Bool) } else if o.get("format").is_some_and(|f| !f.is_null()) { of.shown(&w, values::Lead::FirstMapped)? } else { None };
         let mut cols = of.columns(&w)?;
+        // Elasticsearch counts the record as often as that, and what's inside too.
+        for (col, docs) in cols.iter().zip(self.docs) { if let Col::Text(c) = &*col.col && c.again && docs.iter().any(|d| { let mut before = None; c.of(d).any(|o| before.replace(o) == Some(o)) }) { return Err(EsError::unsupported(format!("[composite] of a script that gives the same word twice, in [{name}]"))) } }
         if let What::Tiles(cells) = &what { cols = cells.columns(cols) }
         Ok(Source { name, cols, family, what, desc, without: wanted.then_some(place), shown, fields: w.fields })
     }

@@ -35,7 +35,8 @@ impl Decimal {
         let first = part(&mut at, pattern)?;
         let negative = match at.next() { None => None, Some(_) => { let n = part(&mut at, pattern)?; if at.next().is_some() { return Err(bad()) } Some((n.before, n.after)) } };
         let Part { before, after, digits, times } = first;
-        if digits.is_empty() && before.is_empty() { return Err(EsError::unsupported("an empty number [format]")) }
+        // Without anything in it, it's as many digits as it takes, in groups of three.
+        if pattern.is_empty() { return Ok(Decimal { before, after, negative: None, whole: 0, least: 0, most: usize::MAX, point: false, group: 3, times }) }
         if digits.contains('E') { return Err(EsError::unsupported(format!("[E] in the number format [{pattern}]"))) }
         let (whole, fraction) = digits.split_once('.').map_or((digits.as_str(), None), |(w, f)| (w, Some(f)));
         let fraction = fraction.unwrap_or_default();
@@ -52,11 +53,20 @@ impl Decimal {
     pub fn show(&self, v: f64) -> String {
         if v.is_nan() { return "NaN".into() }
         let v = v * self.times;
-        let (negative, v) = (v.is_sign_negative(), v.abs());
-        let number = if v.is_infinite() { "∞".into() } else {
-            let text = format!("{v:.*}", self.most);
+        let text = if v.is_infinite() { None } else {
+            // Java has no more digits than it takes to tell the number from others.
+            let short = v.abs().to_string();
+            Some(if short.split_once('.').map_or(0, |(_, f)| f.len()) <= self.most { short } else { format!("{:.*}", self.most, v.abs()) })
+        };
+        self.dressed(text, v.is_sign_negative())
+    }
+    /// A whole number, with all of its digits.
+    pub fn show_whole(&self, n: i64) -> String { self.dressed(Some((i128::from(n).abs() * self.times as i128).to_string()), n < 0) }
+    /// The digits of a number, or none for infinity, with everything around them.
+    fn dressed(&self, text: Option<String>, negative: bool) -> String {
+        let number = if let Some(text) = text {
             let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-            let fraction = &fraction[..fraction.trim_end_matches('0').len().max(self.least)];
+            let fraction = format!("{:0<1$}", fraction.trim_end_matches('0'), self.least);
             let mut whole = format!("{:0>1$}", whole.trim_start_matches('0'), self.whole);
             if whole.is_empty() && fraction.is_empty() { whole = "0".into() }
             if self.group > 0 {
@@ -64,7 +74,7 @@ impl Decimal {
                 whole = whole.char_indices().flat_map(|(i, c)| ((i > 0 && (n - i) % self.group == 0).then_some(',')).into_iter().chain([c])).collect();
             }
             if fraction.is_empty() && !self.point { whole } else { format!("{whole}.{fraction}") }
-        };
+        } else { "∞".into() };
         match (&self.negative, negative) {
             (_, false) => format!("{}{number}{}", self.before, self.after),
             (None, true) => format!("-{}{number}{}", self.before, self.after),
@@ -105,7 +115,7 @@ mod tests {
         for (v, text) in [(0.0, "0.0"), (-0.0, "-0.0"), (1.0, "1.0"), (-12.5, "-12.5"), (0.001, "0.001"), (0.00099, "9.9E-4"), (9999999.0, "9999999.0"), (1e7, "1.0E7"), (12345678.9, "1.23456789E7"), (1e23, "1.0E23"), (1e-300, "1.0E-300"), (100.0, "100.0"), (0.012, "0.012"), (164.208526611328125, "164.20852661132812"), (f64::NEG_INFINITY, "-Infinity")] { assert_eq!(java_number(v), text) }
         for (v, text) in [(1.4999999f32, "1.4999999"), (3.4028235e38, "3.4028235E38"), (2.0, "2.0"), (441489.125, "441489.12")] { assert_eq!(java_single(v), text) }
         for (pattern, v, text) in [("#,##0.00", 1390.9, "1,390.90"), ("0.0%", 1390.9, "139090.0%"), ("abc", 1390.9, "abc1391"), ("$#", 355.0, "$355"), ("$#", -355.0, "-$355"), ("0.0", 0.25, "0.2"), ("0.0", 0.35, "0.3"), ("#.##", 0.5, "0.5"), ("#", 0.0, "0"), (".##", 0.5, ".5"),
-            ("000.0", 5.0, "005.0"), ("0.##;(0.##)", -2.5, "(2.5)"), ("#,###", 1234567.0, "1,234,567"), ("0.###", 2.0, "2"), ("'#'0", 3.0, "#3"), ("#.", 618.41, "618."), ("0.0", 1e15, "1000000000000000.0")] {
+            ("000.0", 5.0, "005.0"), ("0.##;(0.##)", -2.5, "(2.5)"), ("#,###", 1234567.0, "1,234,567"), ("0.###", 2.0, "2"), ("'#'0", 3.0, "#3"), ("#.", 618.41, "618."), ("0.0", 1e15, "1000000000000000.0"), ("", 1234.5678, "1,234.5678"), ("", -0.25, "-.25"), ("0.000000000000000000000", 0.1, "0.100000000000000000000"), ("0.0", 0.05, "0.1"), ("0.0", 0.15, "0.1")] {
             assert_eq!(Decimal::parse(pattern).unwrap().show(v), text, "{pattern} {v}");
         }
         assert!(Decimal::parse("0.0E0").is_err() && Decimal::parse("0#").is_err() && Decimal::parse("'0").is_err());

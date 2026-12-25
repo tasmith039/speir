@@ -3,10 +3,13 @@
 //! Elasticsearch stores each object as a hidden record. Here a field inside a nested object is a normal field with a
 //! companion that says which object each value came from. The index first finds records that meet every condition
 //! somewhere, then each of those is checked object by object.
+use crate::error::Res;
+use crate::late;
 use crate::look::{Look, See};
+use crate::score::Failed;
 use std::collections::HashMap;
 use std::ops::Bound;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tantivy::index::SegmentId;
 use tantivy::columnar::{Column, StrColumn, TermOrdHit};
 use tantivy::query::{EnableScoring, Explanation, Query, Scorer, Weight};
@@ -44,17 +47,35 @@ pub enum Test {
     Look(Arc<dyn Look>, String, f32),
     /// Whether it's in one of these records.
     Record(Among),
+    /// Any of these, which scores as the best one, and so much of what the others score.
+    Best(Vec<Test>, f32),
+    /// Those that pass a test, as far as something agrees that has to look at each of them and may fail, such as a script.
+    Late(Box<Test>, Asked),
 }
+/// Something that's asked about objects last.
+#[derive(Clone, Debug)]
+pub struct Asked { pub by: Arc<dyn late::Check>, /** Whether it says which ones pass, or only what they score. */ pub decides: bool, pub least: Option<f32>, pub boost: f32, /** Whether the boost is for the score it works with, rather than the one it gives. */ pub inside: bool, pub failed: Failed }
 
 impl Test {
     /// The same test, where what's looked at scores so many times as much.
     pub fn times(&self, more: f32) -> Test {
         match self { Test::Look(look, objects, n) => Test::Look(look.clone(), objects.clone(), n * more), Test::Every(t) => Test::Every(t.iter().map(|t| t.times(more)).collect()), t => t.clone() }
     }
+    /// The same test, with so many times the score.
+    pub fn boosted(&self, by: f32) -> Test {
+        let all = |t: &[Test]| t.iter().map(|t| t.boosted(by)).collect();
+        match self { Test::Look(look, objects, n) => Test::Look(look.clone(), objects.clone(), n * by), Test::Every(t) => Test::Every(all(t)), Test::AtLeast(n, t) => Test::AtLeast(*n, all(t)), Test::Best(t, tie) => Test::Best(all(t), *tie), Test::Worth(t, s) => Test::Worth(t.clone(), s * by), Test::Late(t, a) => Test::Late(t.clone(), Asked { boost: a.boost * by, ..a.clone() }), t => t.clone() }
+    }
+    /// What says that something in it went wrong, if anything can.
+    fn failed(&self) -> Option<&Failed> {
+        match self { Test::Late(_, a) => Some(&a.failed), Test::Every(t) | Test::AtLeast(_, t) | Test::Best(t, _) => t.iter().find_map(Test::failed), Test::Not(t) | Test::Worth(t, _) => t.failed(), _ => None }
+    }
+    /// Whether it's better asked last.
+    pub fn is_slow(&self) -> bool { self.failed().is_some() }
     /// The same test, for showing which objects are like what was asked for: see `Look::wide`.
     pub fn wide(&self) -> Test {
         let all = |t: &[Test]| t.iter().map(Test::wide).collect();
-        match self { Test::Look(look, _, more) if let Some(t) = look.wide() => t.times(*more), Test::Every(t) => Test::Every(all(t)), Test::AtLeast(n, t) => Test::AtLeast(*n, all(t)), Test::Worth(t, s) => Test::Worth(Box::new(t.wide()), *s), t => t.clone() }
+        match self { Test::Look(look, _, more) if let Some(t) = look.wide() => t.times(*more), Test::Every(t) => Test::Every(all(t)), Test::AtLeast(n, t) => Test::AtLeast(*n, all(t)), Test::Best(t, tie) => Test::Best(all(t), *tie), Test::Worth(t, s) => Test::Worth(Box::new(t.wide()), *s), Test::Late(t, a) => Test::Late(Box::new(t.wide()), a.clone()), t => t.clone() }
     }
 }
 
@@ -70,6 +91,11 @@ impl Query for Nested {
         Ok(Box::new(NestedWeight { candidates: self.candidates.weight(off)?, query: self.clone() }))
     }
 }
+/// For tests that may fail, which are only to be asked about records that match everything else.
+impl late::Check for Nested { fn weight(&self, _: EnableScoring<'_>) -> tantivy::Result<Box<dyn late::Ready>> { Ok(Box::new(self.clone())) } }
+impl late::Ready for Nested { fn open(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn late::Tell>> { Ok(Box::new(NestedTell { objects: Objects::open(&self.test, Some(&self.count), reader)?, join: self.join, boost })) } }
+struct NestedTell { objects: Objects, join: Join, boost: f32 }
+impl late::Tell for NestedTell { fn tell(&mut self, doc: DocId, _: &mut dyn FnMut() -> Score) -> Option<f64> { if self.join == Join::None { return self.objects.any(doc).then_some(1.0) } self.objects.joined(doc, self.join, self.boost).map(f64::from) } }
 struct NestedWeight { candidates: Box<dyn Weight>, query: Nested }
 impl Weight for NestedWeight {
     fn scorer(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Scorer>> {
@@ -85,13 +111,27 @@ impl Weight for NestedWeight {
 }
 
 /// The objects in one segment that pass a test.
-pub struct Objects { check: Check, count: Option<Column<i64>> }
+pub struct Objects { check: Check, count: Option<Column<i64>>, failed: Option<Failed> }
 impl Objects {
-    pub fn open(test: &Test, count: Option<&str>, reader: &SegmentReader) -> tantivy::Result<Self> { Ok(Objects { check: Check::open(test, reader)?, count: count.map(|c| reader.fast_fields().column_opt(c)).transpose()?.flatten() }) }
+    pub fn open(test: &Test, count: Option<&str>, reader: &SegmentReader) -> tantivy::Result<Self> { Ok(Objects { failed: test.failed().cloned(), check: Check::open(test, reader)?, count: count.map(|c| reader.fast_fields().column_opt(c)).transpose()?.flatten() }) }
     fn all(&self, doc: DocId) -> std::ops::Range<i64> { 0..self.count.as_ref().and_then(|c| c.first(doc)).unwrap_or(0) }
     pub fn any(&self, doc: DocId) -> bool { self.all(doc).any(|object| self.check.passes(doc, object)) }
     /// A record's objects that pass, and what each scores.
     pub fn of(&self, doc: DocId) -> impl Iterator<Item = (i64, f32)> + '_ { self.all(doc).filter_map(move |object| Some((object, self.score(doc, object)?))) }
+    /// What a record scores, if it has an object that passes.
+    fn joined(&self, doc: DocId, join: Join, boost: f32) -> Option<f32> {
+        let (mut n, mut all) = (0u32, 0.0f64);
+        for object in self.all(doc) {
+            // Each part of the query gets the boost, as that's where Lucene rounds.
+            let Some(s) = self.check.score(doc, object, boost) else { continue };
+            let s = s as f32 as f64;
+            all = match join { _ if n == 0 => s, Join::Max => all.max(s), Join::Min => all.min(s), _ => all + s };
+            n += 1;
+        }
+        (n > 0).then(|| (if join == Join::Avg { all / n as f64 } else { all }) as f32)
+    }
+    /// What went wrong with one of them, once they've been looked at.
+    pub fn check(&self) -> Res<()> { self.failed.as_ref().map_or(Ok(()), crate::score::Failed::check) }
     pub fn score(&self, doc: DocId, object: i64) -> Option<f32> { self.check.score(doc, object, 1.0).map(|s| s as f32) }
 }
 
@@ -115,15 +155,7 @@ impl DocSet for NestedScorer {
 impl Scorer for NestedScorer {
     fn score(&mut self) -> Score {
         if self.join == Join::None { return 1.0 }
-        let (doc, mut n, mut all) = (self.doc(), 0u32, 0.0f64);
-        for object in self.objects.all(doc) {
-            // Each part of the query gets the boost, as that's where Lucene rounds.
-            let Some(s) = self.objects.check.score(doc, object, self.boost) else { continue };
-            let s = s as f32 as f64;
-            all = match self.join { _ if n == 0 => s, Join::Max => all.max(s), Join::Min => all.min(s), _ => all + s };
-            n += 1;
-        }
-        (if self.join == Join::Avg { all / n.max(1) as f64 } else { all }) as f32
+        self.objects.joined(self.doc(), self.join, self.boost).unwrap_or(0.0)
     }
 }
 
@@ -142,6 +174,8 @@ enum Check {
     Worth(Box<Check>, f32),
     Look(Box<dyn See>, Column<i64>, f32),
     Record(Among, SegmentId),
+    Best(Vec<Check>, f32),
+    Late(Box<Check>, Mutex<Box<dyn late::Tell>>, Asked),
 }
 fn within<T: PartialOrd>(v: T, ranges: &[(Bound<T>, Bound<T>)]) -> bool {
     ranges.iter().any(|(low, high)| (match low { Bound::Included(x) => v >= *x, Bound::Excluded(x) => v > *x, Bound::Unbounded => true }) && (match high { Bound::Included(x) => v <= *x, Bound::Excluded(x) => v < *x, Bound::Unbounded => true }))
@@ -179,7 +213,10 @@ impl Check {
             }
             Test::Ints(place, ranges) => match (fast.column_opt(&place.values)?, fast.column_opt(&place.objects)?) { (Some(v), Some(o)) => Check::Ints(v, o, ranges.clone()), _ => Check::Never },
             Test::Floats(place, ranges) => match (fast.column_opt(&place.values)?, fast.column_opt(&place.objects)?) { (Some(v), Some(o)) => Check::Floats(v, o, ranges.clone()), _ => Check::Never },
-            Test::Every(t) => Check::Every(all(t)?),
+            // Those that take long are asked last, about what's left.
+            Test::Every(t) => { let mut t: Vec<&Test> = t.iter().collect(); t.sort_by_key(|t| t.is_slow()); Check::Every(t.into_iter().map(|t| Check::open(t, reader)).collect::<tantivy::Result<_>>()?) }
+            Test::Best(t, tie) => Check::Best(all(t)?, *tie),
+            Test::Late(t, a) => Check::Late(Box::new(Check::open(t, reader)?), Mutex::new(a.by.weight(EnableScoring::disabled_from_schema(reader.schema()))?.open(reader, 1.0)?), a.clone()),
             Test::AtLeast(n, t) => Check::AtLeast(*n, all(t)?),
             Test::Not(t) => Check::Not(Box::new(Check::open(t, reader)?)),
             Test::Look(look, objects, times) => match (look.open(reader)?, fast.column_opt(objects)?) { (Some(see), Some(o)) => Check::Look(see, o, *times), _ => Check::Never },
@@ -197,7 +234,10 @@ impl Check {
             Check::Ints(values, objects, ranges) => has(values, objects, doc, object, |v| within(v, ranges)),
             Check::Floats(values, objects, ranges) => has(values, objects, doc, object, |v| within(v, ranges)),
             Check::Every(c) => c.iter().all(|c| c.passes(doc, object)),
-            Check::AtLeast(n, c) => c.iter().filter(|c| c.passes(doc, object)).count() >= *n,
+            Check::Best(c, _) => c.iter().any(|c| c.passes(doc, object)),
+            Check::Late(first, _, a) if !a.decides && a.least.is_none() => first.passes(doc, object),
+            Check::Late(..) => self.score(doc, object, 1.0).is_some(),
+            Check::AtLeast(n, c) => *n == 0 || c.iter().filter(|c| c.passes(doc, object)).count() >= *n,
             Check::Not(c) => !c.passes(doc, object),
             Check::Worth(c, _) => c.passes(doc, object),
             Check::Look(..) => self.seen(doc, object).is_some(),
@@ -210,6 +250,16 @@ impl Check {
         match self {
             Check::Every(c) => c.iter().map(|c| c.score(doc, object, boost)).sum(),
             Check::AtLeast(n, c) => { let found: Vec<f64> = c.iter().filter_map(|c| c.score(doc, object, boost)).collect(); (found.len() >= *n).then(|| found.iter().sum()) }
+            Check::Best(c, tie) => { let found: Vec<f64> = c.iter().filter_map(|c| c.score(doc, object, boost)).collect(); let most = found.iter().copied().reduce(f64::max)?; Some(most + (found.iter().sum::<f64>() - most) * f64::from(*tie)) }
+            // (Only objects have a number: nothing is asked about what's no object.)
+            Check::Late(first, by, a) => {
+                let by_all = a.boost * boost;
+                let before = first.score(doc, object, if a.inside { by_all } else { 1.0 }).filter(|_| object >= 0 && a.failed.get().is_none())? as f32;
+                let mut by = by.lock().expect("nothing panics with it");
+                by.about(object);
+                let s = by.tell(doc, &mut || before)? as f32 * if a.inside { 1.0 } else { by_all };
+                (a.failed.get().is_none() && a.least.is_none_or(|l| s >= l)).then_some(f64::from(s))
+            }
             Check::Worth(c, score) => c.passes(doc, object).then_some((*score * boost) as f64),
             Check::Look(_, _, times) => self.seen(doc, object).map(|s| f64::from((f64::from(*times * boost) * s) as f32)),
             other => other.passes(doc, object).then_some(0.0),

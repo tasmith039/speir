@@ -152,11 +152,12 @@ impl Ctx<'_> {
     }
     /// For a condition on records, whatever it's in: it has nothing to do with scores, hits to show or nested objects.
     fn plain(&self, only: bool) -> Ctx<'_> {
-        let mut c = Ctx::new(self.index, self.mapping, self.searcher, self.only.filter(|_| only));
+        // (What limits them isn't about the runtime fields of the request.)
+        let mut c = Ctx::new(self.index, if only { self.mapping } else { self.mapping.plain() }, self.searcher, self.only.filter(|_| only));
         c.now = self.now;
         c.unscored.set(true);
         c.filter.set(true);
-        c.failed = self.failed.clone();
+        c.failed = if only || self.only.is_none() { self.failed.clone() } else { self.failed.secret() };
         if only { c.around = self.around.clone() }
         c
     }
@@ -229,7 +230,7 @@ impl Ctx<'_> {
         let every = |v: Option<&Value>| -> Res<Vec<Test>> { match v { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.object_filter(q, path)).collect(), Some(one) => Ok(vec![self.object_filter(one, path)?]) } };
         match self.about(q, path) {
             (false, _) => { let q = self.query(q)?; Ok(Test::Record(Among::new(self.searcher, &matching(self.searcher, &*q)?))) }
-            (true, false) => self.test(path, q),
+            (true, false) => { let t = self.test(path, q)?; if t.is_slow() { return Err(EsError::unsupported("scripts and [min_score] in the [filter] of a [knn] on nested objects")) } Ok(t) }
             _ => match name.as_str() {
                 "bool" => {
                     let o = object(body, name)?;

@@ -2,6 +2,9 @@
 //! reads the records as they were when it began, a batch at a time, and only takes the write lock for one batch, so
 //! other writes go on in between. With `wait_for_completion=false` it carries on by itself, and `_tasks` says how far it is.
 use super::*;
+use crate::painless::Rules;
+use crate::scripts::updates::{self, Changer, Record};
+use crate::scripts::{Context, Script};
 use std::sync::Condvar;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -32,14 +35,19 @@ struct Job {
     proceed: bool,
     refresh: bool,
     pipeline: Option<String>,
+    /// What it says about a script that changes each of them.
+    script: Option<Value>,
     to: Option<Dest>,
 }
 struct Dest { index: String, op: OpType, routing: Routing, version: Option<bool> }
+/// What to do with a record that a script changed: where it goes, and whether it's to be deleted there.
+#[derive(Default)]
+struct Changed { index: Option<String>, routed: bool, versioned: bool, delete: bool }
 #[derive(PartialEq)]
 enum Routing { Keep, Discard, Is(String) }
 
 #[derive(Clone, Default)]
-struct Counts { total: u64, updated: u64, created: u64, deleted: u64, batches: u64, conflicts: u64 }
+struct Counts { total: u64, updated: u64, created: u64, deleted: u64, batches: u64, conflicts: u64, noops: u64 }
 
 #[derive(Default)]
 pub struct Tasks { next: AtomicU64, all: Mutex<BTreeMap<u64, Arc<Task>>> }
@@ -72,7 +80,7 @@ impl Task {
             v["total"] = json!(c.total);
             if self.kind != Kind::Delete || human { v["updated"] = json!(c.updated) }
             if self.kind == Kind::Reindex || human { v["created"] = json!(c.created) }
-            for (k, x) in [("deleted", json!(c.deleted)), ("batches", json!(c.batches)), ("version_conflicts", json!(c.conflicts)), ("noops", json!(0)), ("retries", json!({"bulk": 0, "search": 0}))] { v[k] = x }
+            for (k, x) in [("deleted", json!(c.deleted)), ("batches", json!(c.batches)), ("version_conflicts", json!(c.conflicts)), ("noops", json!(c.noops)), ("retries", json!({"bulk": 0, "search": 0}))] { v[k] = x }
             if human { v["throttled"] = json!("0s") }
             (v["throttled_millis"], v["requests_per_second"]) = (json!(0), json!(-1.0));
             if self.stopped() { v["canceled"] = json!("by user request") }
@@ -82,7 +90,7 @@ impl Task {
         };
         if let [c] = counts.as_slice() { return one(None, c) }
         let sum = |f: fn(&Counts) -> u64| counts.iter().map(f).sum();
-        let mut v = one(None, &Counts { total: sum(|c| c.total), updated: sum(|c| c.updated), created: sum(|c| c.created), deleted: sum(|c| c.deleted), batches: sum(|c| c.batches), conflicts: sum(|c| c.conflicts) });
+        let mut v = one(None, &Counts { total: sum(|c| c.total), updated: sum(|c| c.updated), created: sum(|c| c.created), deleted: sum(|c| c.deleted), batches: sum(|c| c.batches), conflicts: sum(|c| c.conflicts), noops: sum(|c| c.noops) });
         v["slices"] = counts.iter().enumerate().map(|(n, c)| one(Some(n), c)).collect();
         v
     }
@@ -151,6 +159,28 @@ fn with_vectors(asked: Option<&Value>) -> Value {
 }
 
 impl Engine {
+    /// Let a script change a record that was read, and see what it's to be then. Nothing when there's nothing to do.
+    fn rewritten(&self, job: &Job, by: &Changer, mut h: Value) -> Res<Option<(Value, Changed)>> {
+        let text = |k: &str| h[k].as_str().map(str::to_string);
+        // What it's told about versions is only of use when they're copied.
+        let version = if job.to.as_ref().is_some_and(|d| d.version.is_some()) { h["_version"].as_i64().unwrap_or(-1) } else { -1 };
+        let before = Record { index: text("_index").unwrap_or_default(), id: text("_id"), version: Some(version), routing: text("_routing"), op: Some("index".into()), source: h["_source"].take() };
+        let r = by.change(&before)?;
+        let c = Changed { index: Some(r.index).filter(|i| *i != before.index), routed: r.routing != before.routing, versioned: r.version != before.version, delete: r.op.as_deref() == Some("delete") };
+        if r.op.as_deref() == Some("noop") { return Ok(None) }
+        if c.versioned && let Some(v) = r.version {
+            let d = job.to.as_ref().and_then(|d| d.version);
+            if d.is_none() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: internal versioning can not be used for optimistic concurrency control. Please use `if_seq_no` and `if_primary_term` instead;")) }
+            if v < 0 { return Err(EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: illegal version value [{v}] for version type [{}];", if d == Some(true) { "EXTERNAL_GTE" } else { "EXTERNAL" }))) }
+        }
+        if c.versioned { h["_version"] = r.version.map_or(Value::Null, |v| json!(v)) }
+        if c.routed { h["_routing"] = json!(r.routing.filter(|r| !r.is_empty())) }
+        if r.id.is_none() && c.delete { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: id is missing;")) }
+        h["_id"] = json!(r.id.unwrap_or_else(|| self.new_id()));
+        h["_source"] = r.source;
+        Ok(Some((h, c)))
+    }
+
     pub(super) fn by_query(self: &Arc<Self>, who: &Access, i: &str, update: bool, raw: &[u8], p: &Params, path: &str) -> Res<Response> {
         let own: &[&str] = if update { &["pipeline"] } else { &[] };
         p.check(path, &[&QUERY[..], own, &["refresh", "conflicts", "wait_for_completion", "routing", "scroll_size", "max_docs", "slices", "requests_per_second", "scroll", "search_timeout", "sort", "stats", "version", "from", "size", "terminate_after"]].concat())?;
@@ -160,19 +190,19 @@ impl Engine {
         let body = json_body(raw)?;
         let o = body.as_object().ok_or_else(|| EsError::parse("the request must be a JSON object"))?;
         for k in o.keys() {
-            if k == "script" { return Err(EsError::unsupported("[script]; to change records, use a processor with [pipeline]")) }
-            if !["query", "conflicts", "max_docs", "slice", "sort", "size"].contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [{what}]"))) }
+            if k == "script" && update { continue }
+            if !["query", "conflicts", "max_docs", "slice", "sort", "size", "runtime_mappings"].contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [{what}]"))) }
         }
         if o.get("query").is_some_and(|q| !q.is_object()) { return Err(EsError::parse("[query] must be an object")) }
         let query = p.query()?.or(o.get("query").cloned());
         if query.is_none() && !update { invalid(&["query is missing".into()])? }
         let mut read = json!({});
         if let Some(q) = query { read["query"] = q }
-        if let Some(s) = o.get("sort") { read["sort"] = s.clone() }
+        for k in ["sort", "runtime_mappings"] { if let Some(v) = o.get(k) { read[k] = v.clone() } }
         if p.get("sort").is_some() { let mut b = json!({}); p.search(&mut b)?; read["sort"] = b["sort"].take() }
         read["_source"] = if update { with_vectors(None) } else { json!(false) };
         let batch = match p.number("scroll_size")? { Some(n) => Some(n), None => whole(o.get("size"), "size")? };
-        let mut job = Job { kind: if update { Kind::Update } else { Kind::Delete }, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: p.get("pipeline").map(str::to_string), to: None };
+        let mut job = Job { kind: if update { Kind::Update } else { Kind::Delete }, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: p.get("pipeline").map(str::to_string), script: updates::of_many(o.get("script"), false)?, to: None };
         job.common(p, o, batch, o.get("slice"))?;
         // Reading as well, because the query and the numbers in the answer say something about the records.
         let of = self.reach(i, Options::new(p)?, &|n| who.to(n, Need::Write).and_then(|_| who.to(n, Need::Read)))?;
@@ -188,12 +218,12 @@ impl Engine {
         let object = |v: &Value, name: &str, known: &[&str], missing: &[&str]| -> Res<Map<String, Value>> {
             let o = v.as_object().ok_or_else(|| EsError::parse(format!("[reindex] failed to parse field [{name}]: it must be an object")))?;
             for k in o.keys() {
-                if missing.contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [_reindex]{}", if k == "script" { "; to change records, use a processor with [pipeline] in [dest]" } else { "" }))) }
+                if missing.contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in [_reindex]"))) }
                 if !known.contains(&k.as_str()) { return Err(EsError::parse(format!("[{name}] unknown field [{k}]"))) }
             }
             Ok(o.clone())
         };
-        let o = object(body, "reindex", &["source", "dest", "conflicts", "max_docs"], &["script"])?;
+        let o = object(body, "reindex", &["source", "dest", "conflicts", "max_docs", "script"], &[])?;
         let of = |k: &str| o.get(k).cloned().unwrap_or(json!({}));
         let source = object(&of("source"), "source", &["index", "query", "size", "sort", "slice", "_source"], &["remote", "runtime_mappings"])?;
         let dest = object(&of("dest"), "dest", &["index", "op_type", "pipeline", "routing", "version_type"], &["require_alias"])?;
@@ -213,7 +243,7 @@ impl Engine {
         for k in ["query", "sort", "_source"] { if let Some(v) = source.get(k).filter(|v| !v.is_null()) { read[k] = v.clone() } }
         if read["_source"] == json!(false) { return Err(EsError::bad("_source:false is not supported in this context")) }
         read["_source"] = with_vectors(source.get("_source"));
-        let mut job = Job { kind: Kind::Reindex, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: text("pipeline")?.map(str::to_string), to: None };
+        let mut job = Job { kind: Kind::Reindex, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: text("pipeline")?.map(str::to_string), script: updates::of_many(o.get("script"), true)?, to: None };
         job.common(p, &o, whole(source.get("size"), "size")?, source.get("slice"))?;
         let of = self.views(who, &names.join(","), Need::Read, Options::new(p)?)?;
         // The index that it goes to, if there is one already.
@@ -257,8 +287,9 @@ impl Engine {
 
     /// Do it all. The status is that of the worst thing that went wrong.
     fn work(&self, who: &Access, job: &Job, readers: Vec<(Reader, u64, u64)>, task: &Task, human: bool) -> Res<(u16, Value)> {
-        let mut failures = vec![];
+        let (mut failures, mut wrote) = (vec![], BTreeMap::new());
         for (n, (mut reader, _, mut left)) in readers.into_iter().enumerate() {
+            let mut script = None;
             // Only those that were written count towards the most there may be. When fewer than a page are left to do, a
             // page is several batches, as in Elasticsearch.
             let mut page = job.batch;
@@ -271,17 +302,18 @@ impl Engine {
                     room -= more.len();
                     for h in &more { bytes += size(&h["_source"]) }
                     hits.extend(more);
-                    if bytes >= BATCH_BYTES { self.batch(who, job, task, n, std::mem::take(&mut hits), &mut failures); bytes = 0 }
+                    if bytes >= BATCH_BYTES { self.batch(who, job, task, n, std::mem::take(&mut hits), &mut script, &mut wrote, &mut failures)?; bytes = 0 }
                 }
                 if room == whole { break }
-                if !hits.is_empty() { self.batch(who, job, task, n, hits, &mut failures) }
+                if !hits.is_empty() { self.batch(who, job, task, n, hits, &mut script, &mut wrote, &mut failures)? }
                 task.count(n, |c| c.batches += 1);
                 left -= task.written(n) - before;
                 page = if page == whole { job.batch } else { page - whole };
             }
         }
         if job.refresh {
-            match &job.to { Some(d) => if self.names().has(&d.index) { self.target(who, &d.index, false, false)?.ix.refresh()? }, None => for f in &job.from { f.index.refresh()? } }
+            if job.to.is_none() { for f in &job.from { f.index.refresh()? } }
+            for ix in wrote.into_values() { ix.refresh()? }
         }
         let mut out = json!({"took": task.started.elapsed().as_millis() as u64, "timed_out": false});
         if let (Some(out), Value::Object(counted)) = (out.as_object_mut(), task.counted(human)) { out.extend(counted) }
@@ -291,20 +323,43 @@ impl Engine {
     }
 
     /// Write some of the records.
-    fn batch(&self, who: &Access, job: &Job, task: &Task, slice: usize, hits: Vec<Value>, failures: &mut Vec<Value>) {
-        if let Some(d) = &job.to {
-            let to = self.target(who, &d.index, true, false).and_then(|t| t.ix.check_open().map(|_| t));
-            return match to { Ok(to) => self.write(job, task, slice, hits, &to, failures), Err(e) => for h in hits { failures.push(json!({"index": d.index, "id": h["_id"], "cause": e.body(), "status": e.status})) } }
+    fn batch(&self, who: &Access, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, script: &mut Option<Changer>, wrote: &mut BTreeMap<String, Arc<Index>>, failures: &mut Vec<Value>) -> Res<()> {
+        let mut changed: Vec<Changed> = vec![];
+        if let Some(s) = &job.script {
+            // All of them before any is written: when it goes wrong for one, nothing happens to the others either.
+            if script.is_none() { *script = Some(Changer::new(&Script::parse(s, Context::Update)?, if job.to.is_some() { Rules::Copy } else { Rules::Query })) }
+            let by = script.as_ref().expect("set above");
+            let mut left = vec![];
+            for h in hits { if let Some(c) = self.rewritten(job, by, h)? { left.push(c) } else { task.count(slice, |c| c.noops += 1) } }
+            (hits, changed) = left.into_iter().unzip();
         }
-        let mut by_index: BTreeMap<&str, (Target, Vec<Value>)> = BTreeMap::new();
+        if hits.is_empty() { return Ok(()) }
+        if let Some(d) = &job.to {
+            let mut by_index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for n in 0..hits.len() { by_index.entry(changed.get(n).and_then(|c| c.index.clone()).unwrap_or_else(|| d.index.clone())).or_default().push(n) }
+            let mut all: Vec<Option<(Value, Option<Changed>)>> = { let mut c = changed.into_iter(); hits.into_iter().map(|h| Some((h, c.next()))).collect() };
+            for (name, which) in by_index {
+                let (hits, changed): (Vec<Value>, Vec<Option<Changed>>) = which.iter().filter_map(|n| all[*n].take()).unzip();
+                // (To delete something doesn't make an index.)
+                let create = changed.iter().any(|c| c.as_ref().is_none_or(|c| !c.delete));
+                let to = if create || self.names().has(&name) { self.target(who, &name, true, false).and_then(|t| t.ix.check_open().map(|_| t)) } else { who.to(&name, Need::Write).and_then(|_| Err(EsError::no_index(&name))) };
+                match to { Ok(to) => { self.write(job, task, slice, hits, changed.into_iter().flatten().collect(), &to, failures); wrote.insert(name, to.ix); } Err(e) => for h in hits { failures.push(json!({"index": name, "id": h["_id"], "cause": e.body(), "status": e.status})) } }
+            }
+            return Ok(())
+        }
+        let mut by_index: BTreeMap<&str, (Target, Vec<Value>, Vec<Changed>)> = BTreeMap::new();
+        let mut changed = changed.into_iter();
         for h in hits {
             let f = job.from.iter().find(|f| h["_index"] == f.index.name.as_str()).expect("it was read from one of them");
-            by_index.entry(&f.index.name).or_insert_with(|| (Target { ix: f.index.clone(), alias: String::new(), routing: None }, vec![])).1.push(h);
+            let to = by_index.entry(&f.index.name).or_insert_with(|| (Target { ix: f.index.clone(), alias: String::new(), routing: None }, vec![], vec![]));
+            to.1.push(h);
+            to.2.extend(changed.next());
         }
-        for (to, hits) in by_index.into_values() { self.write(job, task, slice, hits, &to, failures) }
+        for (to, hits, changed) in by_index.into_values() { self.write(job, task, slice, hits, changed, &to, failures) }
+        Ok(())
     }
     /// The part of a batch that goes to one index.
-    fn write(&self, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, to: &Target, failures: &mut Vec<Value>) {
+    fn write(&self, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, changed: Vec<Changed>, to: &Target, failures: &mut Vec<Value>) {
         let (ix, name) = (&to.ix, to.ix.name.as_str());
         let mut failed = |id: &Value, e: EsError| {
             let conflict = e.kind == "version_conflict_engine_exception";
@@ -314,20 +369,26 @@ impl Engine {
         // Before taking the write lock: a processor can be slow.
         let mut refused = HashMap::new();
         if job.kind != Kind::Delete && let Some(pipeline) = pipeline(job.pipeline.as_deref(), ix) {
-            let docs: Vec<Incoming> = hits.iter().map(|h| Incoming { index: name, id: h["_id"].as_str().unwrap_or_default(), source: &h["_source"] }).collect();
-            for (n, done) in self.processors.run(&pipeline, &docs).into_iter().enumerate() { match done { Ok(v) => hits[n]["_source"] = v, Err(e) => { refused.insert(n, e); } } }
+            let which: Vec<usize> = (0..hits.len()).filter(|n| changed.get(*n).is_none_or(|c| !c.delete)).collect();
+            let docs: Vec<Incoming> = which.iter().map(|n| &hits[*n]).map(|h| Incoming { index: name, id: h["_id"].as_str().unwrap_or_default(), source: &h["_source"] }).collect();
+            for (n, done) in which.into_iter().zip(self.processors.run(&pipeline, &docs)) { match done { Ok(v) => hits[n]["_source"] = v, Err(e) => { refused.insert(n, e); } } }
         }
         let mut w = match ix.begin() { Ok(w) => w, Err(e) => { for h in &hits { failed(&h["_id"], e.clone()) } return } };
         for (n, h) in hits.iter().enumerate() {
             if let Some(e) = refused.remove(&n) { failed(&h["_id"], e); continue }
             let (id, own) = (h["_id"].as_str().unwrap_or_default(), h["_routing"].as_str());
             let as_it_was = || How { routing: own, if_seq: h["_seq_no"].as_u64().map(|s| (s, 1)), ..How::default() };
+            let by = changed.get(n);
+            let gone = by.is_some_and(|c| c.delete);
             let done = match &job.to {
-                None if job.kind == Kind::Delete => w.delete(id, How { routing: own.or(Some("")), ..as_it_was() }),
+                None if job.kind == Kind::Delete || gone => w.delete(id, How { routing: own.or(Some("")), ..as_it_was() }),
                 None => w.put(id, &h["_source"], OpType::Index, as_it_was()),
-                Some(d) => to.routed(match &d.routing { Routing::Keep => own, Routing::Discard => None, Routing::Is(r) => Some(r) }).and_then(|routing| w.put(id, &h["_source"], d.op, How { routing, if_seq: None, version: d.version.map(|same| (h["_version"].as_u64().unwrap_or(1), same)) })),
+                Some(d) => to.routed(match &d.routing { _ if by.is_some_and(|c| c.routed) => own, Routing::Keep => own, Routing::Discard => None, Routing::Is(r) => Some(r) }).and_then(|routing| {
+                    let version = d.version.filter(|_| !by.is_some_and(|c| c.versioned) || h["_version"].is_u64()).map(|same| (h["_version"].as_u64().unwrap_or(1), same));
+                    if gone { w.delete(id, How { routing, if_seq: None, version }) } else { w.put(id, &h["_source"], d.op, How { routing, if_seq: None, version }) }
+                }),
             };
-            match done { Ok(w) => task.count(slice, |c| match w.result { "created" => c.created += 1, "deleted" => c.deleted += 1, _ => c.updated += 1 }), Err(e) => failed(&h["_id"], e) }
+            match done { Ok(w) => task.count(slice, |c| match w.result { "created" => c.created += 1, "deleted" | "not_found" => c.deleted += 1, _ => c.updated += 1 }), Err(e) => failed(&h["_id"], e) }
         }
         if let Err(e) = w.finish(false) { failed(&Value::Null, e) }
     }

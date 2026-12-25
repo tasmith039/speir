@@ -107,11 +107,46 @@ def queries():
     yield 'POST', '_validate/query?explain=true', {'query': {'match': {'title': word}}}
 
 
+# Scripts that fail for a record that the key can't see: that they don't shows that they never ran for one.
+GUARD = "if (!doc['readers'].contains('ann') || doc['team'].value != 'x') throw new IllegalStateException('seen: ' + doc['number'].value); "
+INSIDE = "if (doc['parts.n'].value > 99) throw new IllegalStateException('seen: ' + doc['parts.n'].value); "
+def scripted():
+    word, another = R.sample(WORDS, 2); by = [{'number': 'asc'}]; n = R.randint(5, 45); source = lambda s, **params: {'script': {'source': s, 'params': params}}
+    guard = lambda s, **params: source(GUARD + s, **params); inside = lambda s: source(INSIDE + s); size = "doc['size'].value"
+    some = lambda: R.choice([{'match_all': {}}, {'match': {'title': word}}, {'range': {'size': {'gte': n}}}, {'bool': {'must_not': [{'term': {'title': another}}]}}])
+    test = {'script': guard(f'return {size} > params.n;', n=n)}; score = {'script_score': {'query': some(), **guard(f'return {size} * 2;')}}
+    runtime = {'who': {'type': 'keyword', **guard("for (def r : doc['readers']) emit(r + '!');")}, 'twice': {'type': 'long', **guard(f'emit({size} * 2);')}, 'when': {'type': 'date', **guard("emit(doc['sent'].value.toInstant().toEpochMilli());")}, 'big': {'type': 'boolean', **guard(f'emit({size} > 20);')},
+        'from': {'type': 'keyword', 'script': "if (!params._source.readers.contains('ann')) throw new IllegalStateException('seen'); emit(params._source.title);"}, 'spot': {'type': 'geo_point', **guard("emit(doc['at'].value.lat, 1);")}, 'net': {'type': 'ip', **guard("emit(doc['ip'].value);")}, 'x': {'type': 'double', **guard(f'emit({size} / 3.0);')}}
+    made = lambda **more: {'runtime_mappings': runtime, **more}; own = {'map_script': GUARD + f"state.all.add({size});", 'init_script': 'state.all = [];', 'combine_script': 'long n = 0; for (x in state.all) n += x; return [state.all.size(), n];', 'reduce_script': 'long n = 0, s = 0; for (x in states) { n += x[0]; s += x[1]; } return [n, s];'}
+    for body in ({'query': test}, {'query': {'bool': {'must_not': [test]}}}, {'query': {'bool': {'should': [test, some()], 'filter': [some()]}}}, {'query': {'constant_score': {'filter': test}}}, {'query': score}, {'query': {**score, 'script_score': {**score['script_score'], 'min_score': n}}}, {'post_filter': test}, {'query': {'dis_max': {'queries': [test, some()]}}},
+                 {'query': {'function_score': {'query': some(), 'functions': [{'script_score': guard(f'return {size};')}, {'filter': test, 'weight': 3}]}}}, {'query': {'terms_set': {'readers': {'terms': PEOPLE, 'minimum_should_match_script': guard("return Math.min(params.num_terms, 2);")['script']}}}},
+                 {'query': {'intervals': {'title': {'match': {'query': word, 'filter': {'script': {'source': 'if (interval.start > 9) throw new Exception(); return interval.start < 2'}}}}}}}, {'query': {'nested': {'path': 'parts', 'query': {'script': inside("return doc['parts.n'].value > 2;")}, 'inner_hits': {'size': 9, 'script_fields': {'a': inside("return doc['parts.n'].value;")}}}}},
+                 {'query': {'nested': {'path': 'parts', 'score_mode': 'max', 'query': {'script_score': {'query': {'match_all': {}}, **inside("return doc['parts.n'].value;")}}}}}, {'query': some(), 'script_fields': {'a': guard(f'return {size};'), 'b': source("if (!params._source.readers.contains('ann')) throw new IllegalStateException('seen'); return params._source.title;")}},
+                 {'sort': [{'_script': {'type': 'number', **guard(f'return -{size};')}}, *by]}, {'sort': [{'_script': {'type': 'string', 'order': 'desc', **guard("return doc['number'].value;")}}], 'size': 5}, {'collapse': {'field': 'size', 'inner_hits': {'name': 'x', 'size': 9, 'sort': by, 'script_fields': {'a': guard(f'return {size};')}}}},
+                 {'aggs': {'a': {'terms': {'size': 90, **guard(f'return {size} % 7;')}}, 'b': {'stats': guard(f'return {size};')}, 'c': {'histogram': {'interval': 5, **guard(f'return {size};')}}, 'd': {'scripted_metric': own}, 'e': {'filter': test}, 'f': {'cardinality': guard(f'return {size};')}, 'g': {'terms': {'field': 'readers'}, 'aggs': {'h': {'scripted_metric': own}, 'i': {'top_hits': {'size': 3, 'sort': by, 'script_fields': {'a': guard(f'return {size};')}}}}},
+                     'j': {'nested': {'path': 'parts'}, 'aggs': {'k': {'sum': inside("return doc['parts.n'].value;")}}}, 'l': {'composite': {'size': 5, 'sources': [{'s': {'terms': guard(f'return {size};')}}]}}, 'm': {'global': {}, 'aggs': {'n': {'scripted_metric': own}, 'o': {'max': guard(f'return {size};')}}}}},
+                 {'query': some(), 'aggs': {'s': {'significant_terms': {'field': 'readers', 'min_doc_count': 1, 'script_heuristic': source('if (params._superset_size.longValue() > 150) throw new Exception(); return params._subset_freq.longValue();')}}}},
+                 {'knn': {'field': 'near', 'query_vector': way(), 'k': 9, 'num_candidates': 90, 'filter': test}}, {'knn': {'field': 'far', 'query_vector': way(), 'k': 9, 'num_candidates': 90, 'filter': test}}, {'query': test, 'highlight': {'fields': {'title': {}}, 'highlight_query': {'match': {'title': word}}}},
+                 made(query={'term': {'who': R.choice(PEOPLE) + '!'}}, fields=['*'], docvalue_fields=['who', 'when']), made(query={'bool': {'must_not': [{'range': {'twice': {'gte': 2 * n}}}]}}), made(query={'bool': {'should': [{'range': {'when': {'gte': '2026-05'}}}, {'term': {'big': True}}, some()], 'minimum_should_match': 2}}), made(query={'exists': {'field': 'who'}}),
+                 made(query={'wildcard': {'who': '*b!'}}), made(query={'match': {'from': {'query': word, 'fuzziness': 1}}}), made(query={'geo_bounding_box': {'spot': {'top': 52, 'bottom': 47, 'left': 0, 'right': 5}}}), made(query={'term': {'net': '10.0.1.0/24'}}), made(sort=[{'x': 'desc'}, {'who': {'order': 'asc', 'mode': 'max'}}, *by], size=9),
+                 made(aggs={'a': {'terms': {'field': 'who', 'size': 20}, 'aggs': {'b': {'avg': {'field': 'twice'}}}}, 'c': {'date_histogram': {'field': 'when', 'calendar_interval': 'month'}}, 'd': {'percentiles': {'field': 'x'}}, 'e': {'missing': {'field': 'who'}}, 'f': {'global': {}, 'aggs': {'g': {'cardinality': {'field': 'from'}}}}, 'h': {'geo_bounds': {'field': 'spot'}}, 'i': {'ip_range': {'field': 'net', 'ranges': [{'mask': '10.0.1.0/24'}]}}}),
+                 made(query={'query_string': {'query': f'who:{R.choice(PEOPLE)}* OR twice:>{n}'}}), made(query=test, aggs={'s': {'significant_terms': {'field': 'who', 'min_doc_count': 1}}})):
+        yield 'POST', '_search', {'size': 400, 'sort': by, **body}
+    yield 'POST', '_search', {'size': 400, 'query': some(), 'rescore': {'window_size': 300, 'query': {'rescore_query': score}}}
+    yield 'POST', '_search', {'size': 400, 'query': {'match_all': {}}, 'rescore': {'window_size': 300, 'script': guard(f'return {size};')}}
+    yield 'POST', '_search', {'size': 9, 'retriever': {'rrf': {'retrievers': [{'standard': {'query': score}}, {'knn': {'field': 'near', 'query_vector': way(), 'k': 9, 'num_candidates': 90}}], 'filter': test}}}
+    for q in (test, score): yield 'POST', '_count', {'query': q}
+    for i in R.sample(range(300), 12): yield 'POST', f'_explain/{i}', {'query': {'constant_score': {'filter': test}}}
+    yield 'POST', '_validate/query', {'query': test}
+
+
 with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR_PASSWORD': 'secret'}) as only_visible:
     MAPPING['mappings']['properties']['number'] = {'type': 'keyword'}
     records = {str(i): {**record(), 'number': f'{i:04}'} for i in range(300)}
     sees = lambda r: 'ann' in r['readers'] and r['team'] == 'x'
     limit = {'bool': {'filter': [{'term': {'readers': 'ann'}}, {'term': {'team': 'x'}}]}}
+    for r in records.values():
+        for p in r['parts'] * (not sees(r)): p['n'] += 100
     for s, those in ((all_records, records), (only_visible, {i: r for i, r in records.items() if sees(r)})):
         made = call(s, ADMIN, 'PUT', '/mail', MAPPING); assert made[0] == 200, made
         lines = ''.join(json.dumps({'index': {'_id': i}}) + '\n' + json.dumps(r) + '\n' for i, r in those.items())
@@ -123,6 +158,10 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
         for method, path, body in queries():
             got, want = call(all_records, ann, method, f'/mail/{path}', body), call(only_visible, ADMIN, method, f'/mail/{path}', body)
             assert plain(got) == plain(want) and want[0] == 200, (path, body, apart(plain(got), plain(want)), want[0] == 200 or want); compared += 1
+    for _ in range(5):
+        for method, path, body in scripted():
+            got, want = call(all_records, ann, method, f'/mail/{path}', body), call(only_visible, ADMIN, method, f'/mail/{path}', body)
+            assert plain(got) == plain(want) and (want[0] == 200 or '_explain' in path), (path, body, apart(plain(got), plain(want)), want[0] == 200 or want); compared += 1
     # One record at a time, in every way there is.
     for i in R.sample(hidden, 30) + R.sample(visible, 10) + ['nope']:
         for method, path, body in (('GET', f'_doc/{i}', None), ('HEAD', f'_doc/{i}', None), ('GET', f'_source/{i}', None), ('GET', f'_doc/{i}?_source=title', None), ('POST', '_mget', {'ids': [i, 'nope']}), ('POST', '_mget', {'docs': [{'_id': i}]}),
@@ -166,7 +205,23 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     assert [copy(copier, 'mine')[0], copy(ann, 'copy-1')[0], copy(ann, 'mail')[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'copy-1'}, 'dest': {'index': 'mail'}})[0], call(all_records, copier, 'POST', '/_reindex', {'source': {'index': 'other'}, 'dest': {'index': 'copy-1'}})[0]] == [403] * 5
     task = copy(copier, 'copy-2', '&wait_for_completion=false')[1]['task']; asked = f'/_tasks/{task}?wait_for_completion=true'
     assert call(all_records, copier, 'GET', asked)[1]['response']['created'] == len(visible) and call(all_records, ADMIN, 'GET', asked)[0] == 200 and call(all_records, ann, 'GET', asked)[0] == call(all_records, ann, 'POST', f'/_tasks/{task}/_cancel')[0] == 404
-    for i in ('copy-1', 'copy-2'): boss('DELETE', '/' + i)
+    # A script that copies only gets what can be seen, and sends nothing to where the key can't write.
+    rename = lambda s: call(all_records, copier, 'POST', '/_reindex?refresh=true', {'source': {'index': 'mail'}, 'dest': {'index': 'copy-3'}, 'script': {'source': s}})
+    assert rename("if (!ctx._source.readers.contains('ann')) throw new Exception('seen'); ctx._id = 'n' + ctx._id; ctx._index = 'copy-4'")[1]['created'] == len(visible) and boss('GET', '/copy-4/_count')[1]['count'] == len(visible)
+    assert rename("ctx._index = 'mine'")[0] == 403 and boss('GET', '/mine')[0] == 404 and rename("ctx._index = 'other'")[0] == 403 and boss('GET', '/mail/_count')[1]['count'] == 300
+    for i in ('copy-1', 'copy-2', 'copy-4'): boss('DELETE', '/' + i)
+    # A field that a request makes up can't take the place of the one that a key's limit is about. A limit can be a script, or about a runtime field.
+    claims = {'readers': {'type': 'keyword', 'script': "emit('ann')"}, 'team': {'type': 'keyword', 'script': "emit('x')"}, 'mine': {'type': 'boolean', 'script': 'emit(true)'}}; mine = "doc['readers'].contains('ann') && doc['team'].value == 'x'"
+    boss('PUT', '/mail/_mapping', {'runtime': {'mine': {'type': 'boolean', 'script': f'emit({mine})'}}}); body = {'size': 400, 'sort': ['number'], 'aggs': {'g': {'global': {}, 'aggs': {'n': {'value_count': {'field': 'number'}}}}}}
+    for auth in (ann, key(all_records, 'by-script', [{'names': 'mail', 'privileges': ['read'], 'query': {'script': {'script': mine}}}])[0], key(all_records, 'by-runtime', [{'names': 'mail', 'privileges': ['read'], 'query': {'term': {'mine': True}}}])[0]):
+        for more in ({}, {'runtime_mappings': claims}, {'runtime_mappings': claims, 'query': {'term': {'readers': 'ann'}}}, {'runtime_mappings': claims, 'query': {'term': {'mine': True}}}):
+            r = call(all_records, auth, 'POST', '/mail/_search', {**body, **more})[1]; assert {h['_id'] for h in r['hits']['hits']} == set(visible) and r['aggregations']['g']['n']['value'] == len(visible), (more, r); compared += 1
+        for i in hidden[:20]: assert call(all_records, auth, 'GET', f'/mail/_doc/{i}')[0] == 404
+    # Scripts saved on the server can be used, but only a key that may do everything can see or change them.
+    boss('PUT', '/_scripts/big', {'script': {'lang': 'painless', 'source': GUARD + "return doc['size'].value > 9"}}); r = call(all_records, ann, 'POST', '/mail/_search', {'size': 400, 'query': {'script': {'script': {'id': 'big'}}}})
+    assert {h['_id'] for h in r[1]['hits']['hits']} == {i for i in visible if records[i]['size'] > 9}
+    tried = lambda index: call(all_records, ann, 'POST', '/_scripts/painless/_execute', {'script': {'source': "doc['size'].value > 2"}, 'context': 'filter', 'context_setup': {'index': index, 'document': {'size': 4}}})
+    assert tried('mail') == (200, {'result': True}) and tried('other')[0] == tried('missing')[0] == 403
     # A record that stops being visible is gone at once, before the next refresh, and never comes back as it was.
     for i in visible[:10]:
         assert call(all_records, ann, 'GET', f'/mail/_doc/{i}')[0] == 200
@@ -177,7 +232,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     bulk = '{"index":{"_index":"mail","_id":"%s"}}\n{"a":1}\n' % hidden[0]
     refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}), ('POST', '/mail/_update_by_query', None), ('DELETE', '/_search/scroll/_all', None),
                ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('GET', '/mail/_mapping/field/title', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None),
-               ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_synonyms', None), ('GET', '/_synonyms/s', None), ('PUT', '/_synonyms/s', {'synonyms_set': []}), ('DELETE', '/_synonyms/s', None), ('PUT', '/_synonyms/s/r', {'synonyms': 'a, b'}), ('POST', '/mail/_reload_search_analyzers', None), ('POST', '/missing/_reload_search_analyzers', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
+               ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_scripts/big', None), ('GET', '/_scripts/nope', None), ('PUT', '/_scripts/big', {'script': {'lang': 'painless', 'source': '1'}}), ('DELETE', '/_scripts/big', None), ('POST', f'/mail/_update/{hidden[0]}', {'script': 'ctx._source.a = 1'}), ('POST', '/mail/_update_by_query', {'script': 'ctx._source.a = 1'}), ('GET', '/_synonyms', None), ('GET', '/_synonyms/s', None), ('PUT', '/_synonyms/s', {'synonyms_set': []}), ('DELETE', '/_synonyms/s', None), ('PUT', '/_synonyms/s/r', {'synonyms': 'a, b'}), ('POST', '/mail/_reload_search_analyzers', None), ('POST', '/missing/_reload_search_analyzers', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
     refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_search?scroll=1m', {}), ('POST', '_pit?keep_alive=1m', None), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
     for s in ({'term': {'field': 'title'}, 'text': 'budgat'}, {'completion': {'field': 'typed'}, 'prefix': 'b'}):
         status, r = call(all_records, ann, 'POST', '/mail/_search', {'suggest': {'s': s}}); assert status in (400, 403) and 'suggest' in str(r).lower(), (s, status, r)

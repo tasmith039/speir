@@ -8,6 +8,7 @@ use crate::intervals::Rule;
 use crate::mapping::{FieldDef, Mapping, Type};
 use crate::marks::{Find, Mark};
 use crate::query::{Ctx, object, text};
+use crate::runtime::Making;
 use crate::search::scores;
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder};
 use serde_json::{Map, Value, json};
@@ -459,7 +460,7 @@ impl Text {
 
 impl Ready<'_> {
     /// The highlights of record number `i`.
-    pub fn of(&self, i: usize, m: &Mapping, index: &str, source: &Value) -> Res<Option<Value>> {
+    pub fn of(&self, i: usize, m: &Mapping, index: &str, source: &Value, made: &Making) -> Res<Option<Value>> {
         let mut out = Map::new();
         for a in self.asked {
             let mut leaves = vec![];
@@ -472,7 +473,7 @@ impl Ready<'_> {
                 let mine: Vec<&(&Leaf, bool)> = leaves.iter().filter(|(l, _)| words && (!a.how.same_field || l.field == f.path)).collect();
                 let any = !mine.is_empty();
                 if !any && a.how.no_match == 0 { continue }
-                let values = m.texts(&f, source)?;
+                let values = if f.made.is_some() { crate::fields::made_text(&f, made, self.at[i])? } else { m.texts(&f, source)? };
                 if values.is_empty() { continue }
                 let mut t = Text::read(m, &f, &values, a.how.limit.unwrap_or(usize::MAX))?;
                 a.how.check(t.units.len(), &name, index)?;

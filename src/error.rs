@@ -11,6 +11,8 @@ pub struct EsError {
     pub about: Option<(&'static str, String)>,
     /// Elasticsearch leaves out the index this happened in, and answers with what the others have.
     pub alone: bool,
+    /// What else the answer says about it, such as what caused it.
+    pub more: Option<std::sync::Arc<Value>>,
 }
 pub type Res<T> = Result<T, EsError>;
 
@@ -21,7 +23,7 @@ pub fn token(v: &Value) -> &'static str {
 
 impl EsError {
     pub fn new(status: u16, kind: &'static str, reason: impl Into<String>) -> Self {
-        EsError { status, kind, reason: reason.into(), index: None, about: None, alone: false }
+        EsError { status, kind, reason: reason.into(), index: None, about: None, alone: false, more: None }
     }
     pub fn bad(reason: impl Into<String>) -> Self {
         Self::new(400, "illegal_argument_exception", reason)
@@ -44,6 +46,7 @@ impl EsError {
         e.index = Some(name.into());
         e
     }
+    pub fn with(self, more: Value) -> Self { EsError { more: Some(more.into()), ..self } }
     /// It's about one index and its fields, not about the request.
     pub fn alone(self) -> Self {
         EsError { alone: true, ..self }
@@ -53,7 +56,7 @@ impl EsError {
         EsError { reason: self.reason.replace("] in [_all]. Text", &format!("] in [{index}]. Text")), index: self.index.or_else(|| Some(index.into())), ..self }
     }
     pub fn is_alone(&self) -> bool {
-        self.alone || self.kind == "query_shard_exception"
+        self.alone || self.kind == "query_shard_exception" || self.kind == "script_exception"
     }
     pub fn internal(reason: impl std::fmt::Display) -> Self {
         Self::new(500, "internal_server_error", reason.to_string())
@@ -71,11 +74,15 @@ impl EsError {
             }
             e["index"] = json!(i);
         }
+        if let Some(Value::Object(m)) = self.more.as_deref() { for (k, v) in m { e[k] = v.clone() } }
         e
     }
     pub fn response(&self) -> Value {
         let mut e = self.body();
-        e["root_cause"] = json!([self.body()]);
+        // What went wrong with a script is what's behind the error of the query that it's in.
+        let mut first = e.get("caused_by").filter(|c| c["type"] == "script_exception").unwrap_or(&e).clone();
+        if let Some(o) = first.as_object_mut() { o.remove("caused_by"); }
+        e["root_cause"] = json!([first]);
         json!({"error": e, "status": self.status})
     }
 }

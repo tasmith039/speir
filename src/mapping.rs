@@ -7,6 +7,7 @@ use crate::analysis::{Analyzers, Lengths};
 use crate::dates::{self, Format};
 use crate::error::{EsError, Res};
 use crate::ranges::Span;
+use crate::runtime::{self, Made};
 use crate::vectors::{self, Space};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -112,6 +113,8 @@ pub struct FieldDef {
     pub stored: bool,
     /// For a multi-field, the field that has its values in the record.
     pub parent: Option<String>,
+    /// For a runtime field, how its values are made. It has no slot.
+    pub made: Option<Arc<Made>>,
 }
 /// Slots that aren't fields of their own: which nested object each value came from, how many objects there are, and
 /// the keys of a `flattened` field.
@@ -126,8 +129,10 @@ const OURS: [&str; 7] = ["_object:", "_objects:", "_keys:", "_lengths:", "_wordl
 
 impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
-        FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None }
+        FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None, made: None }
     }
+    /// A runtime field.
+    pub fn made(path: &str, ty: Type, made: Made) -> Self { FieldDef { made: Some(made.into()), indexed: false, ..Self::new(path, ty) } }
     /// A field that isn't mapped, with the type that a request gives it.
     pub fn unmapped(path: &str, ty: Type) -> Self { Self::new(path, ty) }
     pub fn kind(&self) -> Kind {
@@ -145,18 +150,22 @@ impl FieldDef {
     /// The formats of a date field, and whether it holds nanoseconds.
     pub fn date(&self) -> Option<(&[Format], bool)> { match &self.ty { Type::Date(f) => Some((f, false)), Type::DateNanos(f) => Some((f, true)), _ => None } }
     pub fn slot(&self) -> Res<&str> {
+        self.kept()?;
         self.slot.as_deref().ok_or_else(|| EsError::new(400, "query_shard_exception", match self.ty {
             Type::Binary => "failed to create query: Binary fields do not support searching".into(),
             Type::Text { .. } | Type::Range(_) => format!("failed to create query: Cannot search on field [{}] since it is not indexed.", self.path),
             _ => format!("failed to create query: Cannot search on field [{}] since it is not indexed nor has doc values.", self.path),
         }))
     }
+    /// Whether its values are in the index. Those of a runtime field aren't, and not everything can do without.
+    fn kept(&self) -> Res<()> { if self.made.is_some() { Err(EsError::unsupported(format!("this for the runtime field [{}]; map it as a field of type [{}]", self.path, self.type_name())).alone()) } else { Ok(()) } }
     /// The slot, for uses that read values back: sorting and aggregations.
     pub fn column(&self) -> Res<&str> {
         if let Some(n) = &self.nested { return Err(EsError::unsupported(format!("sorting or aggregating on [{}], inside the nested field [{n}]", self.path))) }
         self.values()
     }
     pub fn values(&self) -> Res<&str> {
+        self.kept()?;
         if self.kind() == Kind::Completion { return Err(EsError::bad(format!("Fielddata is not supported on field [{}] of type [completion]", self.path)).alone()) }
         if let Type::Vector(_) = self.ty { return Err(EsError::bad("String representation of doc values for vector fields is not supported").alone()) }
         if matches!(self.ty, Type::Feature { .. } | Type::Features { .. }) { return Err(EsError::bad(format!("[{}] fields do not support sorting, scripting or aggregating", self.type_name())).alone()) }
@@ -192,7 +201,7 @@ impl FieldDef {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Dynamic { True, False, Strict }
+pub enum Dynamic { True, False, Strict, Runtime }
 
 #[derive(Clone)]
 pub struct Mapping {
@@ -201,6 +210,10 @@ pub struct Mapping {
     /// By their full names, such as "refresh_interval" and "mapping.coerce", but [analysis] as an object.
     pub settings: Value,
     fields: BTreeMap<String, Arc<FieldDef>>,
+    /// The runtime fields. They come before others with the same name.
+    made: BTreeMap<String, Arc<FieldDef>>,
+    /// The index's own mapping, when this is the one of a request with runtime fields of its own.
+    plain: Option<Arc<Mapping>>,
     pub aliases: BTreeMap<String, String>,
     pub templates: Arc<Vec<Template>>,
     slots: BTreeMap<String, String>,
@@ -209,7 +222,7 @@ pub struct Mapping {
 }
 
 /// A `dynamic_templates` entry: how to map new fields that look like this.
-pub struct Template { types: Vec<String>, not_types: Vec<String>, names: [Option<Names>; 4], mapping: Value }
+pub struct Template { types: Vec<String>, not_types: Vec<String>, names: [Option<Names>; 4], mapping: Value, /** Whether it makes runtime fields. */ pub runtime: bool }
 enum Names { Globs(Vec<String>), Pattern(regex::Regex) }
 impl Names { fn has(&self, s: &str) -> bool { match self { Names::Globs(g) => g.iter().any(|g| crate::search::glob(g, s)), Names::Pattern(r) => r.is_match(s) } } }
 
@@ -226,7 +239,7 @@ impl Template {
         let Some((name, body)) = v.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) else { return Err(EsError::mapping("A dynamic template must be defined with a name")) };
         let bad = |why: String| EsError::mapping(format!("Failed to parse mapping: dynamic template [{name}] {why}"));
         let o = body.as_object().ok_or_else(|| bad("must be an object".into()))?;
-        if let Some(k) = o.keys().find(|k| !["match", "unmatch", "path_match", "path_unmatch", "match_mapping_type", "unmatch_mapping_type", "match_pattern", "mapping"].contains(&k.as_str())) { return Err(EsError::mapping(format!("Speir doesn't support [{k}] in dynamic template [{name}]"))) }
+        if let Some(k) = o.keys().find(|k| !["match", "unmatch", "path_match", "path_unmatch", "match_mapping_type", "unmatch_mapping_type", "match_pattern", "mapping", "runtime"].contains(&k.as_str())) { return Err(EsError::mapping(format!("Speir doesn't support [{k}] in dynamic template [{name}]"))) }
         let list = |k: &str| o.get(k).map(|v| strings(v, k)).transpose();
         let regex = match o.get("match_pattern").map(|p| p.as_str().unwrap_or_default()) { None | Some("simple") => false, Some("regex") => true, Some(p) => return Err(bad(format!("has an unknown [match_pattern] [{p}]"))) };
         let names = |k: &str| -> Res<Option<Names>> {
@@ -235,18 +248,23 @@ impl Template {
             Ok(Some(Names::Pattern(regex::Regex::new(&format!("^(?:{})$", l.join("|"))).map_err(|e| bad(format!("has a bad pattern: {e}")))?)))
         };
         let types = |k: &str| -> Res<Vec<String>> { let l = list(k)?.unwrap_or_default(); match l.iter().find(|t| !Self::TYPES.contains(&t.as_str())) { Some(t) => Err(bad(format!("has an unknown type [{t}] in [{k}]"))), None => Ok(l) } };
-        let mapping = o.get("mapping").filter(|m| m.is_object()).cloned().ok_or_else(|| bad("must have a [mapping]".into()))?;
-        Ok(Template { types: types("match_mapping_type")?, not_types: types("unmatch_mapping_type")?, names: [names("match")?, names("unmatch")?, names("path_match")?, names("path_unmatch")?], mapping })
+        let runtime = o.contains_key("runtime");
+        if runtime && o.contains_key("mapping") { return Err(bad("must define either a [mapping] or [runtime], not both".into())) }
+        let mapping = o.get(if runtime { "runtime" } else { "mapping" }).filter(|m| m.is_object()).cloned().ok_or_else(|| bad("must have a [mapping]".into()))?;
+        Ok(Template { types: types("match_mapping_type")?, not_types: types("unmatch_mapping_type")?, names: [names("match")?, names("unmatch")?, names("path_match")?, names("path_unmatch")?], mapping, runtime })
     }
+    /// The type of a runtime field for what would have been mapped as this.
+    fn made(ty: &str) -> &str { match ty { "text" => "keyword", "float" => "double", t => t } }
     fn matches(&self, path: &str, name: &str, kind: &str) -> bool {
         let [yes, no, path_yes, path_no] = &self.names;
         // One without any condition is only for templates that are asked for by name.
-        if yes.is_none() && path_yes.is_none() && self.types.is_empty() { return false }
+        if yes.is_none() && path_yes.is_none() && self.types.is_empty() || self.runtime && ["object", "binary"].contains(&kind) { return false }
         yes.as_ref().is_none_or(|n| n.has(name)) && !no.as_ref().is_some_and(|n| n.has(name)) && path_yes.as_ref().is_none_or(|n| n.has(path)) && !path_no.as_ref().is_some_and(|n| n.has(path))
             && (self.types.is_empty() || self.types.iter().any(|t| t == "*" || t == kind)) && !self.not_types.iter().any(|t| t == "*" || t == kind)
     }
     /// The mapping for a new field. `default` is the type it would have had.
     fn fill(&self, name: &str, default: &str) -> Value {
+        let default = if self.runtime { Self::made(default) } else { default };
         fn walk(v: &Value, name: &str, ty: &str) -> Value {
             let text = |s: &str| s.replace("{name}", name).replace("{dynamic_type}", ty).replace("{dynamicType}", ty);
             match v { Value::String(s) => json!(text(s)), Value::Array(a) => a.iter().map(|v| walk(v, name, ty)).collect(), Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (text(k), walk(v, name, ty))).collect()), v => v.clone() }
@@ -400,11 +418,16 @@ fn canonical(path: &str, node: &Value) -> Res<Value> {
                     // A mistake should come up now, not with the first record that has such a field.
                     if t.mapping.to_string().contains("{name}") { continue }
                     let kinds = if t.types.is_empty() || t.types.iter().any(|t| t == "*") { Template::TYPES[1..].iter().map(|t| t.to_string()).collect() } else { t.types.clone() };
-                    let mut tried = kinds.iter().map(|k| canonical("", &json!({"properties": {"x": t.fill("x", match k.as_str() { "string" => "text", "double" => "float", k => k })}})));
+                    let mut tried = kinds.iter().map(|k| { let def = json!({"x": t.fill("x", match k.as_str() { "string" => "text", "double" => "float", k => k })}); canonical("", &if t.runtime { json!({"runtime": def}) } else { json!({"properties": def}) }) });
                     let first = tried.next().expect("at least one");
                     if first.is_err() && !tried.any(|r| r.is_ok()) { first?; }
                 }
                 out.insert(k.clone(), v.clone());
+            }
+            "runtime" if root => {
+                let all = v.as_object().ok_or_else(|| EsError::mapping("Failed to parse mapping: runtime must be a map type"))?;
+                let all = runtime::definitions(all, false).map_err(|e| if e.kind == "unsupported_operation_exception" { e } else { EsError::mapping(format!("Failed to parse mapping: {}", e.reason)).with(json!({"caused_by": e.body()})) })?;
+                if !all.is_empty() { out.insert(k.clone(), Value::Object(all)); }
             }
             "date_detection" | "numeric_detection" if root => { out.insert(k.clone(), json!(flag(v, k)?)); }
             "dynamic_date_formats" if root => { let l = strings(v, k)?; for f in &l { dates::parse_formats(Some(f))?; } out.insert(k.clone(), json!(l)); }
@@ -456,13 +479,20 @@ fn merge_json(into: &mut Value, add: &Value, path: &str) -> Res<()> {
 /// Merge everything an object's mapping has, not only its fields.
 fn merge_object(old: &mut Value, add: &Value, path: &str) -> Res<()> {
     for (k, v) in add.as_object().into_iter().flatten() {
-        if k == "properties" {
+        if k == "runtime" && path.is_empty() { put_runtime(old, v) } else if k == "properties" {
             if old.get(k).is_none() { old[k] = json!({}) }
             merge_json(&mut old[k], v, path)?;
             if old["type"] == "object" { old.as_object_mut().unwrap().shift_remove("type"); }
         } else if k != "type" || old.get("properties").is_none() { old[k] = v.clone() }
     }
     Ok(())
+}
+
+/// Add runtime fields, or put them in the place of others. `null` takes one away.
+fn put_runtime(into: &mut Value, add: &Value) {
+    let mut all = into["runtime"].take().as_object().cloned().unwrap_or_default();
+    for (name, def) in add.as_object().into_iter().flatten() { if def.is_null() { all.shift_remove(name); } else { all.insert(name.clone(), def.clone()); } }
+    if all.is_empty() { into.as_object_mut().expect("a mapping is an object").shift_remove("runtime"); } else { into["runtime"] = Value::Object(all) }
 }
 
 /// The definition of every text field, also those in `fields`.
@@ -483,6 +513,7 @@ pub fn dynamic_of(def: &Value, inherited: Dynamic) -> Res<Dynamic> {
         Some(Value::String(s)) if s == "true" => Dynamic::True,
         Some(Value::String(s)) if s == "false" => Dynamic::False,
         Some(Value::String(s)) if s == "strict" => Dynamic::Strict,
+        Some(Value::String(s)) if s == "runtime" => Dynamic::Runtime,
         Some(o) => return Err(EsError::mapping(format!("Speir doesn't support [dynamic: {o}]"))),
     })
 }
@@ -492,7 +523,7 @@ static META_FIELDS: LazyLock<[Arc<FieldDef>; 2]> = LazyLock::new(|| [IGNORED, RO
 impl Mapping {
     pub fn create(mappings: Option<&Value>, settings: Option<&Value>) -> Res<Self> {
         let settings = normalise_settings(settings)?;
-        let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(&settings)?, settings, fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
+        let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(&settings)?, settings, fields: BTreeMap::new(), made: BTreeMap::new(), plain: None, aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
         m.merge(mappings.filter(|v| !v.is_null()).unwrap_or(&json!({})))?;
         // Spare slots for fields that turn up later.
         for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8, 0, 0, 0, 0]) {
@@ -508,7 +539,7 @@ impl Mapping {
         if format > FORMAT { return Err(EsError::internal(format!("this index was written by a newer version of Speir (its format is {format}, and this version knows {FORMAT})"))) }
         let map = |k: &str| meta[k].as_object().cloned().unwrap_or_default();
         let mut m = Mapping {
-            json: json!({}), analyzers: Analyzers::from_settings(&meta["settings"])?, settings: meta["settings"].clone(), fields: BTreeMap::new(), aliases: BTreeMap::new(), templates: Default::default(),
+            json: json!({}), analyzers: Analyzers::from_settings(&meta["settings"])?, settings: meta["settings"].clone(), fields: BTreeMap::new(), made: BTreeMap::new(), plain: None, aliases: BTreeMap::new(), templates: Default::default(),
             slots: map("slots").into_iter().map(|(k, v)| (k, v.as_str().unwrap_or_default().to_string())).collect(),
             pool: map("pool").into_iter().map(|(k, v)| (k.chars().next().unwrap_or('?'), v.as_u64().unwrap_or(0) as usize)).collect(),
         };
@@ -564,12 +595,13 @@ impl Mapping {
             if def.nested.as_ref().is_some_and(|n| !alias.starts_with(&format!("{n}."))) || def.nested.is_none() && alias.rmatch_indices('.').any(|(i, _)| is_nested(&merged, &alias[..i])) { return bad("an alias must have the same nested scope as its target.".into()) }
         }
         for def in found.fields.values() { for to in &def.copy_to { if found.aliases.contains_key(to) { return Err(EsError::mapping(format!("Cannot copy to a field alias [{to}]."))) } } }
-        let total = found.fields.len() + found.aliases.len();
-        if total > MAX_FIELDS && total > self.fields.len() + self.aliases.len() {
+        let made = runtime::fields(&merged["runtime"], (&self.json["runtime"], &self.made))?;
+        let total = found.fields.len() + found.aliases.len() + made.len();
+        if total > MAX_FIELDS && total > self.fields.len() + self.aliases.len() + self.made.len() {
             return Err(EsError::bad(format!("Limit of total fields [{MAX_FIELDS}] has been exceeded while adding new fields; set \"dynamic\": false on objects whose keys are data, or map them as [flattened]")));
         }
         let templates = merged["dynamic_templates"].as_array().into_iter().flatten().map(Template::parse).collect::<Res<_>>()?;
-        (self.json, self.slots, self.aliases, self.templates) = (merged, slots, found.aliases, Arc::new(templates));
+        (self.json, self.slots, self.aliases, self.templates, self.made) = (merged, slots, found.aliases, Arc::new(templates), made);
         self.fields = found.fields.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
         let full = self.pool.iter().any(|(kind, room)| self.used(*kind) > *room);
         if full {
@@ -714,7 +746,7 @@ impl Mapping {
 
     /// A field by the name used in a request, which may be an alias or a key of a `flattened` field.
     pub fn field(&self, path: &str) -> Option<Arc<FieldDef>> {
-        let named = |p: &str| self.fields.get(p).or_else(|| self.fields.get(self.aliases.get(p)?));
+        let named = |p: &str| self.made.get(p).or_else(|| self.fields.get(p)).or_else(|| self.fields.get(self.aliases.get(p)?));
         if let Some(f) = named(path) { return Some(f.clone()) }
         if path.starts_with('_') && let Some(f) = META_FIELDS.iter().find(|f| f.path == path) { return Some(f.clone()) }
         path.match_indices('.').find_map(|(i, _)| {
@@ -731,6 +763,22 @@ impl Mapping {
     /// The field with this very name, as it's in the mapping.
     pub fn own(&self, path: &str) -> Option<&Arc<FieldDef>> { self.fields.get(path) }
     pub fn fields(&self) -> impl Iterator<Item = &Arc<FieldDef>> { self.fields.values() }
+    pub fn runtime(&self) -> impl Iterator<Item = &Arc<FieldDef>> { self.made.values() }
+    /// Whether there's a runtime field with this name.
+    pub fn makes(&self, path: &str) -> bool { self.made.contains_key(path) }
+    /// The same mapping with these runtime fields, for one request.
+    pub fn also(self: &Arc<Self>, made: BTreeMap<String, Arc<FieldDef>>) -> Mapping { let mut m = Mapping { plain: Some(self.plain().clone()), ..(**self).clone() }; m.made.extend(made); m }
+    /// The index's own mapping, whatever a request adds. What decides who may see what goes by this one.
+    pub fn plain(self: &Arc<Self>) -> &Arc<Mapping> { self.plain.as_ref().unwrap_or(self) }
+    /// The name of a runtime field that a request added and that a query may ask for.
+    pub fn asked_in(&self, query: &Value) -> Option<&str> {
+        let plain = self.plain.as_ref()?;
+        let text = query.to_string();
+        let any = ["*", "query_string", "multi_match", "script", "\\"].iter().any(|k| text.contains(k));
+        let words: Vec<&str> = text.split('"').collect();
+        let own = |n: &str| words.iter().any(|w| *w == n || n.strip_prefix(w).is_some_and(|rest| rest.starts_with('.')) || w.strip_prefix(n).is_some_and(|rest| rest.starts_with('^')));
+        self.made.iter().filter(|(n, f)| !plain.made.get(*n).is_some_and(|p| Arc::ptr_eq(p, f))).map(|(n, _)| n.as_str()).find(|n| any || own(n))
+    }
     /// What the vectors of a field are like, if that's what it has.
     pub fn space(&self, path: &str) -> Option<Space> { self.own(path)?.space() }
     pub fn vectors(&self) -> impl Iterator<Item = &Arc<FieldDef>> { self.fields.values().filter(|f| f.is_vector()) }
@@ -739,7 +787,7 @@ impl Mapping {
     /// Whether there's a field with this name, or an object with fields in it.
     pub fn has(&self, name: &str) -> bool {
         let inside = format!("{name}.");
-        self.field(name).is_some() || self.fields.keys().chain(self.aliases.keys()).any(|k| k.starts_with(&inside))
+        self.field(name).is_some() || self.fields.keys().chain(self.aliases.keys()).chain(self.made.keys()).any(|k| k.starts_with(&inside))
     }
     /// Whether a path is a `nested` field.
     pub fn is_nested(&self, path: &str) -> bool { is_nested(&self.json, path) }
@@ -756,9 +804,10 @@ impl Mapping {
     pub fn keys_slot<'f>(&self, f: &'f FieldDef) -> Option<&'f str> { f.keyed.as_deref() }
 
     /// What to map a new field as, by the templates. `kind` is what the value is, `default` the type it would get.
-    pub fn template(&self, path: &str, kind: &str, default: &str) -> Option<Value> {
+    /// The second value is whether that's for a runtime field.
+    pub fn template(&self, path: &str, kind: &str, default: &str) -> Option<(Value, bool)> {
         let name = path.rsplit('.').next().unwrap_or(path);
-        self.templates.iter().find(|t| t.matches(path, name, kind)).map(|t| t.fill(name, default))
+        self.templates.iter().find(|t| t.matches(path, name, kind)).map(|t| (t.fill(name, default), t.runtime))
     }
 
     /// A JSON value as the field's type. `None` means "don't index it": an over-long keyword.
@@ -839,6 +888,7 @@ pub fn put_over(into: &mut Value, add: &Value) -> Res<()> {
             into["dynamic_templates"] = json!(list);
         }
     }
+    if let Some(all) = add.as_object_mut().and_then(|a| a.shift_remove("runtime")) { put_runtime(into, &all) }
     put(into, &add);
     Ok(())
 }

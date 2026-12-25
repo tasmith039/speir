@@ -90,6 +90,7 @@ impl Agg<'_> {
                 for (s, reader) in spans.next().expect("one for each index").clone().zip(c.searcher.segment_readers()) {
                     let (objects, mut kept, mut record) = (Objects::open(&test, None, reader)?, self.docs[s].empty_like(), 0);
                     for o in &self.docs[s] { record = record_of(&first[s], o, record); if objects.score(record, i64::from(o - first[s][record as usize])).is_some() { kept.push(o) } }
+                    objects.check()?;
                     out.push(kept);
                 }
                 Ok(out)
@@ -177,16 +178,22 @@ impl Agg<'_> {
             let w = self.fields(self.body)?;
             let mut of = w.fields.iter();
             self.over.each(|_| match of.next().and_then(Option::as_ref) { Some(f) if f.ty == Type::Ip => Err(self.wrong(f)), _ => Ok(()) })?;
-            Some(self.columns(&w)?)
+            let cols = self.columns(&w)?;
+            // For those without a value it takes the one that the record before had.
+            if w.worked.is_some() && cols.iter().zip(self.docs).any(|(c, docs)| docs.iter().any(|d| !c.has(d))) { return Err(EsError::unsupported(format!("[script] in [{}] when it has no value for some records", self.name))) }
+            Some(cols)
         } else { None };
         let mut kept = nothing_like(self.docs);
         for (c, span) in self.over.of.iter().zip(&self.over.spans) {
             let mut all: Vec<(f32, usize, u32)> = vec![];
+            // Of those with the same score, the one that was added first comes first.
+            let added = c.ctx.searcher.segment_readers().iter().map(|r| r.fast_fields().u64(crate::mapping::SEQ)).collect::<tantivy::Result<Vec<_>>>()?;
+            let when = |s: usize, d: u32| if matches!(self.level, Level::Records) { added[s - span.start].first(d).unwrap_or(0) } else { 0 };
             // Elasticsearch counts those without a value among the ones with the first word of all, or with 0.
             let mut none = None;
             for col in values.iter().flat_map(|v| &v[span.clone()]) { let first = match &*col.col { Col::Text(w) if w.len() > 0 => One::Text(w.text(0)?), Col::Int(..) | Col::Float(_) => One::float(0.0), _ => continue }; if none.as_ref().is_none_or(|n| first < *n) { none = Some(first) } }
             crate::search::each_score(c, &self.docs[span.clone()], self.level, span.start, self.whole, |s, d, score| all.push((score, s, d)))?;
-            all.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+            all.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| when(a.1, a.2).cmp(&when(b.1, b.2))).then((a.1, a.2).cmp(&(b.1, b.2))));
             let mut best = vec![];
             let mut times: HashMap<Option<One>, usize> = HashMap::new();
             for (_, s, d) in all {
@@ -310,6 +317,7 @@ impl Agg<'_> {
         let empty = nothing_like(self.docs);
         let mut buckets = vec![];
         let mut add = |k: i64, m: &Matches| -> Res<()> {
+            self.gap.set(len(m) == 0);
             let head = (even.head)(k);
             let having = self.over.having(m);
             let seen = if having.contains(&true) { &having } else { self.seen };
@@ -435,7 +443,7 @@ impl Agg<'_> {
         let keys: Vec<i64> = keys.into_iter().step_by(by).collect();
         let mut groups = self.grouped(&w, &|v| { let v = v as i64; let p = of(i).floor(v); keys[keys.partition_point(|k| *k <= p).max(1) - 1] }, &|_| true, None)?;
         let mut buckets = vec![];
-        for k in &keys { buckets.push((String::new(), self.bucket_of(self.date_head(&shown, *k), &groups.remove(k).unwrap_or_else(|| nothing_like(self.docs)))?)) }
+        for k in &keys { let of = groups.remove(k); self.gap.set(of.is_none()); buckets.push((String::new(), self.bucket_of(self.date_head(&shown, *k), &of.unwrap_or_else(|| nothing_like(self.docs)))?)) }
         let mut out = self.list(json!({}), buckets, false)?;
         out["interval"] = json!(format!("{by}{}", STEPS[i].2));
         Ok(out)

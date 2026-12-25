@@ -103,7 +103,7 @@ impl Ctx<'_> {
         let mut fields = names(o.get("fields"))?;
         if !every && fields.is_empty() { return Err(EsError::parse("more_like_this requires 'fields' to be non-empty")) }
         let strict = flag("fail_on_unsupported_field", true)?;
-        let odd = |n: &String| self.mapping.field(n).is_some_and(|f| !has_words(&f) || f.path == IGNORED || f.path == ROUTING);
+        let odd = |n: &String| self.mapping.field(n).is_some_and(|f| !has_words(&f) || f.made.is_some() || f.path == IGNORED || f.path == ROUTING);
         if let Some(n) = fields.iter().find(|n| odd(n)).filter(|_| strict) { return Err(cant(format!("more_like_this only supports text/keyword fields: [{n}]"))) }
         fields.retain(|n| !odd(n));
         if !every && fields.is_empty() { return Ok(none()) }

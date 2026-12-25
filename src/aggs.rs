@@ -3,6 +3,8 @@
 use crate::docs::Docs;
 use crate::error::{EsError, Res};
 use crate::query::Ctx;
+use crate::runtime::Maker;
+use crate::scripts::{Runner, Script};
 use crate::search::{Counted, Matches};
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
@@ -11,17 +13,21 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex};
-use values::Col;
+pub use values::Col;
+pub use worked::{As, Making};
 pub use values::record_of;
 
 mod buckets;
 mod composite;
 mod ips;
 mod metrics;
+pub use metrics::Sum;
 mod places;
 mod pipeline;
+mod scripted;
 mod terms;
 mod values;
+mod worked;
 
 /// In a whole answer, with those inside others. Without a limit one request could use up all the memory.
 const MAX_BUCKETS: usize = 65_536;
@@ -40,6 +46,10 @@ pub struct Over<'a> {
     objects: RefCell<HashMap<String, Vec<Rc<Vec<u32>>>>>,
     everything: [RefCell<Option<Rc<Matches>>>; 2],
     backgrounds: RefCell<HashMap<String, Rc<terms::Background>>>,
+    /// The scripts in the request, and what runs them: by their text, segment and nested field.
+    scripts: RefCell<HashMap<String, Script>>, runners: RefCell<HashMap<(String, usize, Option<String>), Rc<Runner>>>,
+    /// What makes the runtime fields, by their name and segment.
+    makers: RefCell<HashMap<(String, usize), Rc<Maker>>>,
 }
 /// What is being counted.
 pub enum Level { Records,
@@ -53,7 +63,7 @@ impl<'a> Over<'a> {
         let mut end = 0;
         let ctxs: Vec<&'a Ctx<'a>> = of.iter().map(|c| c.ctx).collect();
         let spans = ctxs.iter().map(|c| { let from = end; end += c.searcher.segment_readers().len(); from..end }).collect();
-        Over { of, ctxs, spans, typed, buckets: Cell::new(0), columns: RefCell::default(), objects: RefCell::default(), everything: Default::default(), backgrounds: RefCell::default() }
+        Over { of, ctxs, spans, typed, buckets: Cell::new(0), columns: RefCell::default(), objects: RefCell::default(), everything: Default::default(), backgrounds: RefCell::default(), scripts: RefCell::default(), makers: RefCell::default(), runners: RefCell::default() }
     }
     fn several(&self) -> bool { self.ctxs.len() > 1 }
     /// Something for each index. An error says which one it's from.
@@ -97,7 +107,7 @@ pub fn check(spec: &Value) -> Res<()> { pipeline::check(spec) }
 pub fn run(over: &Over, spec: &Value, docs: &Matches) -> Res<Value> {
     over.buckets.set(0);
     let seen = vec![true; over.ctxs.len()];
-    let mut out = all(&Place { over, seen: &seen, level: &Level::Records, whole: false, within: &[] }, spec, docs)?;
+    let mut out = all(&Place { over, seen: &seen, level: &Level::Records, whole: false, within: &[], moment: Moment::Real }, spec, docs)?;
     if over.typed { name_types(&mut out) }
     Ok(out)
 }
@@ -113,7 +123,12 @@ struct Place<'a> {
     whole: bool,
     /// The aggregations around it, from the outside in.
     within: &'a [Around<'a>],
+    moment: Moment,
 }
+/// Why an aggregation is worked out: for a bucket that's in an answer, for one that only fills a gap between others, or
+/// to see whether there's a mistake in it when there's no bucket.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Moment { Real, Gap, Check }
 /// An aggregation around another one, and the start of the bucket that one is in.
 #[derive(Clone, Copy)]
 struct Around<'a> { name: &'a str, kind: &'a str, periods: Option<(&'a crate::zones::Periods, i64)> }
@@ -139,14 +154,14 @@ fn all(at: &Place, spec: &Value, docs: &Matches) -> Res<Value> {
         if let Some(m) = d.meta { one["meta"] = m.clone() }
         out.insert(name.clone(), one);
     }
-    pipeline::beside(spec, &mut out, at.over.typed)?;
+    if at.moment != Moment::Check { pipeline::beside(spec, &mut out, at.over.typed)? }
     Ok(Value::Object(out))
 }
 fn one(at: &Place, name: &str, d: &Def, docs: &Matches) -> Res<Value> {
-    let a = Agg { over: at.over, name, kind: d.kind, body: d.body, subs: d.subs, docs, seen: at.seen, level: at.level, whole: at.whole, within: at.within, used: Cell::new(false), says: Cell::new("") };
+    let a = Agg { over: at.over, name, kind: d.kind, body: d.body, subs: d.subs, docs, seen: at.seen, level: at.level, whole: at.whole, within: at.within, used: Cell::new(false), says: Cell::new(""), moment: at.moment, gap: Cell::new(false) };
     let mut one = result(&a)?;
     // Without a bucket, nothing has looked at the ones inside yet. A mistake in them is an error all the same.
-    if let Some(s) = d.subs && !a.used.get() { all(&Place { within: &a.around(None), ..*at }, s, &nothing_like(docs))?; }
+    if let Some(s) = d.subs && !a.used.get() { all(&Place { within: &a.around(None), moment: Moment::Check, ..*at }, s, &nothing_like(docs))?; }
     if at.over.typed { one[KIND] = json!(typed_name(&a)) }
     Ok(one)
 }
@@ -172,6 +187,7 @@ fn result(a: &Agg) -> Res<Value> {
         "string_stats" => a.string_stats(),
         "matrix_stats" => a.matrix_stats(),
         "rate" => a.rate(),
+        "scripted_metric" => a.scripted_metric(),
         "cardinality" => a.cardinality(),
         "top_hits" => a.top_hits(),
         "top_metrics" => a.top_metrics(),
@@ -225,6 +241,7 @@ fn parallel<T: Send, R: Send>(work: Vec<T>, worth_it: bool, f: impl Fn(T) -> R +
 struct Agg<'a> { over: &'a Over<'a>, name: &'a str, kind: &'a str, body: &'a Value, subs: Option<&'a Value>, docs: &'a Matches, seen: &'a [bool], level: &'a Level, whole: bool, within: &'a [Around<'a>], used: Cell<bool>,
     /// What kind its answer is, if that depends on the field.
     says: Cell<&'static str>,
+    moment: Moment, /** Whether the next bucket is one that only fills a gap. */ gap: Cell<bool>,
 }
 
 impl<'a> Agg<'a> {
@@ -250,7 +267,7 @@ impl<'a> Agg<'a> {
         head["doc_count"] = json!(len(docs));
         self.used.set(true);
         if let Some(s) = self.subs {
-            if let Value::Object(o) = all(&Place { over: self.over, seen, level, whole, within: &self.around(periods) }, s, docs)? { head.as_object_mut().unwrap().extend(o) }
+            if let Value::Object(o) = all(&Place { over: self.over, seen, level, whole, within: &self.around(periods), moment: if self.gap.get() && self.moment == Moment::Real { Moment::Gap } else { self.moment } }, s, docs)? { head.as_object_mut().unwrap().extend(o) }
         }
         Ok(head)
     }
@@ -261,7 +278,7 @@ impl<'a> Agg<'a> {
     }
     /// The answer of an aggregation with several buckets, once those that look at all of them together are done.
     fn list(&self, mut head: Value, buckets: Vec<(String, Value)>, keyed: bool) -> Res<Value> {
-        let buckets = match self.subs { Some(s) => pipeline::among(self.kind, s, buckets, self.over.typed)?, None => buckets };
+        let buckets = match self.subs { Some(s) if self.moment != Moment::Check => pipeline::among(self.kind, s, buckets, self.over.typed)?, _ => buckets };
         head["buckets"] = if keyed { Value::Object(buckets.into_iter().collect()) } else { Value::Array(buckets.into_iter().map(|b| b.1).collect()) };
         Ok(head)
     }

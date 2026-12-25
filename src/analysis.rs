@@ -13,9 +13,10 @@ use tantivy::tokenizer::{TextAnalyzer, Token, TokenStream, Tokenizer};
 mod build;
 mod chars;
 mod filters;
-mod java;
+pub mod java;
 mod languages;
 mod light;
+pub mod scripted;
 pub mod sets;
 mod snowball;
 mod stemmers;
@@ -49,9 +50,11 @@ struct Chain {
     sets: Vec<String>,
     /// Its words don't depend on what's after the next space.
     steady: bool,
+    /// It asks a script about words.
+    scripts: bool,
 }
 impl Default for Chain {
-    fn default() -> Self { Chain { chars: vec![], split: words::whole(), filters: vec![], part_chars: vec![], part: vec![], stacks: false, graph: true, gap: None, updateable: false, sets: vec![], steady: false } }
+    fn default() -> Self { Chain { chars: vec![], split: words::whole(), filters: vec![], part_chars: vec![], part: vec![], stacks: false, graph: true, gap: None, updateable: false, sets: vec![], steady: false, scripts: false } }
 }
 impl Chain {
     fn words<'a>(&self, text: &'a str) -> Words<'a> { run(&self.chars, &self.split, &self.filters, text) }
@@ -76,6 +79,8 @@ impl Analyzer {
         run(&self.0.part_chars, &words::whole(), &self.0.part, s).list.pop().map(|w| w.text.into_owned()).unwrap_or_default()
     }
     pub fn stacks(&self) -> bool { self.0.stacks }
+    /// Whether it asks a script about words, which can go wrong.
+    pub fn scripts(&self) -> bool { self.0.scripts }
     pub fn graph(&self) -> bool { self.0.graph }
     pub fn gap(&self) -> Option<usize> { self.0.gap }
     pub fn updateable(&self) -> bool { self.0.updateable }
@@ -174,13 +179,17 @@ impl Analyzers {
             if let Some(k) = def.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["type", "filter", "char_filter"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in normalizer [{name}]"))) }
             out.normalizers.insert(name.clone(), factory.normalizer(name, &list(def.get("char_filter")), &list(def.get("filter")))?);
         }
+        // (Rules for synonyms go through the filters before them.)
+        scripted::wrong()?;
         Ok(out)
     }
-    fn factory(settings: &Value) -> build::Factory<'_> { build::Factory { parts: &settings["analysis"], ngram_diff: number(settings, "max_ngram_diff", 1), shingle_diff: number(settings, "max_shingle_diff", 3) } }
+    fn factory(settings: &Value) -> build::Factory<'_> { build::Factory { parts: &settings["analysis"], usual: false, ngram_diff: number(settings, "max_ngram_diff", 1), shingle_diff: number(settings, "max_shingle_diff", 3), around: Default::default() } }
     /// The analyzer that a request describes instead of naming one.
     pub fn described(settings: &Value, chars: Option<&Value>, tokenizer: Option<&Value>, filters: Option<&Value>) -> Res<Analyzer> {
         let items = |v: Option<&Value>| match v { None => vec![], Some(Value::Array(a)) => a.clone(), Some(one) => vec![one.clone()] };
-        Self::factory(settings).custom(&items(chars), tokenizer, &items(filters), None)
+        let f = build::Factory { usual: !settings.is_null(), ..Self::factory(settings) };
+        let made = if tokenizer.is_none() { f.unnamed_normalizer(&items(chars), &items(filters)) } else { f.custom(&items(chars), tokenizer, &items(filters), None) };
+        scripted::wrong().and(made)
     }
 
     /// The analyzers that read a synonym set, or without a name all that can change while an index is in use.
@@ -200,7 +209,13 @@ impl Analyzers {
         let any = |t: &str| !analyzer.words(t).list.is_empty();
         // The start of a long text usually says enough.
         let start = |t: &str| { let mut end = 200; while !t.is_char_boundary(end) { end -= 1 } t[..end].rfind(' ') };
-        Ok(texts.iter().any(|t| analyzer.0.steady && t.len() > 400 && start(t).is_some_and(|n| any(&t[..n])) || any(t)))
+        let some = if analyzer.0.scripts {
+            // All of them, as a script can go wrong at any word.
+            let some = texts.iter().filter(|t| any(t)).count() > 0;
+            scripted::wrong()?;
+            some
+        } else { texts.iter().any(|t| analyzer.0.steady && t.len() > 400 && start(t).is_some_and(|n| any(&t[..n])) || any(t)) };
+        Ok(some)
     }
     /// The analyzer for storing a field, which may hold a list.
     pub fn for_lists(&self, name: &str, gap: usize, lengths: Option<usize>) -> Res<TextAnalyzer> { Ok(TextAnalyzer::from(Lists { inner: self.get(name)?, gap, lengths })) }

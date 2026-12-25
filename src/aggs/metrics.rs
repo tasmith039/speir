@@ -1,5 +1,5 @@
 //! Aggregations that make a few numbers out of many: sums, averages, percentiles.
-use super::values::{Col, Lead, One, Shown, each_value, each_word, number};
+use super::values::{Col, Lead, One, Shown, each_value, each_word, every_word, number};
 use super::*;
 use crate::dates::Unit;
 use crate::numbers::java_number;
@@ -29,7 +29,7 @@ pub struct Stats { n: u64, sum: Sum, squares: Sum, min: f64, max: f64 }
 impl Stats {
     pub fn new() -> Self { Stats { n: 0, sum: Sum::default(), squares: Sum::default(), min: f64::INFINITY, max: f64::NEG_INFINITY } }
     #[inline]
-    pub fn add(&mut self, v: f64) { self.n += 1; self.sum.add(v); self.squares.add(v * v); self.min = self.min.min(v); self.max = self.max.max(v) }
+    pub fn add(&mut self, v: f64) { self.n += 1; self.sum.add(v); self.squares.add(v * v); if v < self.min || v.is_nan() { self.min = v } if v > self.max || v.is_nan() { self.max = v } }
     pub fn json(&self, shown: Option<&Shown>) -> Value {
         if self.n == 0 { return json!({"count": 0, "min": null, "max": null, "avg": null, "sum": 0.0}) }
         let all = [("min", self.min), ("max", self.max), ("avg", self.sum.value / self.n as f64), ("sum", self.sum.value)];
@@ -48,7 +48,7 @@ impl Stats {
             return out
         }
         let (sum, avg) = (self.sum.value, self.sum.value / n);
-        let of = |over: f64| ((self.squares.value - sum * sum / n) / over).max(0.0);
+        let of = |over: f64| { let v = (self.squares.value - sum * sum / n) / over; if v < 0.0 { 0.0 } else { v } };
         let (whole, sample) = (of(n), if self.n == 1 { f64::NAN } else { of(n - 1.0) });
         let bounds = [avg + whole.sqrt() * sigma, avg - whole.sqrt() * sigma, avg + whole.sqrt() * sigma, avg - whole.sqrt() * sigma, avg + sample.sqrt() * sigma, avg - sample.sqrt() * sigma];
         let values = [self.squares.value, whole, whole, sample, whole.sqrt(), whole.sqrt(), sample.sqrt()];
@@ -63,6 +63,8 @@ impl Stats {
     }
 }
 
+/// Sorted, and without those that only scripts make.
+fn real(all: Vec<f64>) -> Res<Vec<f64>> { match all.iter().find(|v| !v.is_finite()) { Some(v) => Err(EsError::bad(format!("Invalid value: {}", java_number(*v)))), None => Ok(sorted(all)) } }
 /// The value that this part of them are below, going in a straight line between two.
 pub fn quantile(sorted: &[f64], part: f64) -> f64 {
     let Some(last) = sorted.len().checked_sub(1) else { return f64::NAN };
@@ -119,8 +121,9 @@ impl Agg<'_> {
             "stats" => all.json(shown),
             "extended_stats" => all.extended(sigma, shown),
             "avg" => self.single(some(all.sum.value / all.n as f64), shown),
-            "min" => self.single(some(all.min), shown),
-            "max" => self.single(some(all.max), shown),
+            // Infinity stands for no value at all there.
+            "min" => self.single(some(all.min).filter(|v| !v.is_infinite()), shown),
+            "max" => self.single(some(all.max).filter(|v| !v.is_infinite()), shown),
             _ => self.single(Some(all.sum.value), shown),
         })
     }
@@ -200,7 +203,7 @@ impl Agg<'_> {
         if let Some(p) = percents.iter().find(|p| !(0.0..=100.0).contains(*p)) { return Err(EsError::parse(format!("percent must be in [0,100], got [{p:?}]: [{}]", self.name))) }
         if let Some(p) = percents.windows(2).find(|p| p[0] == p[1]) { return Err(EsError::parse(format!("percent [{:?}] has been specified twice: [{}]", p[0], self.name))) }
         let (all, w) = self.numbers(self.body)?;
-        let all = sorted(all);
+        let all = real(all)?;
         self.at_points(&percents, |p| (!all.is_empty()).then(|| quantile(&all, p / 100.0)), self.shown(&w, Lead::First)?.as_ref())
     }
     pub fn percentile_ranks(&self) -> Res<Value> {
@@ -209,14 +212,14 @@ impl Agg<'_> {
         let values = sorted(self.numbers_in("values")?.ok_or_else(|| EsError::parse(format!("[values] must not be null: [{}]", self.name)))?);
         if values.is_empty() { return Err(EsError::parse(format!("[values] must not be an empty array: [{}]", self.name))) }
         let (all, w) = self.numbers(self.body)?;
-        let all = sorted(all);
+        let all = real(all)?;
         self.at_points(&values, |v| (!all.is_empty()).then(|| rank(&all, v)), self.shown(&w, Lead::First)?.as_ref())
     }
     pub fn median_absolute_deviation(&self) -> Res<Value> {
         self.check_values(&["compression", "execution_hint"])?;
         self.check_estimate()?;
         let (all, w) = self.numbers(self.body)?;
-        let all = sorted(all);
+        let all = real(all)?;
         let middle = quantile(&all, 0.5);
         let away = sorted(all.iter().map(|v| (v - middle).abs()).collect());
         Ok(self.single((!all.is_empty()).then(|| quantile(&away, 0.5)), self.shown(&w, Lead::First)?.as_ref()))
@@ -225,7 +228,7 @@ impl Agg<'_> {
         self.check_values(&["compression", "execution_hint"])?;
         self.check_estimate()?;
         let (all, w) = self.numbers(self.body)?;
-        let all = sorted(all);
+        let all = real(all)?;
         let of = |q| quantile(&all, q);
         let (q1, q3) = (of(0.25), of(0.75));
         let reach = 1.5 * (q3 - q1);
@@ -277,7 +280,7 @@ impl Agg<'_> {
             match &*col.col {
                 Col::Text(c) => {
                     let mut by_ord = vec![0u64; c.len()];
-                    each_word(c, docs, true, |_, o| match o { Some(o) => by_ord[o as usize] += 1, None => without += 1 });
+                    every_word(c, docs, true, |_, o| match o { Some(o) => by_ord[o as usize] += 1, None => without += 1 });
                     c.each(by_ord.iter().enumerate().filter(|(_, n)| **n > 0).map(|(o, _)| o as u64), |o, t| add(t, by_ord[o as usize]))?;
                 }
                 Col::Same(One::Text(t)) => add(t, docs.len() as u64),
@@ -289,7 +292,8 @@ impl Agg<'_> {
         let part = |count: &u64| *count as f64 / total as f64;
         let mut parts: Vec<(char, f64)> = letters.iter().map(|(c, n)| (*c, part(n))).collect();
         parts.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        let mut out = json!({"count": n, "min_length": if n == 0 { Value::Null } else { json!(least) }, "max_length": if n == 0 { Value::Null } else { json!(most) }, "avg_length": or_null(total as f64 / n as f64), "entropy": 0.0 - parts.iter().map(|(_, p)| p * p.log2()).sum::<f64>()});
+        let entropy = -parts.iter().fold(0.0, |all, (_, p)| all + p * p.log2());
+        let mut out = json!({"count": n, "min_length": if n == 0 { Value::Null } else { json!(least) }, "max_length": if n == 0 { Value::Null } else { json!(most) }, "avg_length": or_null(total as f64 / n as f64), "entropy": if n == 0 { 0.0 } else { entropy }});
         if self.yes("show_distribution")? { out["distribution"] = if parts.is_empty() { Value::Null } else { parts.into_iter().map(|(c, p)| (c.to_string(), json!(p))).collect::<Map<_, _>>().into() } }
         if let Some(s) = self.shown(&w, Lead::First)? && n > 0 { for k in ["min_length", "max_length", "avg_length", "entropy"] { out[format!("{k}_as_string")] = json!(s.text(out[k].as_f64().unwrap_or(0.0))) } }
         Ok(out)
@@ -339,7 +343,7 @@ impl Agg<'_> {
     }
     /// The values of a field that isn't the only one, and whether it's mapped anywhere.
     fn number_fields_of(&self, body: &Value) -> Res<(bool, Vec<values::Vals>)> {
-        let of = Agg { over: self.over, name: self.name, kind: self.kind, body, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), says: Cell::new("") };
+        let of = Agg { over: self.over, name: self.name, kind: self.kind, body, subs: None, docs: self.docs, seen: self.seen, level: self.level, whole: self.whole, within: self.within, used: Cell::new(true), moment: self.moment, gap: Cell::new(false), says: Cell::new("") };
         let w = of.number_fields(body)?;
         Ok((w.fields.iter().any(Option::is_some), of.columns(&w)?))
     }
@@ -351,7 +355,7 @@ impl Agg<'_> {
         let around = self.within.iter().rev().find(|a| a.kind == "date_histogram").ok_or_else(|| if self.within.iter().any(|a| a.kind == "composite") { EsError::unsupported("[rate] inside [composite]") } else { outside() })?;
         let unit = match self.body.get("unit").filter(|u| !u.is_null()) { None => None, Some(u) => Some(u.as_str().and_then(super::buckets::unit).ok_or_else(|| EsError::bad(format!("Unsupported unit {u}")))?) };
         let mode = match self.body.get("mode").and_then(Value::as_str).map(str::to_lowercase).as_deref() { None => None, Some(m @ ("sum" | "value_count")) => Some(m.to_string()), Some(m) => return Err(EsError::bad(format!("Unsupported mode {m}"))) };
-        let named = self.body.get("field").is_some();
+        let named = self.body.get("field").or(self.body.get("script")).is_some();
         if mode.is_some() && !named { return Err(EsError::bad("The mode parameter is only supported with field or script")) }
         let value = if !named { len(self.docs) as f64 } else {
             let w = self.number_fields(self.body)?;
@@ -387,6 +391,7 @@ impl Agg<'_> {
         for m in asked {
             self.check_in(m, &["field", "missing", "script"])?;
             let w = self.fields(m)?;
+            if let Some(f) = w.fields.iter().flatten().find(|f| f.made.is_some() && f.kind() == crate::mapping::Kind::Keyword) { return Err(EsError::bad(format!("top_metrics can only collect bytes that have segment ordinals but Field [{}] of type [{}] does not", f.path, f.type_name()))) }
             metrics.push((m["field"].as_str().unwrap_or_default(), self.columns(&w)?, self.family(&w)?, self.shown(&w, Lead::First)?));
         }
         let best = crate::search::top_by(&self.over.of, sort, size, self.docs, &self.over.spans, self.level, self.whole)?;
@@ -401,7 +406,7 @@ impl Agg<'_> {
                     Col::Int(c, scale) => {
                         let (n, sum) = c.of(d).fold((0, 0i64), |(n, sum), v| (n + 1, sum.wrapping_add(v)));
                         let v = if n > 1 { (sum as f64 / f64::from(n) + 0.5).floor() as i64 } else { sum };
-                        match shown { _ if n == 0 => Value::Null, Some(s) => json!(s.text(scale.float(v))), None if *family == values::Family::Unsigned => json!(crate::mapping::signed(v)), None => json!(scale.of(v)) }
+                        match shown { _ if n == 0 => Value::Null, _ if *family == values::Family::Unsigned => json!(crate::mapping::signed(v).to_string()), Some(s) => json!(s.text(scale.float(v))), None => json!(scale.of(v)) }
                     }
                     _ => { cols[segment].of_f64(d, &mut own); let mean = own.iter().sum::<f64>() / own.len() as f64; match shown { _ if own.is_empty() => Value::Null, Some(s) => json!(s.text(mean)), None => json!(mean) } }
                 };

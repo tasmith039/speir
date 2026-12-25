@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyzers, tokenizers, filters and char filters, through [_analyze]: languages, chains, html or synonyms"""
+"""Analyzers, tokenizers, filters and char filters, through [_analyze]: languages, chains, html, synonyms or scripts"""
 import re,sys
 SEED,N=int(sys.argv[1]),int(sys.argv[2]); MODE=sys.argv[3] if len(sys.argv)>3 else 'chains'
 import common; from common import *
@@ -125,8 +125,26 @@ def charf():
     if k=='mapping': m={c(['a','the','the ','&','ab','q','x','é','\\n','👍','o','ox','fox','-']):c(['','and','A',' ','\\u0020','👍👍','xyz']) for _ in range(upto(1,4))}; d['mappings']=[f'{a} => {b}' for a,b in m.items()]
     if k=='pattern_replace': d['pattern']=pat(); maybe(d,.7,'replacement',lambda:c(['','_','$0$0','<$0>',' ']))
     return d
+TESTS=['token.term.length() %s %d','token.position %s %d','token.position %% 2 == 0','token.positionIncrement %s 1','token.positionLength > 1','token.startOffset %s %d','token.endOffset %s %d',"token.type == '<ALPHANUM>'","token.type == 'SYNONYM'",'token.keyword','!token.isKeyword()',
+    "token.term.toString().contains('o')","token.term.charAt(0) >= (char)'a' && token.term.charAt(0) <= (char)'z'","token.term.toString() ==~ /[a-zA-Z]+/",'true','false',"['the','of','a','Usa'].contains(token.getTerm().toString())","token.term.toString().toLowerCase().hashCode() %% 3 == 0","token.term.codePoints().count() %s %d"]
+def test():
+    t=c(TESTS); n=t.count('%s'); t=t%((c(['>','<','==','>=','!=']),upto(0,20 if 'Offset' in t else 6)) if '%d' in t else (c(['>','==']),)*n)
+    return t if Q.random()<.75 else f'({t}) {c(["&&","||"])} ({test()})'
+def scripted(names): return {'type':'predicate_token_filter','script':{'source':test()}} if Q.random()<.3 else {'type':'condition','filter':[c(names) for _ in range(c([1,1,1,2,3]))],'script':{'source':test()}}
+def named(b):
+    """An index with filters of all kinds by name: those in a condition can't be described there."""
+    plain=[k for k in ONE+REST if k not in('length','truncate','keep','keep_types','keyword_marker','stemmer_override','pattern_replace','limit','common_grams','pattern_capture','multiplexer','synonym','synonym_graph','elision')]; filters={}
+    for i in range(160):
+        d=filt(c([k for k in ONE+REST if k!='limit'])) if i<130 else scripted([*filters])
+        if not isinstance(d,dict): continue
+        filters[f'f{i}']=d; made=[]
+        for to in (ES,b.sp): call(to,'DELETE','/named'); made.append(call(to,'PUT','/named',{'settings':{'max_ngram_diff':9,'analysis':{'filter':filters}}})[0])
+        if made!=[200,200]: del filters[f'f{i}']
+    for to in (ES,b.sp): call(to,'DELETE','/named'); assert call(to,'PUT','/named',{'settings':{'max_ngram_diff':9,'analysis':{'filter':filters}}})[0]==200
+    print(len(filters),'filters by name'); return filters,plain
 if __name__=='__main__':
     b=Both()
+    if MODE=='scripts': filters,plain=named(b)
     if MODE=='languages':
         for l in sys.argv[4:] or LANGS:
             v=vocabulary(l,N); 
@@ -142,6 +160,12 @@ if __name__=='__main__':
         if MODE=='html':
             T=['<','>','</','/>','<b>','</b>','<p>','</p>','<br>','<br/>','<a href="x">','<a href=\'>\'>','<!--','-->','<!-- x -->','<script>','</script>','<style type="a">','</style>','&amp;','&lt;','&eacute;','&nbsp;','&#233;','&#xe9;','&#xD83D;&#xDE00;','&bogus;','&amp','&','"',"'",'=',' ','\n','a','B','x y','<![CDATA[',']]>','<!DOCTYPE html>','<?xml version="1"?>','?>','<x:y z>','<img src="a>b" alt=\'c\'>','<!--#include "x" -->','\\"','<P CLASS=x>','</ b >','< b>','1<2','é','👍','<br class="q">','<title>','<b','<input disabled>','&copy;','&#0;','&#99999999;','&#x;','<b><i>','</i ></b>']
             t=''.join(c(T) for _ in range(upto(1,12))); f={'type':'html_strip'}; maybe(f,.3,'escaped_tags',lambda:Q.sample(['b','p','br','script','A'],2)); b.ask({'tokenizer':c(['whitespace','keyword','standard']),'char_filter':[f],'text':t},600); continue
+        if MODE=='scripts':
+            some=[*filters]+plain; d={'tokenizer':c(['standard']*3+['whitespace','letter']),'filter':[*[c(some) for _ in range(c([0,0,1]))],scripted(some),*[c(some) for _ in range(c([0,0,1]))]],'text':[text() for _ in range(upto(1,3))]}
+            used=[x for f in d['filter'] for x in (f.get('filter',[]) if isinstance(f,dict) else [f])]; inside=[y for x in used for y in filters.get(x,{}).get('filter',[])]; k=json.dumps([filters.get(x,x) for x in used+inside])
+            if any(x in k for x in ('fingerprint','multiplexer')): d['text']=d['text'][0]
+            if k.count('common_grams')<2 and not b.ask(d,900,'/named/_analyze') and b.bad<25: print('       ',{x:filters[x] for x in used+inside if x in filters})
+            continue
         if MODE=='synonyms': d={'tokenizer':c(['standard','whitespace']),'filter':[*(['lowercase'] if Q.random()<.5 else []),*([{'type':'stop','stopwords':['of','a']}] if Q.random()<.3 else []),{**filt(c(['synonym','synonym_graph'])),'lenient':Q.random()<.8},*(['flatten_graph'] if Q.random()<.4 else [filt()] if Q.random()<.3 else [])],'text':' '.join(c(PLAIN) for _ in range(upto(1,14)))}
         elif MODE=='tokenizers': d={'tokenizer':tokenizer(),'text':[text() for _ in range(upto(1,3))]}
         elif MODE=='filters': d={'tokenizer':c(['standard','whitespace']),'filter':[*(['lowercase'] if Q.random()<.3 else []),filt()],'text':text()}
@@ -151,4 +175,5 @@ if __name__=='__main__':
         if isinstance(d['text'],list) and any(x in k for x in ('fingerprint','multiplexer','limit')): d['text']=d['text'][0] # where the next text starts
         if k.count('common_grams')>1: continue
         b.ask(d,1500)
+    if MODE=='scripts': call(ES,'DELETE','/named')
     b.done()

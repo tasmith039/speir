@@ -4,8 +4,9 @@ use super::filters::{self as f, Parts, Set, Shingles};
 use super::java::{Pattern, Replacement};
 use super::synonyms::{self, Map as Synonyms};
 use super::words::{self, Chars, Filter, MAX_WORD, Split, each_letter, lowercase, rewrite, upper};
-use super::{Analyzer, Chain, languages, stemmers};
+use super::{Analyzer, Chain, languages, scripted, stemmers};
 use crate::error::{EsError, Res};
+use crate::scripts::{Context, Script};
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,6 +59,11 @@ impl<'a> Args<'a> {
         if let Some(most) = most && max - min > most { return Err(self.bad(format!("The difference between max_gram and min_gram in NGram {what} must be less than or equal to: [{most}] but was [{}]. This limit can be set by changing the [index.max_ngram_diff] index level setting.", max - min))) }
         Ok((min, max))
     }
+    fn script(&self) -> Res<Script> {
+        let v = self.get("script").filter(|v| v.is_object()).ok_or_else(|| EsError::bad("must specify either [source] for an inline script or [id] for a stored script"))?;
+        if v.get("id").is_some() { return Err(EsError::bad(format!("Cannot use stored scripts in {}", self.what.replacen("token filter", "tokenfilter", 1)))) }
+        Script::parse(v, Context::Token)
+    }
     fn bad(&self, why: impl std::fmt::Display) -> EsError { EsError::bad(format!("{}: {why}", self.what)) }
     fn cant(&self, what: impl std::fmt::Display) -> EsError { EsError::unsupported(format!("{what} in {}", self.what)) }
     fn done(&self) -> Res<()> {
@@ -79,12 +85,14 @@ struct Made {
     /// Words that take up several places aren't to be read as ways through the text.
     no_graph: bool,
     synonyms: Before,
+    /// It asks a script about words.
+    scripts: bool,
 }
 /// What a filter does to the rules of a synonym filter that comes after it.
 #[derive(Clone)]
 enum Before { Same, Nothing, Never, Other(Filter) }
 impl Made {
-    fn new(run: Filter) -> Self { Made { run, part: None, each: false, stacks: false, no_graph: false, synonyms: Before::Same } }
+    fn new(run: Filter) -> Self { Made { run, part: None, each: false, stacks: false, no_graph: false, synonyms: Before::Same, scripts: false } }
     /// Changes letters, which works for a part of a word too.
     fn letters(run: Filter) -> Self { Made { part: Some(run.clone()), each: true, ..Made::new(run) } }
     fn each(run: Filter) -> Self { Made { each: true, ..Made::new(run) } }
@@ -92,21 +100,24 @@ impl Made {
 }
 
 /// The parts that the settings of an index define, next to the ones that are always there.
-pub struct Factory<'a> { pub parts: &'a Value, pub ngram_diff: usize, pub shingle_diff: usize }
+pub struct Factory<'a> { pub parts: &'a Value, /** Built-in parts are as they'd be when defined without settings, which for some isn't what their names alone stand for. */ pub usual: bool, pub ngram_diff: usize, pub shingle_diff: usize, /** The filters around the one that's being made. */ pub around: RefCell<Vec<String>> }
 
-const UNSUPPORTED_FILTERS: [&str; 18] = [
-    "kstem", "classic", "word_delimiter", "german_stem", "condition", "predicate_token_filter", "hunspell", "dictionary_decompounder", "hyphenation_decompounder", "min_hash", "delimited_payload", "phonetic", "icu_folding", "icu_normalizer", "icu_collation", "icu_transform",
+const UNSUPPORTED_FILTERS: [&str; 16] = [
+    "kstem", "classic", "word_delimiter", "german_stem", "hunspell", "dictionary_decompounder", "hyphenation_decompounder", "min_hash", "delimited_payload", "phonetic", "icu_folding", "icu_normalizer", "icu_collation", "icu_transform",
     "delimited_term_freq", "dutch_kp_stem",
 ];
 const LANGUAGE_FILTERS: [&str; 10] = ["arabic_normalization", "bengali_normalization", "german_normalization", "hindi_normalization", "indic_normalization", "persian_normalization", "scandinavian_folding", "scandinavian_normalization", "serbian_normalization", "sorani_normalization"];
 
+/// Takes the last name off again.
+struct Within<'a>(&'a RefCell<Vec<String>>);
+impl Drop for Within<'_> { fn drop(&mut self) { self.0.borrow_mut().pop(); } }
 impl Factory<'_> {
     /// The settings of a part: its own object, one that the index defines by that name, or a built-in one without any.
     fn look<'v>(&'v self, section: &str, v: &'v Value) -> Res<(String, String, &'v Map<String, Value>, bool)> {
         static NONE: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock::new(Map::new);
         let what = section.replace('_', " ");
         let (name, def) = match v {
-            Value::String(s) => match self.parts[section][s].as_object() { Some(d) => (s.clone(), d), None => return Ok((format!("{what} [{s}]"), s.clone(), &NONE, true)) },
+            Value::String(s) => match self.parts[section][s].as_object() { Some(d) => (s.clone(), d), None => return Ok((format!("{what} [{s}]"), s.clone(), &NONE, !self.usual)) },
             Value::Object(o) => (format!("_anonymous_{section}"), o),
             _ => return Err(EsError::bad(format!("[{section}] must be a name or an object"))),
         };
@@ -179,6 +190,18 @@ impl Factory<'_> {
         Ok(made)
     }
 
+    /// One of the filters in another one.
+    fn inner(&self, a: &Args, name: &str, before: &Sofar) -> Res<Made> {
+        self.filter(&name.into(), before).map_err(|e| if e.reason.ends_with(&format!("failed to find filter under name [{name}]")) { a.bad(format!("refers to undefined token filter [{name}]")) } else { e })
+    }
+    /// While this is kept, a filter that has others in it can't be one of those too.
+    fn within(&self, v: &Value) -> Res<Within<'_>> {
+        let name = v.as_str().unwrap_or("_anonymous_filter");
+        let mut around = self.around.borrow_mut();
+        if v.is_string() && around.iter().any(|n| n == name) { return Err(EsError::bad(format!("Token filter [{name}] refers to itself, either directly or via a cycle of filters [{}]", around.join(", ")))) }
+        around.push(name.to_string());
+        Ok(Within(&self.around))
+    }
     fn filter(&self, v: &Value, before: &Sofar) -> Res<Made> {
         let (what, kind, def, by_name) = self.look("filter", v)?;
         let a = Args::new(what.replacen("filter", "token filter", 1), def);
@@ -226,7 +249,7 @@ impl Factory<'_> {
                 Made::each(rewrite(stem.ok_or_else(|| EsError::unsupported(format!("[{kind}] for the language [{l}] in {}", a.what)))?, true))
             }
             "porter_stem" => Made::each(rewrite(crate_porter, true)),
-            "arabic_stem" | "brazilian_stem" | "czech_stem" => Made::each(rewrite(stemmers::stemmer(kind.trim_end_matches("_stem")).ok_or_else(|| EsError::unsupported(&a.what))?, true)),
+            "arabic_stem" | "brazilian_stem" | "czech_stem" | "persian_stem" => Made::each(rewrite(stemmers::stemmer(kind.trim_end_matches("_stem")).ok_or_else(|| EsError::unsupported(&a.what))?, true)),
             "dutch_stem" | "french_stem" | "russian_stem" => Made::each(rewrite(stemmers::snowball(kind.trim_end_matches("_stem")).ok_or_else(|| EsError::unsupported(&a.what))?, true)),
 
             "limit" => { a.flag("consume_all_tokens", false)?; Made::new(f::limit(a.int("max_token_count", 1)?)) }
@@ -281,12 +304,35 @@ impl Factory<'_> {
                 };
                 Made { stacks: p.join_words || p.join_numbers || p.join_all || p.preserve, ..Made::stacks(f::delimited(p)) }
             }
+            "predicate_token_filter" => Made { scripts: true, ..Made::new(scripted::only(a.script()?)) },
+            "condition" => {
+                let _within = self.within(v)?;
+                let names = a.list("filter")?.unwrap_or_default();
+                if names.is_empty() { return Err(EsError::bad(format!("Empty list of filters provided to {}", a.what.replacen("token filter", "tokenfilter", 1)))) }
+                let (script, mut all) = (a.script()?, Made { scripts: true, ..Made::new(Arc::new(|_| {})) });
+                // The rules of synonyms in it go through all that's before them, in here too.
+                let mut inside = Sofar { chars: before.chars.clone(), split: before.split.clone(), filters: before.filters.clone(), never: before.never.clone(), ..Sofar::default() };
+                let mut chain = vec![];
+                for name in names {
+                    // For Lucene the whole text ends there when that many words have been let through.
+                    if self.look("filter", &name.as_str().into())?.1 == "limit" { return Err(a.cant("the filter [limit]")) }
+                    let made = self.inner(&a, &name, &inside)?;
+                    inside.add(&made, &name);
+                    all.stacks |= made.stacks;
+                    all.no_graph |= made.no_graph;
+                    chain.push(made.run);
+                }
+                if inside.updateable.get() { before.updateable.set(true) }
+                before.sets.borrow_mut().extend(inside.sets.take());
+                Made { run: scripted::when(script, chain), ..all }
+            }
             "multiplexer" => {
+                let _within = self.within(v)?;
                 let mut chains = vec![];
                 for names in a.get("filters").map(|v| match v { Value::Array(l) => l.iter().filter_map(|v| v.as_str().map(String::from)).collect(), v => vec![v.as_str().unwrap_or_default().to_string()] }).unwrap_or_default() {
                     let mut chain = vec![];
                     for name in names.split(',').map(trim).filter(|n| !n.is_empty()) {
-                        let made = self.filter(&name.into(), before)?;
+                        let made = self.inner(&a, name, before)?;
                         if !made.each { return Err(EsError::unsupported(format!("the filter [{name}] in {}", a.what))) }
                         chain.push(made.run);
                     }
@@ -333,7 +379,8 @@ impl Factory<'_> {
         let mut before = Sofar { chars: c.chars.clone(), split: Some(c.split.clone()), ..Sofar::default() };
         for v in filters {
             let made = self.filter(v, &before)?;
-            match &made.synonyms { Before::Same => before.filters.push(made.run.clone()), Before::Other(f) => before.filters.push(f.clone()), Before::Nothing => {} Before::Never => before.never = before.never.take().or(Some(v.as_str().unwrap_or("_anonymous_filter").to_string())) }
+            before.add(&made, v.as_str().unwrap_or("_anonymous_filter"));
+            c.scripts |= made.scripts;
             c.stacks |= made.stacks;
             c.steady &= made.each;
             c.graph &= !made.no_graph;
@@ -344,6 +391,10 @@ impl Factory<'_> {
         Ok(Analyzer(Arc::new(c)))
     }
     /// One that changes a keyword and leaves it in one piece.
+    pub fn unnamed_normalizer(&self, chars: &[Value], filters: &[Value]) -> Res<Analyzer> {
+        for v in filters { if self.filter(v, &Sofar::default())?.part.is_none() { return Err(EsError::bad(format!("Custom normalizer may not use filter [{}]", v.as_str().map_or_else(|| format!("__anonymous__{}", v["type"].as_str().unwrap_or_default()), str::to_string)))) } }
+        self.custom(chars, None, filters, None)
+    }
     pub fn normalizer(&self, name: &str, chars: &[Value], filters: &[Value]) -> Res<Analyzer> {
         for v in chars { if !self.char_filter(v)?.1 { return Err(EsError::bad(format!("Custom normalizer [{name}] may not use char filter [{}]", v.as_str().unwrap_or("_anonymous_")))) } }
         for v in filters { if self.filter(v, &Sofar::default())?.part.is_none() { return Err(EsError::bad(format!("Custom normalizer [{name}] may not use filter [{}]", v.as_str().unwrap_or("_anonymous_")))) } }
@@ -417,6 +468,11 @@ impl Factory<'_> {
 /// The parts of an analyzer that come before a filter: synonym rules go through them too.
 #[derive(Default)]
 struct Sofar { chars: Vec<CharFilter>, split: Option<Split>, filters: Vec<Filter>, never: Option<String>, updateable: std::cell::Cell<bool>, sets: RefCell<Vec<String>> }
+impl Sofar {
+    fn add(&mut self, made: &Made, name: &str) {
+        match &made.synonyms { Before::Same => self.filters.push(made.run.clone()), Before::Other(f) => self.filters.push(f.clone()), Before::Nothing => {} Before::Never => self.never = self.never.take().or(Some(name.to_string())) }
+    }
+}
 
 /// As Java does it: only the plain space and what comes before it.
 fn trim(s: &str) -> &str { s.trim_matches(|c| c <= ' ') }

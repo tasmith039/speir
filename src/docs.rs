@@ -16,6 +16,8 @@ impl Docs {
     pub fn new(max: u32) -> Self { Docs { max, len: 0, set: Set::List(vec![]) } }
     pub fn empty_like(&self) -> Self { Docs::new(self.max) }
     pub fn len(&self) -> u32 { self.len }
+    /// How many the segment has.
+    pub fn most(&self) -> u32 { self.max }
     /// Add a record. They must come in order; adding the last one again does nothing.
     pub fn push(&mut self, doc: DocId) {
         match &mut self.set {

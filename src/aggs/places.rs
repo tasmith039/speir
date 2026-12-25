@@ -152,6 +152,7 @@ impl Agg<'_> {
             let mut fields = w.fields.iter().flatten();
             self.over.each(|c| {
                 let (f, span) = (fields.next().expect("one for each index"), spans.next().expect("one for each index").clone());
+                if f.made.is_some() { return Err(EsError::unsupported(format!("[geo_bounds] on [{}], a runtime field in one index and a [geo_shape] in another", f.path))) }
                 if f.nested.as_deref() != self.level.path() || f.slot.is_none() { return Ok(()) }
                 for (s, reader) in span.zip(c.searcher.segment_readers()) {
                     let fast = reader.fast_fields();

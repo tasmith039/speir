@@ -2,13 +2,18 @@
 use super::metrics::Stats;
 use super::values::{Shown, number};
 use super::*;
+use crate::error::token;
 use crate::numbers::{Decimal, java_number};
+use crate::painless::{List, Ty, V};
+use crate::scripts::{Context, Said};
 use std::cmp::Ordering;
 
 /// Beside the aggregation they are about.
 const BESIDE: [&str; 7] = ["avg_bucket", "max_bucket", "min_bucket", "sum_bucket", "stats_bucket", "extended_stats_bucket", "percentiles_bucket"];
 /// Inside it, for each of its buckets.
-const WITHIN: [&str; 5] = ["derivative", "cumulative_sum", "serial_diff", "normalize", "bucket_sort"];
+const WITHIN: [&str; 8] = ["derivative", "cumulative_sum", "serial_diff", "moving_fn", "normalize", "bucket_sort", "bucket_script", "bucket_selector"];
+/// Those about the numbers of several others, by the names that a script has for them.
+const SCRIPTED: [&str; 2] = ["bucket_script", "bucket_selector"];
 pub fn is(kind: &str) -> bool { BESIDE.contains(&kind) || WITHIN.contains(&kind) }
 
 /// A part of a path: the name of an aggregation, which of its buckets or numbers, and what of that bucket.
@@ -40,18 +45,31 @@ fn unquoted(key: &str) -> Option<&str> { key.strip_prefix('\'').and_then(|k| k.s
 enum Gap { Skip, Zeros, Keep }
 
 /// One of them, read from the request.
-struct Pipe<'a> { name: &'a str, kind: &'a str, body: &'a Value, meta: Option<&'a Value>, path: Option<&'a str>, gap: Gap, shown: Option<Shown> }
+struct Pipe<'a> { name: &'a str, kind: &'a str, body: &'a Value, meta: Option<&'a Value>, path: Option<&'a str>, given: Vec<(String, String)>, gap: Gap, shown: Option<Shown> }
 impl<'a> Pipe<'a> {
     fn parse(name: &'a str, d: &Def<'a>) -> Res<Self> {
         let Def { kind, body, .. } = *d;
         if d.subs.is_some() { return Err(EsError::bad(format!("Aggregation [{name}] cannot define sub-aggregations"))) }
         let o = body.as_object().ok_or_else(|| EsError::parse(format!("[{kind}] must be an object")))?;
-        let more: &[&str] = match kind { "derivative" => &["gap_policy", "unit"], "cumulative_sum" => &[], "serial_diff" => &["gap_policy", "lag"], "normalize" => &["method"], "bucket_sort" => &["gap_policy", "sort", "from", "size"], "extended_stats_bucket" => &["gap_policy", "sigma"], "percentiles_bucket" => &["gap_policy", "percents", "keyed"], _ => &["gap_policy"] };
+        let more: &[&str] = match kind { "derivative" => &["gap_policy", "unit"], "cumulative_sum" => &[], "serial_diff" => &["gap_policy", "lag"], "normalize" => &["method"], "moving_fn" => &["gap_policy", "window", "shift", "script"], "bucket_script" => &["gap_policy", "script"], "bucket_selector" => &["gap_policy", "script"], "bucket_sort" => &["gap_policy", "sort", "from", "size"], "extended_stats_bucket" => &["gap_policy", "sigma"], "percentiles_bucket" => &["gap_policy", "percents", "keyed"], _ => &["gap_policy"] };
         if let Some(k) = o.keys().find(|k| !more.contains(&k.as_str()) && (kind == "bucket_sort" || !["buckets_path", "format"].contains(&k.as_str()))) { return Err(EsError::parse(format!("[{kind}] aggregation [{name}] has an unknown option [{k}]"))) }
+        let mut given = vec![];
         let path = match o.get("buckets_path") {
             _ if kind == "bucket_sort" => None,
+            Some(of) if SCRIPTED.contains(&kind) => {
+                let text = |v: &Value| crate::mapping::plain_text(v).filter(|_| !v.is_null()).ok_or_else(|| EsError::parse(format!("Unexpected token {} in [{name}].", token(v))));
+                match of {
+                    Value::String(s) => given.push(("_value".to_string(), s.clone())),
+                    Value::Array(a) => for (i, p) in a.iter().enumerate() { given.push((format!("_value{i}"), text(p)?)) },
+                    Value::Object(o) => for (k, p) in o { given.push((k.clone(), text(p)?)) },
+                    v => return Err(EsError::parse(format!("Unexpected token {} in [{name}].", token(v)))),
+                }
+                None
+            }
+            None if ["moving_fn", "bucket_script"].contains(&kind) => return Err(EsError::bad("Required [buckets_path]")),
             None | Some(Value::Null) => return Err(EsError::parse(format!("Missing required field [buckets_path] for {kind} aggregation [{name}]"))),
             Some(Value::String(s)) => Some(s.as_str()),
+            Some(v) if kind == "moving_fn" && !v.is_string() => return Err(EsError::new(400, "x_content_parse_exception", format!("[moving_fn] buckets_path doesn't support values of type: {}", token(v)))),
             Some(Value::Array(a)) if !a.is_empty() && a.iter().all(Value::is_string) => { if a.len() > 1 { validate_first(a, name)? } a[0].as_str() }
             Some(_) => return Err(EsError::parse(format!("[buckets_path] of [{name}] must be text"))),
         };
@@ -62,13 +80,19 @@ impl<'a> Pipe<'a> {
         if kind == "normalize" && !o.get("method").and_then(Value::as_str).is_some_and(|m| ["rescale_0_1", "rescale_0_100", "mean", "z-score", "percent_of_sum", "softmax"].contains(&m)) { return Err(EsError::bad(format!("invalid method [{}]", o.get("method").and_then(Value::as_str).unwrap_or("null")))) }
         for k in ["from", "size"] { if let Some(n) = o.get(k) && number(n).is_none_or(|n| n < if k == "from" { 0.0 } else { 1.0 }) { return Err(EsError::bad(format!("[{k}] must be a {}integer: [{n}]", if k == "from" { "non-negative " } else { "positive " }))) } }
         if let Some(p) = o.get("percents") && !p.as_array().is_some_and(|a| a.iter().all(|p| number(p).is_some_and(|p| (0.0..=100.0).contains(&p)))) { return Err(EsError::bad(format!("[{name}] must only contain non-null doubles from 0.0-100.0 inclusive"))) }
-        let p = Pipe { name, kind, body, meta: d.meta, path, gap, shown };
+        if kind == "moving_fn" || SCRIPTED.contains(&kind) { Said::parse(o.get("script").ok_or_else(|| if kind == "bucket_selector" { EsError::parse(format!("Missing required field [script] for {kind} aggregation [{name}]")) } else { EsError::bad("Required [script]") })?)?; }
+        if kind == "moving_fn" {
+            let whole = |k: &str| o.get(k).map(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::parse(format!("[{k}] in [{name}] must be a number")))).transpose();
+            match whole("window")? { None => return Err(EsError::bad("Required [window]")), Some(n) if n < 1 => return Err(EsError::bad("[window] must be a positive, non-zero integer.")), _ => {} }
+            whole("shift")?;
+        }
+        let p = Pipe { name, kind, body, meta: d.meta, path, given, gap, shown };
         p.sorts()?;
         Ok(p)
     }
     /// What [bucket_sort] sorts by, and whether from high to low.
     fn sorts(&self) -> Res<Vec<(&'a str, bool)>> {
-        let list: Vec<&Value> = match self.body.get("sort").filter(|_| self.kind == "bucket_sort") { None | Some(Value::Null) => vec![], Some(Value::Array(a)) => a.iter().collect(), Some(one) => vec![one] };
+        let list: Vec<&Value> = match self.body.get("sort").filter(|_| self.kind == "bucket_sort") { None | Some(Value::Null) => vec![], Some(Value::Array(a)) => a.iter().collect(), Some(v @ Value::String(_)) => return Err(EsError::new(400, "x_content_parse_exception", format!("[bucket_sort] sort doesn't support values of type: {}", token(v)))), Some(one) => vec![one] };
         let bad = || EsError::parse(format!("malformed [sort] in [{}]", self.name));
         let desc = |d: &Value| match d.as_str().map(str::to_lowercase).as_deref() { Some("asc") => Ok(false), Some("desc") => Ok(true), _ => Err(bad()) };
         let mut out = vec![];
@@ -81,7 +105,9 @@ impl<'a> Pipe<'a> {
         }
         Ok(out)
     }
-    fn paths(&self) -> Res<Vec<&'a str>> { Ok(self.path.into_iter().chain(self.sorts()?.into_iter().map(|s| s.0)).collect()) }
+    fn paths(&self) -> Res<Vec<&str>> { Ok(self.path.into_iter().chain(self.sorts()?.into_iter().map(|s| s.0)).chain(self.given.iter().map(|g| &*g.1)).collect()) }
+    fn script(&self, context: Context) -> Res<Runner> { Ok(Runner::new(&Script::parse(&self.body["script"], context)?, None)) }
+    fn whole(&self, k: &str) -> i64 { self.body.get(k).map_or(0, |v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str()?.parse().ok()).unwrap_or(0)) }
 
     /// A number as a result, with its text and [meta].
     fn result(&self, kind: &str, v: f64, typed: bool) -> Value {
@@ -132,6 +158,8 @@ fn number_in(bucket: &Value, path: &[&str]) -> Res<Option<f64>> {
 }
 fn number_of(agg: &Value, name: &str, path: &[&str]) -> Res<Option<f64>> {
     let null = |v: &Value| match v { Value::String(t) if t == "Infinity" => f64::INFINITY, Value::String(t) if t == "-Infinity" => f64::NEG_INFINITY, v => v.as_f64().unwrap_or(f64::NAN) };
+    // Scripts can give anything.
+    if let Some(v) = agg.get("value").filter(|_| path == ["value"]) { match v { Value::Array(_) => return Err(not_a_number("ArrayList", name)), Value::Object(_) => return Err(not_a_number("HashMap", name)), Value::Bool(_) => return Err(not_a_number("Boolean", name)), Value::String(t) if !["NaN", "Infinity", "-Infinity"].contains(&t.as_str()) => return Err(not_a_number("String", name)), _ => {} } }
     if agg.get("buckets").is_some() {
         let all = buckets_of(agg);
         return match path {
@@ -187,7 +215,7 @@ fn check_in(spec: &Value, parent: Option<&Def>) -> Res<()> {
     for p in &pipes {
         let (name, kind) = (p.name, p.kind);
         if WITHIN.contains(&kind) {
-            let in_order = ["derivative", "cumulative_sum", "serial_diff"].contains(&kind);
+            let in_order = ["derivative", "cumulative_sum", "serial_diff", "moving_fn"].contains(&kind);
             let Some(parent) = parent else { return Err(invalid(format!("{kind} aggregation [{name}] must {}", if in_order { "have a histogram, date_histogram or auto_date_histogram as parent but doesn't have a parent" } else { "be declared inside of another aggregation" }))) };
             if in_order {
                 if !["histogram", "date_histogram", "auto_date_histogram"].contains(&parent.kind) { return Err(invalid(format!("{kind} aggregation [{name}] must have a histogram, date_histogram or auto_date_histogram as parent"))) }
@@ -225,10 +253,12 @@ fn in_order<'p, 'a>(spec: &Map<String, Value>, pipes: &'p [Pipe<'a>]) -> Res<Vec
             let steps = steps(path).map_err(|e| invalid(e.reason))?;
             if let Some(other) = pipes.iter().find(|o| o.name == steps[0].name) { visit(other, spec, pipes, open, done)?; continue }
             let mut def = spec.get(steps[0].name).ok_or_else(|| invalid(format!("No aggregation found for path [{path}]")))?;
+            let mut whole = true;
             for (i, s) in steps.iter().enumerate().skip(1) {
-                if i + 1 == steps.len() && ["_key", "_count"].contains(&s.name) { break }
+                if i + 1 == steps.len() && ["_key", "_count"].contains(&s.name) { whole = false; break }
                 def = def.get("aggs").or(def.get("aggregations")).and_then(|d| d.get(s.name)).ok_or_else(|| invalid(format!("No aggregation [{}] found for path [{path}]", s.name)))?;
             }
+            if let Some(last) = steps.last() && whole && last.key.is_none() && def.get("scripted_metric").is_some() { return Err(not_a_number("InternalScriptedMetric", last.name)) }
         }
         open.pop();
         done.push(p);
@@ -330,6 +360,7 @@ pub fn among(kind: &str, subs: &Value, mut buckets: Vec<(String, Value)>, typed:
     for p in in_order(spec, &all)? {
         if !WITHIN.contains(&p.kind) { continue }
         if p.kind == "bucket_sort" { buckets = p.sort(buckets, kind)?; continue }
+        if SCRIPTED.contains(&p.kind) { buckets = p.scripted(buckets, kind, typed)?; continue }
         let path = p.path.unwrap_or_default();
         let there = buckets.iter().map(|(_, b)| p.number(b, path, kind)).collect::<Res<Vec<Option<f64>>>>()?;
         let mut values: Vec<f64> = there.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
@@ -337,6 +368,17 @@ pub fn among(kind: &str, subs: &Value, mut buckets: Vec<(String, Value)>, typed:
         match p.kind {
             "cumulative_sum" => { let mut sum = 0.0; for (i, v) in values.iter().enumerate() { if v.is_finite() { sum += v } set(i, p.result("simple_value", sum, typed)) } }
             "serial_diff" => { let lag = p.body.get("lag").and_then(number).unwrap_or(1.0) as usize; for i in lag..values.len() { let d = values[i] - values[i - lag]; if !d.is_nan() { set(i, p.result("simple_value", d, typed)) } } }
+            "moving_fn" => {
+                let (script, window, shift) = (p.script(Context::Moving)?, p.whole("window"), p.whole("shift"));
+                let some: Vec<V> = values.iter().filter(|v| !v.is_nan()).map(|v| V::Double(*v)).collect();
+                let mut at = 0;
+                for (i, _) in values.iter().enumerate().filter(|(_, v)| !v.is_nan()) {
+                    let place = |n: i64| n.clamp(0, some.len() as i64) as usize;
+                    let seen = List::array(Ty::Double, some[place(at + shift - window)..place(at + shift)].to_vec());
+                    set(i, p.result("simple_value", script.run(0.0, &[seen])?.double().map_err(|t| EsError::bad(t.why))?, typed));
+                    at += 1;
+                }
+            }
             "derivative" => {
                 let unit = p.body.get("unit").filter(|u| !u.is_null()).map(|u| u.as_str().and_then(|u| super::buckets::unit(u).and_then(|u| u.add(0, 1)).or_else(|| super::buckets::duration(u))).ok_or_else(|| EsError::bad(format!("failed to parse setting [unit] with value [{u}] as a time value: unit is missing or unrecognized")))).transpose()?;
                 let keys: Vec<f64> = buckets.iter().map(|(_, b)| b["key"].as_f64().unwrap_or(0.0)).collect();
@@ -364,6 +406,25 @@ pub fn among(kind: &str, subs: &Value, mut buckets: Vec<(String, Value)>, typed:
     Ok(buckets)
 }
 impl Pipe<'_> {
+    /// What a script makes of the numbers in each bucket: another one, or whether the bucket stays.
+    fn scripted(&self, buckets: Vec<(String, Value)>, kind: &str, typed: bool) -> Res<Vec<(String, Value)>> {
+        let select = self.kind == "bucket_selector";
+        let script = self.script(if select { Context::Select } else { Context::Bucket })?;
+        let mut out = Vec::with_capacity(buckets.len());
+        'each: for (name, mut b) in buckets {
+            for (k, path) in &self.given {
+                let v = self.number(&b, path, kind)?;
+                // One that's worked out has to have all its numbers, unless zeros take the place of those that aren't there.
+                if !select && self.gap != Gap::Zeros && v.is_none_or(f64::is_nan) { out.push((name, b)); continue 'each }
+                script.give(k, v.map_or(V::Null, V::Double));
+            }
+            let made = script.run(0.0, &[])?;
+            if select { if made.bool().unwrap_or(false) { out.push((name, b)) } continue }
+            if !matches!(made, V::Null) { b[self.name] = self.result("simple_value", made.double().map_err(|t| EsError::bad(t.why))?, typed) }
+            out.push((name, b));
+        }
+        Ok(out)
+    }
     fn sort(&self, buckets: Vec<(String, Value)>, kind: &str) -> Res<Vec<(String, Value)>> {
         #[derive(Clone)]
         enum By { None, Number(f64), Key(Value) }

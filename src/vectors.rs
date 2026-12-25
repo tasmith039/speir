@@ -46,7 +46,7 @@ impl Element {
     pub const NAMES: [&str; 4] = ["byte", "float", "bit", "bfloat16"];
     pub fn named(s: &str) -> Option<Self> { Some(match s { "float" => Element::Float, "bfloat16" => Element::Half, "byte" => Element::Byte, "bit" => Element::Bit, _ => return None }) }
     fn name(self) -> &'static str { match self { Element::Float => "float", Element::Half => "bfloat16", Element::Byte => "byte", Element::Bit => "bit" } }
-    fn whole(self) -> bool { matches!(self, Element::Byte | Element::Bit) }
+    pub fn whole(self) -> bool { matches!(self, Element::Byte | Element::Bit) }
 }
 impl Like {
     pub const NAMES: [&str; 4] = ["l2_norm", "cosine", "dot_product", "max_inner_product"];
@@ -88,7 +88,7 @@ fn added(a: &[f32], b: &[f32], each: impl Fn(f64, f64) -> f64) -> f64 {
     for (a, b) in x.zip(y) { for i in 0..8 { sums[i] += each(f64::from(a[i]), f64::from(b[i])) } }
     sums.iter().sum::<f64>() + rest
 }
-fn dot(a: &[f32], b: &[f32]) -> f64 { added(a, b, |a, b| a * b) }
+pub fn dot(a: &[f32], b: &[f32]) -> f64 { added(a, b, |a, b| a * b) }
 
 /// What's wrong with a vector that isn't about how it's written.
 #[derive(Debug)]

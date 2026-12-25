@@ -1,5 +1,6 @@
 //! The values that are counted: of a field, in records or in the objects of a nested field, with what stands in for
 //! those that have none.
+use super::worked::{Worked, words as plain_words};
 use super::{Agg, Level, len, places};
 use crate::columns::{Nums, Words, floats, starts};
 use crate::dates::{self, Format};
@@ -8,6 +9,7 @@ use crate::error::{EsError, Res};
 use crate::mapping::{self, FieldDef, Kind, Type, Typed, signed};
 use crate::numbers::{Decimal, java_number};
 use crate::ranges::Span;
+use crate::scripts::records::Records;
 use crate::search::Matches;
 use crate::zones::Zone;
 use serde_json::{Value, json};
@@ -32,7 +34,7 @@ impl Coded {
 impl One {
     pub fn float(v: f64) -> Self { One::Float(Coded::of(v)) }
     pub fn as_f64(&self) -> f64 { match self { One::Int(n) => *n as f64, One::Float(c) => c.float(), One::Text(_) => f64::NAN } }
-    pub fn json(&self, family: Family) -> Value { match self { One::Text(t) if family == Family::Ip => json!(crate::ip::text(t)), One::Text(t) => json!(t), One::Int(n) if family == Family::Unsigned => json!(signed(*n)), One::Int(n) => json!(n), One::Float(c) => json!(c.float()) } }
+    pub fn json(&self, family: Family) -> Value { match self { One::Text(t) if family == Family::Ip => json!(crate::ip::text(t)), One::Text(t) => json!(t), One::Int(n) if family == Family::Unsigned => json!(signed(*n)), One::Int(n) => json!(n), One::Float(c) if !c.float().is_finite() => json!(java_number(c.float())), One::Float(c) => json!(c.float()) } }
 }
 
 pub enum Col { Text(Words), Int(Nums<i64>, Scale), Float(Nums<f64>), Spans(Spans), Empty,
@@ -55,6 +57,7 @@ impl Spans {
 #[derive(Clone, Copy)]
 pub struct Scale { nanos: bool, unsigned: bool }
 impl Scale {
+    pub const PLAIN: Scale = Scale { nanos: false, unsigned: false };
     #[inline] pub fn of(self, v: i64) -> i64 { if self.nanos { v.div_euclid(1_000_000) } else { v } }
     #[inline] pub fn float(self, v: i64) -> f64 { if self.unsigned { signed(v) as f64 } else { self.of(v) as f64 } }
 }
@@ -80,7 +83,7 @@ impl Vals {
     /// How many values these records have, a word that an object has twice counting once.
     pub fn count(&self, docs: &Docs) -> u64 {
         let mut n = 0;
-        match &*self.col { Col::Text(c) => each_word(c, docs, self.missing.is_some(), |_, _| n += 1), Col::Same(_) => n = docs.len() as u64,
+        match &*self.col { Col::Text(c) => every_word(c, docs, self.missing.is_some(), |_, _| n += 1), Col::Same(_) => n = docs.len() as u64,
             // The ranges of a record are one value.
             Col::Spans(c) => n = docs.iter().filter(|d| c.has(*d)).count() as u64,
             _ => self.each_f64(docs, |_, _| n += 1) }
@@ -97,6 +100,11 @@ pub fn each_word(c: &Words, docs: &Docs, without: bool, mut f: impl FnMut(u32, O
         if c.repeats() { seen.clear(); for o in c.of(d) { if !seen.contains(&o) { seen.push(o); any = true; f(d, Some(o)) } } } else { for o in c.of(d) { any = true; f(d, Some(o)) } }
         if !any && without { f(d, None) }
     }
+}
+/// The same, with those that a script gave several times counted each time.
+pub fn every_word(c: &Words, docs: &Docs, without: bool, mut f: impl FnMut(u32, Option<u64>)) {
+    if !c.again { return each_word(c, docs, without, f) }
+    for d in docs { let mut any = false; for o in c.of(d) { any = true; f(d, Some(o)) } if !any && without { f(d, None) } }
 }
 /// Every value of these records.
 pub fn each_value<T: PartialOrd + Copy + Default + Debug + Send + Sync + 'static, U: Copy>(c: &Nums<T>, docs: &Docs, missing: Option<U>, of: impl Fn(T) -> U, mut f: impl FnMut(u32, U)) {
@@ -144,34 +152,43 @@ pub enum Lead { First, FirstMapped }
 pub enum Family { Text, Ip, Int, Unsigned, Float }
 
 /// The part of an aggregation that says which values it's about. Most have one field, and some have one of these for each of several.
-pub struct Wanted<'a> { pub body: &'a Value, pub fields: Fields, pub missing: Option<Value>, words: bool }
+pub struct Wanted<'a> { pub body: &'a Value, pub fields: Fields, pub missing: Option<Value>, pub words: bool, /** Values that a script works out. The fields only say how to read those then. */ pub worked: Option<Worked> }
 
 impl<'a> Wanted<'a> {
     /// No field at all, in this many indexes.
-    pub fn none(body: &'a Value, n: usize) -> Self { Wanted { body, fields: vec![None; n], missing: None, words: false } }
+    pub fn none(body: &'a Value, n: usize) -> Self { Wanted { body, fields: vec![None; n], missing: None, words: false, worked: None } }
 }
 
 impl<'a> Agg<'a> {
     pub fn of_index(&self, body: &Value) -> bool { body["field"] == mapping::INDEX && ["terms", "value_count", "cardinality", "missing", "composite", "multi_terms"].contains(&self.kind) }
     pub fn fields(&self, body: &'a Value) -> Res<Wanted<'a>> {
-        if body.get("script").is_some_and(|s| !s.is_null()) { return Err(EsError::unsupported(format!("[script] in the [{}] aggregation [{}]", self.kind, self.name))) }
-        let n = match body.get("field") { None | Some(Value::Null) => return Err(EsError::bad("Required one of fields [field, script], but none were specified.")), Some(f) => f.as_str().ok_or_else(|| EsError::parse(format!("[{}] needs a [field]", self.kind)))? };
+        let script = body.get("script");
+        let n = match body.get("field") { None | Some(Value::Null) if script.is_some() => None, None | Some(Value::Null) => return Err(EsError::bad("Required one of fields [field, script], but none were specified.")), Some(f) => Some(f.as_str().ok_or_else(|| EsError::parse(format!("[{}] needs a [field]", self.kind)))?) };
         let missing = body.get("missing").filter(|m| !m.is_null()).cloned();
         let words = ["terms", "cardinality", "value_count", "string_stats", "rare_terms", "significant_terms", "multi_terms", "missing"].contains(&self.kind);
         if missing.as_ref().is_some_and(|m| m.is_object() || m.is_array()) { return Err(EsError::parse(format!("[missing] in [{}] must be a single value", self.name))) }
-        if self.of_index(body) { return Ok(Wanted { body, fields: vec![None; self.over.ctxs.len()], missing, words }) }
+        let ty = self.value_type(body)?;
+        let Some(n) = n else { return self.scripted(body, &body["script"], missing, None, ty) };
+        if self.of_index(body) && script.is_none() { return Ok(Wanted { body, fields: vec![None; self.over.ctxs.len()], missing, words, worked: None }) }
+        if n == mapping::INDEX && script.is_some() { return Err(EsError::unsupported(format!("[script] on [{n}]"))) }
         if mapping::METADATA.contains(&n) && ![mapping::IGNORED, mapping::ROUTING].contains(&n) { return Err(EsError::unsupported(format!("aggregating on [{n}]"))) }
-        let ty = match body.get("value_type") { None | Some(Value::Null) => None, Some(t) => Some(match t.as_str() {
-            Some("long" | "integer" | "short" | "byte") => Type::Int { name: "long", min: i64::MIN, max: i64::MAX },
-            Some("double" | "float" | "number" | "numeric") => Type::Float(mapping::Precision::Double),
+        let own = if script.is_some() { None } else { ty.clone() };
+        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { if let Type::Vector(_) = f.ty && !WORDY.contains(&self.kind) { return Err(self.wrong(f)) } if f.made.is_none() { f.values()?; } if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| own.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
+        if let Some(s) = script { return self.scripted(body, s, missing, Some(fields), ty) }
+        Ok(Wanted { body, fields, missing, words, worked: None })
+    }
+    /// What the request says the values are, where the mapping doesn't.
+    fn value_type(&self, body: &Value) -> Res<Option<Type>> {
+        Ok(match body.get("value_type") { None | Some(Value::Null) => None, Some(t) => Some(match t.as_str() {
+            Some("number" | "numeric") if body.get("script").is_none() => Type::Float(mapping::Precision::Double),
+            Some("long" | "integer" | "short" | "byte" | "number" | "numeric") => Type::Int { name: "long", min: i64::MIN, max: i64::MAX },
+            Some("double" | "float") => Type::Float(mapping::Precision::Double),
             Some("date") => Type::Date(dates::default_formats()),
             Some("boolean") => Type::Bool,
-            Some("string" | "keyword") => Type::Keyword { ignore_above: usize::MAX, normalizer: None, wildcard: false },
+            Some("string") => plain_words(),
             Some("ip") => Type::Ip,
-            _ => return Err(EsError::parse(format!("Unknown value type [{}]", t.as_str().map_or_else(|| t.to_string(), str::to_string)))),
-        }) };
-        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { if let Type::Vector(_) = f.ty && !WORDY.contains(&self.kind) { return Err(self.wrong(f)) } f.values()?; if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| ty.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
-        Ok(Wanted { body, fields, missing, words })
+            _ => return Err(EsError::new(400, "x_content_parse_exception", format!("[{}] failed to parse field [value_type]", self.kind)).with(json!({"caused_by": {"type": "illegal_argument_exception", "reason": format!("Unknown value type [{}]", t.as_str().map_or_else(|| t.to_string(), str::to_string))}}))),
+        }) })
     }
     /// Whether an aggregation can be of points, shapes and ranges, or only of those.
     fn fits(&self, f: &FieldDef) -> bool {
@@ -206,6 +223,7 @@ impl<'a> Agg<'a> {
             (Family::Text, _) | (_, Family::Text) => Err(EsError::bad(format!("Merging/Reducing the aggregations failed when computing the aggregation [{}] because the field you gave in the aggregation query existed as two different types in two different indices", self.name))),
             _ => Ok(Family::Float),
         })?;
+        if w.worked.as_ref().is_some_and(Worked::fractions) { return Ok(Family::Float) }
         // A fraction in place of what's missing makes them all fractions.
         Ok(if family == Family::Int && self.stand_ins(w)?.iter().any(|m| matches!(m, Some(One::Float(_)))) { Family::Float } else { family })
     }
@@ -215,7 +233,8 @@ impl<'a> Agg<'a> {
         let plain = || One::Text(v.as_str().map_or_else(|| v.to_string(), str::to_string));
         let wrong = || EsError::new(400, "number_format_exception", format!("For input string: \"{}\"", v.as_str().map_or_else(|| v.to_string(), str::to_string))).alone();
         let mut of = w.fields.iter();
-        self.over.each(|c| Ok(Some(match of.next().and_then(Option::as_ref) {
+        let fractions = |m: One| if let One::Int(n) = m && w.worked.as_ref().is_some_and(Worked::fractions) { One::float(n as f64) } else { m };
+        self.over.each(|c| Ok(Some(fractions(match of.next().and_then(Option::as_ref) {
             Some(f) if matches!(f.ty, Type::Range(_)) => return Err(EsError::bad("Can't apply missing values on a class org.elasticsearch.search.aggregations.support.ValuesSource$Range")),
             Some(f) if let Type::Point { height } = f.ty => One::Int(crate::geo::point(v, height)?.code()),
             None if w.words => plain(),
@@ -223,10 +242,10 @@ impl<'a> Agg<'a> {
             Some(f) if f.kind() == Kind::Keyword => plain(),
             None => One::float(number(v).ok_or_else(wrong)?),
             Some(f) if f.ty == Type::Unsigned => return Err(EsError::unsupported(format!("[missing] in [{}], on an unsigned_long", self.name))),
-            Some(f) if f.date().is_some() && !v.is_number() => { let (formats, _) = f.date().expect("a date"); One::Int(dates::parse_math(v.as_str().ok_or_else(wrong)?, formats, c.now, false).map_err(EsError::alone)?.ms) }
+            Some(f) if f.date().is_some() && !v.is_number() => { let asked = w.body["format"].as_str().map(|s| dates::parse_formats(Some(s))).transpose()?; let (own, _) = f.date().expect("a date"); let formats = asked.as_deref().unwrap_or(own); One::Int(dates::parse_math(v.as_str().ok_or_else(wrong)?, formats, c.now, false).map_err(EsError::alone)?.ms) }
             Some(f) if f.ty == Type::Bool && !v.is_number() => match c.mapping.convert(f, v).map_err(EsError::alone)? { Some(Typed::Int(n)) => One::Int(n), _ => return Err(wrong()) },
             Some(f) => { let n = number(v).ok_or_else(wrong)?; if f.kind() != Kind::Float && n.fract() == 0.0 { One::Int(v.as_i64().unwrap_or(n as i64)) } else { One::float(n) } }
-        })))
+        }))))
     }
     /// How to write the field's values: with [format], if the request has one.
     pub fn shown(&self, w: &Wanted, lead: Lead) -> Res<Option<Shown>> {
@@ -239,12 +258,14 @@ impl<'a> Agg<'a> {
             if asked.is_some() && fields.iter().flatten().any(|f| f.date().is_some()) { return Err(EsError::unsupported(format!("[format] in [{}], whose field isn't in every one of these indexes", self.name))) }
             return asked.map(|s| Ok(Shown::Number(Decimal::parse(s)?))).transpose()
         }
+        // Without a field, words are written as they are whatever the request says.
+        if w.worked.is_some() && f.is_some_and(|f| f.path.is_empty() && f.kind() == Kind::Keyword) { return Ok(None) }
         let dates_only = ["date_histogram", "auto_date_histogram", "date_range"].contains(&self.kind);
         let zone = self.zone(w.body)?;
         match (f.map(|f| (&f.ty, match &f.ty { Type::Range(Span::Date(own)) => Some((&own[..], false)), _ => f.date() })), asked) {
             (Some((_, Some((own, _)))), None) => Ok(Some(Shown::Date(own.to_vec(), zone))),
             (Some((_, Some(_))), Some(s)) => Ok(Some(Shown::Date(dates::parse_formats(Some(s))?, zone))),
-            (None, s) if dates_only => Ok(Some(Shown::Date(dates::parse_formats(s.map(String::as_str))?, zone))),
+            (None, s) if dates_only => Ok(Some(Shown::Date(dates::plain(dates::parse_formats(s.map(String::as_str))?), zone))),
             (Some((Type::Bool, _)), None) => Ok(Some(Shown::Bool)),
             (Some((Type::Unsigned, _)), _) => Ok(Some(Shown::Plain)),
             (Some(_), Some(_)) if f.is_some_and(|f| f.kind() == Kind::Keyword || f.ty == Type::Bool) => { let f = f.expect("just looked"); Err(EsError::bad(format!("Field [{}] of type [{}] does not support custom formats", f.path, f.type_name())).alone()) }
@@ -264,7 +285,22 @@ impl<'a> Agg<'a> {
     /// Those of the objects of `path`, together when this is about records.
     pub fn columns_in(&self, w: &Wanted, path: Option<&str>) -> Res<Vec<Vals>> {
         let mut out = vec![];
+        if let Some(worked) = &w.worked {
+            let cols = self.worked_out(worked, w)?;
+            for (missing, span) in self.stand_ins(w)?.iter().zip(&self.over.spans) { for col in &cols[span.clone()] { out.push(or_same(col.clone(), missing)) } }
+            return Ok(out)
+        }
         for ((i, (ctx, f)), missing) in self.over.ctxs.iter().zip(&w.fields).enumerate().zip(self.stand_ins(w)?) {
+            if let Some(f) = f.as_ref().filter(|f| f.made.is_some()) {
+                if path.is_some() { return Err(crate::runtime::inside_nested(f)) }
+                for (n, (s, reader)) in self.over.spans[i].clone().zip(ctx.searcher.segment_readers()).enumerate() {
+                    let docs = &self.docs[s];
+                    if docs.len() == 0 { out.push(or_same(Rc::new(Col::Empty), &missing)); continue }
+                    let maker = self.over.makers.borrow_mut().entry((f.path.clone(), s)).or_insert_with(|| Rc::new(Records::new(ctx.index, ctx.mapping, ctx.searcher, n as u32, None).maker(f))).clone();
+                    out.push(or_same(Rc::new(maker.column(docs.iter(), reader.max_doc())?), &missing));
+                }
+                continue
+            }
             // A field is only there in the objects it's in: not in the record around them, and not in other objects.
             let here = f.as_ref().filter(|f| f.slot.is_some() && f.nested.as_deref() == path);
             let same = if self.of_index(w.body) { Some(One::Text(ctx.index.name.clone())) } else { None };
@@ -290,7 +326,7 @@ impl<'a> Agg<'a> {
                 self.over.columns.borrow_mut().insert(known, cols.clone());
                 cols
             } };
-            for col in cols { out.push(match (&*col, &missing) { (Col::Empty, Some(m)) => Vals { col: Rc::new(Col::Same(m.clone())), missing: None }, _ => Vals { col, missing: missing.clone() } }) }
+            for col in cols { out.push(or_same(col, &missing)) }
         }
         Ok(out)
     }
@@ -302,6 +338,8 @@ impl<'a> Agg<'a> {
         Ok((all, w))
     }
 }
+
+fn or_same(col: Rc<Col>, missing: &Option<One>) -> Vals { match (&*col, missing) { (Col::Empty, Some(m)) => Vals { col: Rc::new(Col::Same(m.clone())), missing: None }, _ => Vals { col, missing: missing.clone() } } }
 
 /// These records as objects of a nested field, or the other way around.
 pub fn objects_of(docs: &Matches, first: &[Rc<Vec<u32>>]) -> Matches {

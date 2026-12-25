@@ -24,6 +24,7 @@ const TAKEN: [char; 3] = ['\0', '\u{1e}', NEXT];
 /// The way an input is looked for: its words as the analyzer leaves them. A word that it drops leaves its place empty.
 fn form(analyzers: &Analyzers, analyzer: &str, spaces: bool, gaps: bool, text: &str) -> Res<Option<String>> {
     let words = analyzers.get(analyzer)?.words(text);
+    crate::analysis::scripted::wrong()?;
     let Some(last) = words.list.last().map(|w| w.place) else { return Ok(None) };
     // Dropped words at the end count too.
     let end = if gaps { words.next.max(last + 1) - 1 } else { last };

@@ -21,6 +21,12 @@ def call(h,m,p,b=None,ct='application/json'):
     try: return s,json.loads(t or b'null')
     except ValueError: return s,t.decode()
 from server import Server
+def why(e):
+    # What went wrong at the bottom of it.
+    if e.get('failed_shards'): e=e['failed_shards'][0]['reason']
+    said=json.dumps(e.get('root_cause',e))
+    while e.get('caused_by'): e=e['caused_by']; said=f"{e['type']}: {e['reason']}"
+    return said
 R=random.Random(5)
 W='red fox lamp desk oak pine small running foxes chair box the of quick brown cat dog runner blue table old new'.split()
 MAP={'properties':{'title':{'type':'text','fields':{'raw':{'type':'keyword'},'x':{'type':'text','analyzer':'english'}}},'body':{'type':'text','analyzer':'english'},'brand':{'type':'keyword'},'low':{'type':'keyword','normalizer':'lowercase'},'tags':{'type':'keyword'},'price':{'type':'float'},'n':{'type':'integer'},'day':{'type':'date'},'ok':{'type':'boolean'},'fl':{'type':'flattened'},'nd':{'type':'integer','index':False},'parts':{'type':'nested','properties':{'k':{'type':'keyword'},'v':{'type':'integer'}}},'bin':{'type':'binary'},'al':{'type':'alias','path':'brand'},'list':{'type':'text'}}}
@@ -31,6 +37,7 @@ def doc(i):
     return d
 DOCS=[doc(i) for i in range(400)]
 class Diff:
+    broken=() # What Elasticsearch says when it's itself that's broken.
     def __init__(s,mapping=MAP,docs=DOCS,settings=None):
         s.server=Server().start(); s.sp=f'http://127.0.0.1:{s.server.port}'; s.n=s.bad=s.refused=0
         s.setup(mapping,docs,settings)
@@ -59,7 +66,8 @@ class Diff:
         if a[0]!=200 or c[0]!=200:
             w=a if a[0]!=200 else c
             if c[0]!=200 and 'Speir' in c[1]['error']['reason']: s.refused+=1; print('refused',label,'\n   ',c[1]['error']['reason'][:200]); return
-            s.bad+=1; print('STATUS',label,'\n    es',a[0],'speir',c[0],json.dumps(w[1]['error'].get('root_cause',w[1]['error']))[:cut]); return
+            if a[0]!=200 and any(k in why(a[1]['error']) for k in s.broken): return
+            s.bad+=1; print('STATUS',label,'\n    es',a[0],'speir',c[0],why(w[1]['error'])[:cut]); return
         x,y=clean(a[1]),clean(c[1])
         if s.close(x,y): return
         # Scores that only differ in rounding can swap places.

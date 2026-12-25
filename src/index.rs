@@ -4,10 +4,12 @@
 //! or within a second). A commit starts a new log file and records that file's number inside Tantivy's own atomic
 //! commit, so on startup exactly the writes after the last commit are replayed.
 use crate::analysis::Analyzers;
-use crate::error::{EsError, Res};
+use crate::error::{EsError, Res, token};
 use crate::mapping::{self, FieldDef, Mapping};
+use crate::painless::Rules;
+use crate::scripts::updates::{self, Changer, Record};
 use crate::vectors::{as_kept, put_back, take_out};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -681,16 +683,15 @@ impl Write_<'_> {
         Ok(Written { id: id.into(), version: v + 1, seq, result: "deleted" })
     }
 
-    /// `_update`: merge `doc` into the record, keeping every field it doesn't mention.
+    /// `_update`: merge `doc` into the record, keeping every field it doesn't mention, or let a script change it.
     pub fn update(&mut self, id: &str, body: &Value, how: How) -> Res<Written> {
         check_id(id)?;
         let obj = body.as_object().ok_or_else(|| EsError::parse("the update must be a JSON object"))?;
         for k in obj.keys() {
-            if !["doc", "upsert", "doc_as_upsert", "detect_noop", "_source"].contains(&k.as_str()) {
-                return Err(if k == "script" { EsError::unsupported("[script] in updates") } else { EsError::parse(format!("[UpdateRequest] unknown field [{k}]")) });
-            }
+            if !["doc", "script", "scripted_upsert", "upsert", "doc_as_upsert", "detect_noop", "_source"].contains(&k.as_str()) { return Err(EsError::parse(format!("[UpdateRequest] unknown field [{k}]"))) }
         }
         let as_upsert = body["doc_as_upsert"] == true;
+        if let Some(script) = obj.get("script") { return self.scripted(id, script, obj, how) }
         let doc = match body.get("doc") {
             Some(d) if d.is_object() => d,
             _ => return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: script or doc is missing;")),
@@ -708,6 +709,37 @@ impl Write_<'_> {
         }
         let seq = self.write(id, cur.version + 1, how.routing.or(cur.routing.as_deref()), Some(&merged), true)?;
         Ok(Written { id: id.into(), version: cur.version + 1, seq, result: "updated" })
+    }
+
+    fn scripted(&mut self, id: &str, script: &Value, body: &Map<String, Value>, how: How) -> Res<Written> {
+        let wrong = |why: String| EsError::new(400, "x_content_parse_exception", format!("[UpdateRequest] {why}"));
+        let of = |k: &str, v: &Value| wrong(format!("{k} doesn't support values of type: {}", token(v)));
+        if !script.is_string() && !script.is_object() { return Err(of("script", script)) }
+        if let Value::Object(o) = script && !o.contains_key("source") && !o.contains_key("id") { return Err(wrong("failed to parse field [script]: must specify either [source] for an inline script or [id] for a stored script".into())) }
+        if let Some(p) = script.get("params").filter(|p| !p.is_object() && !p.is_null()) { return Err(wrong(format!("failed to parse field [script]: [script] params doesn't support values of type: {}", token(p)))) }
+        let upsert = match body.get("upsert") { None => None, Some(v @ Value::Object(_)) => Some(v), Some(v) => return Err(of("upsert", v)) };
+        let runs = match body.get("scripted_upsert") { None => false, Some(Value::Bool(b)) => *b, Some(Value::String(s)) => match s.as_str() { "true" => true, "false" => false, s => return Err(wrong(format!("failed to parse field [scripted_upsert]: Failed to parse value [{s}] as only [true] or [false] are allowed."))) }, Some(v) => return Err(of("scripted_upsert", v)) };
+        let invalid = if body.contains_key("doc") { "can't provide both script and doc" } else if body.get("doc_as_upsert").is_some_and(|d| *d == true) { "doc must be specified if doc_as_upsert is enabled" } else if upsert.is_some() && how.if_seq.is_some() { "upsert requests don't support `if_seq_no` and `if_primary_term`" } else { "" };
+        if !invalid.is_empty() { return Err(EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: {invalid};"))) }
+        let current = self.index.current(&self.state, &self.searcher, id)?;
+        if current.is_none() && upsert.is_none() { return Err(EsError::new(404, "document_missing_exception", format!("[{id}]: document missing"))) }
+        self.check(id, &how, current.as_ref().map(|c| (c.version, c.seq)))?;
+        let run = |r: Record| Changer::new(&updates::of_update(script)?, Rules::One).change(&r).map_err(updates::executed);
+        let Some(cur) = current else {
+            let new = upsert.expect("checked above");
+            if !runs { return self.put(id, new, OpType::Index, how) }
+            let r = run(Record { index: self.index.name.clone(), id: Some(id.into()), version: None, routing: None, op: Some("create".into()), source: new.clone() })?;
+            // (It wasn't there, and it still isn't.)
+            if r.op.as_deref() != Some("create") { return Ok(Written { id: id.into(), version: 0, seq: 0, result: "nothing" }) }
+            return self.put(id, &r.source, OpType::Index, how)
+        };
+        let routing = how.routing.or(cur.routing.as_deref());
+        let r = run(Record { index: self.index.name.clone(), id: Some(id.into()), version: Some(cur.version as i64), routing: cur.routing.clone(), op: Some("index".into()), source: cur.source.clone() })?;
+        match r.op.as_deref() {
+            Some("index") => { let seq = self.write(id, cur.version + 1, routing, Some(&r.source), true)?; Ok(Written { id: id.into(), version: cur.version + 1, seq, result: "updated" }) }
+            Some("delete") => self.delete(id, How { routing, ..how }),
+            _ => Ok(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" }),
+        }
     }
 
     fn sync(&mut self) -> Res<()> {
