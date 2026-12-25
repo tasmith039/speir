@@ -3,7 +3,7 @@
 *Speir* (say "speer") is Scots for "to ask", from an Old English word for following a track.
 
 A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
-One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 19,000 lines, 2,800 of them stemmers for languages.
+One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 34,000 lines, 3,700 of them stemmers for languages.
 
 - **[Benchmarks](BENCHMARKS.md)**: memory and speed at every 250,000 records up to 5 million, for different sizes and kinds of records.
 - **[Roadmap](ROADMAP.md)**: what's missing before it can replace Elasticsearch without changing an app, and how much work that is.
@@ -244,7 +244,7 @@ cargo test && cargo build --release
 tests/compat.py        # 1,830 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, places, vectors and so on
-tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index
+tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index (Python 3.12 or newer)
 uv run --no-project --with pyyaml tests/parity.py    # Elasticsearch's own REST tests: how far off a drop-in replacement is
 tests/ranks.py         # rrf and linear, compared with the example in Elasticsearch's guide and with lists put together by hand
 tests/access.py        # everything a limited API key can ask, compared with a server that never had the hidden records

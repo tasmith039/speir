@@ -38,7 +38,7 @@ The last column says how many of the refused tests stop at something from that s
 | ✓ | **Vectors** | `dense_vector` (whole numbers, rounded to a byte, half a byte or a bit), `knn` as a search, a query and with a filter, `sparse_vector`, `rank_feature`, `pinned`, and combining several kinds of search with `rrf` and `linear` | done | |
 | ✓ | **Scripts** | Painless, for `script_score`, `script_fields`, scripted updates, aggregations, sorting and filters, runtime fields, stored scripts, and search templates | done | |
 | | Today: **an ordinary app can switch without changes** | | | 1,931 (53%) |
-| 1 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 2 to 4 hours | 197 |
+| 1 | **Elasticsearch's own processors** (started) | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 2 to 4 hours | 197 |
 | | **Everything that fits a small server** | | **2 to 4 hours** | |
 
 The hours are for Claude Code, which [wrote Speir](README.md#built-with-ai), working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Reviewing it and trying it with real apps comes on top.
@@ -75,7 +75,7 @@ These aren't about Elasticsearch, but a stranger would miss them sooner than a m
 | --- | --- |
 | A backup you can make while it runs | 1 hour |
 | Counting a field with millions of different values without running out of memory | 1 hour |
-| Two real apps running on it for a month. Nothing else finds what the tests don't | a month |
+| Two real apps running on it for a month. Nothing else finds what the tests don't. The recipe app Mealie is planned as one: a trial with the searches it needs, over 114,000 recipes, took 2 to 6 ms (24 to 37 ms with typos) and 67 MB of memory | a month |
 
 ## Check the numbers
 
