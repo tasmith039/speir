@@ -14,7 +14,7 @@ use crate::painless::{Obj, Order, V};
 use crate::query::{Ctx, Q, all, cant, constant};
 use crate::score::Failed;
 use crate::scripts::records::Records;
-use crate::scripts::{Context, Mine, Runner, Said, Script};
+use crate::scripts::{Context, Mine, Runner, Said, Script, forgivable};
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -169,7 +169,7 @@ impl Maker {
         };
         let ran = runner.at(doc, 0.0, &[]);
         let emitted = runner.emitted();
-        if !made.lenient { ran?; }
+        if let Err(e) = ran && !(made.lenient && forgivable(&e)) { return Err(e) }
         for v in emitted {
             match &made.part {
                 Some(part) => for v in part_of(&v, part) { match (&self.f.ty, &v) { (_, V::Null) => {} (Type::Keyword { .. }, v) => out.push(One::Word(v.to_string())), (_, v) => if let Ok(v) = v.json() { self.taken(&v, &mut out) } } },
@@ -333,12 +333,12 @@ impl<'a> Making<'a> {
 struct Asking { of: Vec<(Arc<FieldDef>, Is)>, place: Place, failed: Failed }
 impl std::fmt::Debug for Asking { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { for (field, is) in &self.of { write!(f, "{}: {is:?} ", field.path)? } Ok(()) } }
 impl Check for Asking { fn weight(&self, _: EnableScoring<'_>) -> tantivy::Result<Box<dyn Ready>> { Ok(Box::new(self.clone())) } }
-impl Ready for Asking { fn open(&self, reader: &SegmentReader, _: Score) -> tantivy::Result<Box<dyn Tell>> { Ok(Box::new(Telling { of: Mine::new(self.of.iter().map(|(f, is)| (self.place.maker(f, reader), is.clone())).collect()), failed: self.failed.clone() })) } }
-struct Telling { of: Mine<Vec<(Maker, Is)>>, failed: Failed }
+impl Ready for Asking { fn open(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Tell>> { Ok(Box::new(Telling { boost: f64::from(boost), of: Mine::new(self.of.iter().map(|(f, is)| (self.place.maker(f, reader), is.clone())).collect()), failed: self.failed.clone() })) } }
+struct Telling { of: Mine<Vec<(Maker, Is)>>, boost: f64, failed: Failed }
 impl Tell for Telling {
     fn tell(&mut self, doc: DocId, _: &mut dyn FnMut() -> Score) -> Option<f64> {
         if self.failed.get().is_some() { return None }
-        for (by, is) in self.of.iter() { match by.of(doc) { Ok(got) => if let Some(s) = is.score(&got) { return Some(s) }, Err(e) => { self.failed.set(e); return None } } }
+        for (by, is) in self.of.iter() { match by.of(doc) { Ok(got) => if let Some(s) = is.score(&got) { return Some(s * self.boost) }, Err(e) => { self.failed.set(e); return None } } }
         None
     }
 }

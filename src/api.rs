@@ -4,11 +4,13 @@ use crate::contexts::{self, Contexts, Scroll, invalid};
 use crate::error::{EsError, Res};
 use crate::fields::{About, Fetch};
 use crate::filter::FilterPath;
+use crate::json;
 use crate::index::{Found, How, Index, OpType, Write_, Written, conflict};
 use crate::info;
 use crate::ingest::{Incoming, Processors};
 use crate::keys::{self, Access, Keys, Need};
 use crate::mapping::Mapping;
+use crate::painless::limits::Until;
 use crate::search::{self, Frozen, Page, Paging};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -16,6 +18,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::{Duration, Instant};
 
 mod jobs;
 mod names;
@@ -84,6 +87,7 @@ impl Params {
     }
     fn check(&self, path: &str, allowed: &[&str]) -> Res<()> {
         if self.get("realtime") == Some("false") { return Err(EsError::unsupported("[realtime=false]: a record is always read as it was last saved")) }
+        for k in ["timeout", "master_timeout"] { if let Some(t) = self.get(k) { contexts::time(k, t)?; } }
         match self.0.keys().find(|k| !allowed.contains(&k.as_str()) && !HARMLESS.contains(&k.as_str())) { Some(k) => Err(EsError::bad(format!("request [{path}] contains a parameter Speir doesn't support: [{k}]"))), None => Ok(()) }
     }
     fn get(&self, k: &str) -> Option<&str> { self.0.get(k).map(String::as_str) }
@@ -122,11 +126,17 @@ impl Params {
         if let Some(q) = self.query()? { b["query"] = q }
         Ok(())
     }
+    fn search_type(&self, b: &Value) -> Res<()> {
+        let Some(t) = self.get("search_type") else { return Ok(()) };
+        if !["query_then_fetch", "dfs_query_then_fetch"].contains(&t) { return Err(EsError::bad(format!("No search type for [{t}]"))) }
+        if b.get("knn").is_some_and(|k| !k.is_null()) { return Err(EsError::bad("cannot set [search_type] when using [knn] search, since the search type is determined automatically")) }
+        Ok(())
+    }
 }
 
 fn json_body(b: &[u8]) -> Res<Value> {
     if b.iter().all(u8::is_ascii_whitespace) { return Ok(json!({})) }
-    serde_json::from_slice(b).map_err(|e| EsError::parse(format!("the request body isn't valid JSON: {e}")))
+    json::read(b).map_err(|e| EsError::parse(format!("the request body isn't valid JSON: {e}")))
 }
 fn need_body(b: &[u8]) -> Res<Value> { if b.is_empty() { Err(EsError::parse("request body is required")) } else { json_body(b) } }
 
@@ -282,7 +292,9 @@ impl Engine {
             ("POST" | "PUT", [i, "_bulk"]) => self.bulk(who, Some(i), &r.body, &p, path),
             ("GET" | "POST", ["_mget"]) => self.mget(who, None, &need_body(&r.body)?, &p, path),
             ("GET" | "POST", [i, "_mget"]) => self.mget(who, Some(i), &need_body(&r.body)?, &p, path),
-            ("GET" | "POST", [i, "_msearch"]) => self.msearch(who, i, &r.body, &p, path),
+            ("GET" | "POST", [i, "_msearch"]) => self.msearch(who, i, &r.body, &p, path, false),
+            ("GET" | "POST", [i, "_msearch", "template"]) => self.msearch(who, i, &r.body, &p, path, true),
+            ("GET" | "POST", ["_render", "template", id @ ..]) if id.len() < 2 => { p.check(path, &[])?; self.render(r, id.first().copied()) }
             ("GET" | "POST", [i, "_refresh" | "_flush"]) => {
                 p.check(path, &["force", "wait_if_ongoing"])?;
                 let of = self.reach(i, Options::new(&p)?, &|n| who.to(n, Need::Write).or_else(|_| who.to(n, Need::Manage)))?;
@@ -301,15 +313,13 @@ impl Engine {
                 if only || most > 0 { for v in &of { v.ix.merge(most.max(0) as usize, only)? } }
                 Response::ok(json!({"_shards": {"total": of.len(), "successful": of.len(), "failed": 0}}))
             }
-            ("GET" | "POST", [i, "_search"]) => {
+            ("GET" | "POST", [i, "_search", template @ ..]) if template.is_empty() || template == ["template"] => {
                 p.check(path, &[&QUERY[..], &SOURCE, &FLAGS, &["size", "from", "terminate_after", "track_total_hits", "docvalue_fields", "sort", "stats", "routing", "rest_total_hits_as_int", "typed_keys", "scroll"]].concat())?;
+                if !template.is_empty() { return self.search_template(i, !nowhere, r, &p) }
                 let mut b = json_body(&r.body)?;
                 if !b.is_object() { return Err(EsError::parse("the search body must be a JSON object")) }
                 p.search(&mut b)?;
-                if let Some(t) = p.get("search_type") {
-                    if !["query_then_fetch", "dfs_query_then_fetch"].contains(&t) { return Err(EsError::bad(format!("No search type for [{t}]"))) }
-                    if b.get("knn").is_some_and(|k| !k.is_null()) { return Err(EsError::bad("cannot set [search_type] when using [knn] search, since the search type is determined automatically")) }
-                }
+                p.search_type(&b)?;
                 Response::ok(self.search(who, i, !nowhere, b, &p, Options::new(&p)?)?)
             }
             ("GET" | "POST" | "DELETE", ["_search", "scroll", rest @ ..]) if rest.len() < 2 => {
@@ -559,7 +569,7 @@ impl Engine {
         let mut cut = false;
         while let Some((n, line)) = lines.next() {
             let bad = |why: &str| EsError::bad(format!("Malformed action/metadata line [{}], {why}", n + 1));
-            let head: Value = serde_json::from_slice(line).map_err(|e| bad(&e.to_string()))?;
+            let head = json::read(line).map_err(|e| bad(&e.to_string()))?;
             let Some((action, meta)) = head.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) else { return Err(bad("expected FIELD_NAME but found [END_OBJECT]")) };
             let action = match action.as_str() { "index" => "index", "create" => "create", "update" => "update", "delete" => "delete", x => return Err(bad(&format!("unknown action [{x}]"))) };
             for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias", "pipeline", "routing", "if_seq_no", "if_primary_term", "_source"].contains(&k.as_str()) { return Err(bad(&format!("Speir doesn't support [{k}]"))) } }
@@ -572,7 +582,7 @@ impl Engine {
             let body = if action == "delete" { Value::Null } else {
                 // (Elasticsearch leaves out a last one without a record.)
                 let Some((n, line)) = lines.next() else { cut = true; break };
-                serde_json::from_slice(line).map_err(|e| EsError::bad(format!("line {} isn't valid JSON: {e}", n + 1)))?
+                json::read(line).map_err(|e| EsError::bad(format!("line {} isn't valid JSON: {e}", n + 1)))?
             };
             let id = id.or_else(|| Some(self.new_id()));
             let routing = match &meta["routing"] { Value::Null => p.get("routing").map(str::to_string), Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[routing] must be a string")) };
@@ -675,6 +685,13 @@ impl Engine {
         }
     }
 
+    /// Whether a search has nothing in it that's wrong whatever it's about.
+    fn well_formed(&self, b: &Value) -> Res<()> {
+        let o = b.as_object().ok_or_else(|| EsError::parse("the search body must be a JSON object"))?;
+        if let Some((k, _)) = o.iter().find(|(_, v)| v.is_null()) { return Err(EsError::parse(format!("Unknown key for a VALUE_NULL in [{k}]."))) }
+        match o.get("timeout") { None => {} Some(Value::String(t)) => drop(contexts::time("timeout", t)?), Some(t @ (Value::Number(_) | Value::Bool(_))) => drop(contexts::time("timeout", &t.to_string())?), Some(t) => return Err(EsError::parse(format!("Unknown key for a {} in [timeout].", crate::error::token(t)))) }
+        Ok(())
+    }
     /// A search that reaches no index finds nothing, but still has to make sense: this tries it on an empty index. What's wrong
     /// with the fields doesn't count, as there are none.
     fn makes_sense(&self, of: &[Frozen], body: &Value) -> Res<()> {
@@ -699,6 +716,10 @@ impl Engine {
 
     /// A search in some indexes, in a point in time, or the first page of a scroll. `named` is whether the request said which.
     fn search(&self, who: &Access, expression: &str, named: bool, mut b: Value, p: &Params, options: Options) -> Res<Value> {
+        self.well_formed(&b)?;
+        // Only scripts can take so long that it matters.
+        let most = p.get("timeout").or(b["timeout"].as_str()).map_or(Ok(Duration::ZERO), |t| contexts::time("timeout", t))?;
+        let _until = Until::new((!most.is_zero()).then(|| Instant::now() + most));
         self.look_up(who, &mut b)?;
         let Some(o) = b.as_object_mut() else { return Err(EsError::parse("the search body must be a JSON object")) };
         let mut take = |k: &str| o.shift_remove(k).filter(|v| !v.is_null());
@@ -810,23 +831,24 @@ impl Engine {
         Response::ok(json!({"docs": docs}))
     }
 
-    fn msearch(&self, who: &Access, default: &str, body: &[u8], p: &Params, path: &str) -> Res<Response> {
+    fn msearch(&self, who: &Access, default: &str, body: &[u8], p: &Params, path: &str, templates: bool) -> Res<Response> {
         p.check(path, &["max_concurrent_searches", "rest_total_hits_as_int", "typed_keys", "routing"])?;
         let lines: Vec<&[u8]> = body.split(|b| *b == b'\n').collect();
         let lines = lines.strip_suffix(&[&b""[..]]).unwrap_or(&lines);
         if lines.is_empty() || !lines.len().is_multiple_of(2) { return Err(EsError::parse("[_msearch] needs a header line and a body line for each search")) }
         let (started, options) = (std::time::Instant::now(), Options::new(p)?);
         let responses: Vec<Value> = lines.chunks(2).map(|c| {
+            let asked = if templates { Some(crate::scripts::templates::Asked::read(&json_body(c[1])?, None)?) } else { None };
             let run = || -> Res<Value> {
                 let head = json_body(c[0])?;
                 for k in head.as_object().into_iter().flat_map(|o| o.keys()) { if k != "index" && k != "routing" && !HARMLESS.contains(&k.as_str()) { return Err(EsError::unsupported(format!("[{k}] in an [_msearch] header"))) } }
                 let names = match &head["index"] { Value::String(s) => s.clone(), Value::Array(a) => a.iter().map(|v| v.as_str().ok_or_else(|| EsError::bad("[index] must be a name or a list of names"))).collect::<Res<Vec<_>>>()?.join(","), Value::Null => default.into(), _ => return Err(EsError::bad("[index] must be a name or a list of names")) };
-                let mut r = self.search(who, &names, !head["index"].is_null() || default != "_all", json_body(c[1])?, p, options.header(&head)?)?;
+                let mut r = self.search(who, &names, !head["index"].is_null() || default != "_all", match &asked { Some(a) => self.one_of_many(a, p)?, None => json_body(c[1])? }, p, options.header(&head)?)?;
                 r["status"] = json!(200);
                 Ok(r)
             };
             // One malformed search fails the whole request; one that can't run only fails itself.
-            run().or_else(|e| if e.kind == "parsing_exception" || e.reason.starts_with("[rest_total_hits_as_int]") { Err(e) } else { Ok(e.response()) })
+            run().or_else(|e| if templates { Ok(e.response()) } else if e.kind == "parsing_exception" || e.reason.starts_with("[rest_total_hits_as_int]") { Err(e) } else { Ok(e.response()) })
         }).collect::<Res<_>>()?;
         Response::ok(json!({"took": started.elapsed().as_millis() as u64, "responses": responses}))
     }

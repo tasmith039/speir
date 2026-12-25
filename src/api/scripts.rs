@@ -2,7 +2,7 @@
 use super::*;
 use crate::painless::{Obj, V};
 use crate::scripts::records::Records;
-use crate::scripts::{Context, Runner, Script, stored, written as shown};
+use crate::scripts::{Context, Runner, Script, stored, templates::Asked, written as shown};
 
 impl Engine {
     pub(super) fn scripts(&self, m: &str, rest: &[&str], r: &Request, p: &Params, path: &str) -> Res<Response> {
@@ -21,6 +21,50 @@ impl Engine {
         }
     }
 
+    /// A search with the parts filled in that a template leaves open. What the URL says only counts for the total, and `explain`.
+    fn filled(&self, asked: &Asked, url: &Value) -> Res<Value> {
+        let mut b = asked.body()?;
+        let o = b.as_object_mut().expect("it's an object");
+        match (&url["track_total_hits"], o.get("track_total_hits")) {
+            (Value::Null, _) | (_, Some(Value::Bool(_))) => {}
+            (total, None | Some(Value::Null)) => { o.insert("track_total_hits".into(), total.clone()); }
+            (_, Some(n)) if n.as_i64() == Some(i64::from(i32::MAX)) => {}
+            (_, Some(n)) => return Err(inexact(n)),
+        }
+        for (k, is) in [("explain", url["explain"].as_bool().or(asked.explain)), ("profile", asked.profile)] { o.shift_remove(k); if is == Some(true) { o.insert(k.into(), json!(true)); } }
+        Ok(b)
+    }
+    pub(super) fn search_template(&self, i: &str, named: bool, r: &Request, p: &Params) -> Res<Response> {
+        let asked = Asked::read(&need_body(&r.body)?, None)?;
+        let mut url = json!({});
+        p.search(&mut url)?;
+        if p.flag("rest_total_hits_as_int")? { if url["track_total_hits"].is_number() { return Err(inexact(&url["track_total_hits"])) } url["track_total_hits"] = json!(true) }
+        if p.get("scroll").is_some() {
+            let mut wrong = vec![];
+            if url["from"].as_u64().is_some_and(|n| n > 0) { wrong.push("using [from] is not allowed in a scroll context".into()) }
+            if url["size"] == 0 { wrong.push("[size] cannot be [0] in a scroll context".into()) }
+            invalid(&wrong)?;
+        }
+        let b = self.filled(&asked, &url)?;
+        p.search_type(&b)?;
+        Response::ok(self.search(&r.who, i, named, b, p, Options::new(p)?)?)
+    }
+    /// One search of `/_msearch/template`.
+    pub(super) fn one_of_many(&self, asked: &Asked, p: &Params) -> Res<Value> { self.filled(asked, &if p.flag("rest_total_hits_as_int")? { json!({"track_total_hits": true}) } else { json!({}) }) }
+
+    /// What a template says once it's filled in, which has to be a search.
+    pub(super) fn render(&self, r: &Request, id: Option<&str>) -> Res<Response> {
+        let b = Asked::read(&need_body(&r.body)?, id)?.body()?;
+        let mut checked = b.clone();
+        let o = checked.as_object_mut().expect("it's an object");
+        // These aren't about one index, or depend on what it allows.
+        for k in ["pit", "slice", "indices_boost"] { o.shift_remove(k); }
+        for k in ["from", "size"] { if o.get(k).and_then(Value::as_u64).is_some() { o.shift_remove(k); } }
+        self.well_formed(&b)?;
+        if self.look_up(&r.who, &mut checked).is_ok() { self.makes_sense(&[], &checked)? }
+        Response::ok(json!({"template_output": b}))
+    }
+
     /// Run a script by itself, or on a record that's not in the index it's tried out with.
     fn execute(&self, who: &Access, body: &Value) -> Res<Response> {
         let wrong = |why: String| EsError::new(400, "x_content_parse_exception", why);
@@ -37,7 +81,7 @@ impl Engine {
         let index = setup.get("index").and_then(Value::as_str).ok_or_else(|| needs("index"))?;
         let doc = setup.get("document").ok_or_else(|| needs("document"))?;
         let mapping = self.one(who, index, Need::Read)?.0.ix.mapping();
-        let script = Script::parse(script, context)?;
+        let script = Script::parse(script, context)?.counted();
         let result = Mutex::new(Value::Null);
         // An index with only that record, which is gone again after this.
         let _one_at_a_time = self.creating.lock().unwrap();
@@ -48,12 +92,13 @@ impl Engine {
             let score = match setup.get("query") { None => 0.0, Some(q) => search::first_score(&Frozen::new(ix.clone(), None, None)?, q)?.ok_or_else(|| EsError::bad("The provided query did not match the sample document"))? };
             let run = Runner::new(&script, Some(Records::new(ix, &mapping, &ix.searcher(), 0, None)));
             let v = run.at(0, f64::from(score), &[])?;
-            *result.lock().unwrap() = match context { Context::Emit("composite") => parts(&run.emitted())?, Context::Emit(ty) => Value::Array(run.emitted().iter().map(|v| emitted(ty, v)).collect::<Res<_>>()?), _ => shown(&v)? };
+            *result.lock().unwrap() = match context { Context::Emit("composite") => parts(&run.emitted())?, Context::Emit(ty) => { let mut all = run.emitted(); if ty == "boolean" { all.sort_by_key(|v| matches!(v, V::Bool(true))) } Value::Array(all.iter().map(|v| emitted(ty, v)).collect::<Res<_>>()?) } _ => shown(&v)? };
             Ok(())
         })?;
         Response::ok(json!({"result": result.into_inner().unwrap()}))
     }
 }
+fn inexact(n: &Value) -> EsError { EsError::bad(format!("[rest_total_hits_as_int] cannot be used if the tracking of total hits is not accurate, got {n}")) }
 /// What a script gave for each part of a composite field.
 fn parts(all: &[V]) -> Res<Value> {
     let mut out = json!({});

@@ -111,7 +111,8 @@ impl Records {
         let (f, of) = match self.mapping.field(name) {
             None if mapping::METADATA.contains(&name) => (None, self.values(name)?),
             None => (None, V::Null),
-            Some(f) if matches!(f.ty, Type::Text { .. }) => (Some(f.clone()), V::thing(Values { kept: Kept::Text(self.source.clone(), f), whose: None, at: self.at.clone(), now: RefCell::new((NOWHERE, vec![])) })),
+            // Without columns it's read from the record, which `doc['name']` doesn't do.
+            Some(f) if matches!(f.ty, Type::Text { .. }) || f.made.is_none() && f.values().is_err() && matches!(f.ty, Type::Bool | Type::Int { .. } | Type::Float(_) | Type::Keyword { .. } | Type::Point { .. }) => (Some(f.clone()), V::thing(Values { kept: Kept::Text(self.source.clone(), f), whose: None, at: self.at.clone(), now: RefCell::new((NOWHERE, vec![])) })),
             Some(f) => (Some(f), self.values(name)?),
         };
         Ok(V::thing(Field { name: name.into(), of, f }))
@@ -158,16 +159,33 @@ impl Kept {
                 Err(e) if e.kind == "script_exception" => { let why = e.reason.clone(); *wrong.borrow_mut() = Some(e); return thrown(INNER, why) }
                 Err(e) => return argument(e.reason),
             },
+            Kept::Text(source, f) if !matches!(f.ty, Type::Text { .. }) => out.extend(listed(f, crate::fields::collect(&source.mapping, f, &*source.json()?, None, None).0)),
             Kept::Text(source, f) => { let v = source.json()?; out.extend(source.mapping.texts(f, &v).or_else(|e| argument(e.reason))?.into_iter().map(V::text)) }
         }
         Ok(())
     }
 }
+/// Values as the record has them, in the order that columns would have them in.
+fn listed(f: &FieldDef, all: Vec<Value>) -> Vec<V> {
+    if let Type::Point { .. } = f.ty {
+        let mut all: Vec<Point> = all.iter().map(|p| Point { lat: p["coordinates"][1].as_f64().unwrap_or(0.0), lon: p["coordinates"][0].as_f64().unwrap_or(0.0) }.snapped()).collect();
+        all.sort_by(|a, b| a.lat.total_cmp(&b.lat).then(a.lon.total_cmp(&b.lon)));
+        return all.into_iter().map(|p| V::obj(Obj::Point(p))).collect()
+    }
+    let mut all = all;
+    match f.ty {
+        Type::Keyword { .. } => { all.sort_by(|a, b| a.as_str().cmp(&b.as_str())); all.dedup() }
+        Type::Float(_) => all.sort_by(|a, b| a.as_f64().unwrap_or(0.0).total_cmp(&b.as_f64().unwrap_or(0.0))),
+        _ => all.sort_by_key(|v| v.as_i64().unwrap_or_else(|| v.as_bool().unwrap_or(false).into())),
+    }
+    all.iter().map(|v| match f.ty { Type::Float(_) => V::Double(v.as_f64().unwrap_or(0.0)), Type::Int { .. } => V::Long(v.as_i64().unwrap_or(0)), _ => V::of(v, Order::Linked) }).collect()
+}
 /// Which of a record's vectors is this object's.
 fn nth(doc: DocId, object: i64, whose: Option<&Column<i64>>) -> Option<usize> { whose.map_or(Some(0), |w| w.values_for_doc(doc).position(|o| o == object)) }
 /// The numbers of a vector, as an array.
-pub fn numbers(v: &Vector) -> V { match v { Vector::Floats(f) => List::array(Ty::Float, f.iter().map(|x| V::Float(*x)).collect()), Vector::Bytes(b) => List::array(Ty::Byte, b.iter().map(|x| V::Byte(*x)).collect()) } }
-pub fn magnitude(v: &Vector) -> f32 { match v { Vector::Floats(f) => f.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>().sqrt() as f32, Vector::Bytes(b) => (b.iter().map(|x| i64::from(*x) * i64::from(*x)).sum::<i64>() as f64).sqrt() as f32 } }
+pub fn numbers(v: &Vector) -> V { List::array(Ty::Float, match v { Vector::Floats(f) => f.iter().map(|x| V::Float(*x)).collect(), Vector::Bytes(b) => b.iter().map(|x| V::Float(f32::from(*x))).collect() }) }
+/// How long a vector is. One of bits is as long as the root of how many are set.
+pub fn magnitude(v: &Vector, bits: bool) -> f32 { match v { Vector::Bytes(b) if bits => (b.iter().map(|x| x.count_ones()).sum::<u32>() as f32).sqrt(), Vector::Floats(f) => f.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>().sqrt() as f32, Vector::Bytes(b) => (b.iter().map(|x| i64::from(*x) * i64::from(*x)).sum::<i64>() as f64).sqrt() as f32 } }
 
 struct Doc(Rc<Records>);
 impl Thing for Doc {
@@ -193,6 +211,7 @@ impl Values {
         Ok(f(&self.now.borrow().1))
     }
     fn vector(&self) -> Run<Vector> { let (doc, object) = self.at.get(); match &self.kept { Kept::Vector(Some(s)) => nth(doc, object, self.whose.as_ref()).and_then(|n| s.get(doc, n)).map_or_else(empty_vector, Ok), _ => empty_vector() } }
+    fn bits(&self) -> bool { matches!(&self.kept, Kept::Vector(Some(s)) if s.space.element == crate::vectors::Element::Bit) }
     fn first(&self) -> Run<V> { self.with(|v| v.first().cloned())?.map_or_else(|| thrown("IllegalStateException", "A document doesn't have a value for a field! Use doc[<field>].size()==0 to check if a document is missing a field!"), Ok) }
     fn nth(&self, i: &V) -> Run<V> {
         let i = cast(i.clone(), &Ty::Int, false)?.long()?;
@@ -235,7 +254,7 @@ impl Thing for Values {
             "length" => self.with(|v| V::Int(v.len() as i32)),
             "empty" => self.with(|v| V::Bool(v.is_empty())),
             "vectorValue" if vector => self.vector().map(|v| numbers(&v)),
-            "magnitude" if vector => self.vector().map(|v| V::Float(magnitude(&v))),
+            "magnitude" if vector => self.vector().map(|v| V::Float(magnitude(&v, self.bits()))),
             "lat" | "lon" if self.is_points() => self.first().map(|v| point(&v).map_or(V::Null, |p| V::Double(if name == "lat" { p.lat } else { p.lon }))),
             "lats" | "lons" if self.is_points() => self.points().map(|p| List::array(Ty::Double, p.iter().map(|p| V::Double(if name == "lats" { p.lat } else { p.lon })).collect())),
             "centroid" if self.is_points() => self.points().and_then(|p| if p.is_empty() { self.first() } else { let n = p.len() as f64; Ok(V::obj(Obj::Point(Point { lat: p.iter().map(|p| p.lat).sum::<f64>() / n, lon: p.iter().map(|p| p.lon).sum::<f64>() / n }))) }),
@@ -280,7 +299,7 @@ impl Field {
         cast(v.clone(), &ty, false)
     }
     fn nth(&self, i: i64, default: &V) -> Run<V> {
-        if let (Some(v), Some(_)) = (self.values(), self.f.as_ref().and_then(|f| f.space())) { return Ok(v.vector().map_or_else(|_| default.clone(), |of| V::thing(Dense(of)))) }
+        if let (Some(v), Some(space)) = (self.values(), self.f.as_ref().and_then(|f| f.space())) { return Ok(v.vector().map_or_else(|_| default.clone(), |of| V::thing(Dense(Some(of), space)))) }
         match usize::try_from(i).ok().and_then(|i| self.all().map(|a| a.into_iter().nth(i)).transpose()) { Some(v) => v.map(|v| self.own(v)), None => self.default(default) }
     }
 }
@@ -304,7 +323,7 @@ impl Thing for Field {
             ("size", []) => self.all().map(|a| V::Int(a.len() as i32)),
             ("isEmpty", []) => self.all().map(|a| V::Bool(a.is_empty())),
             ("iterator", []) => self.all().and_then(|a| Ok(V::obj(Obj::Iter(RefCell::new(Going::over(&List::fixed(a.into_iter().map(|v| self.own(v)).collect()))?))))),
-            ("get", []) if vector => self.nth(0, &V::Null).and_then(|v| if v.is_null() { empty_vector() } else { Ok(v) }),
+            ("get", []) if vector => self.nth(0, &V::Null).map(|v| if v.is_null() { V::thing(Dense(None, self.f.as_ref().and_then(|f| f.space()).expect("it has vectors"))) } else { v }),
             ("get" | "[]", [d]) if name == "get" => self.nth(0, d),
             ("get", [i, d]) => int(i).and_then(|i| self.nth(i, d)),
             ("asString", [d]) if ip => text(0, d),
@@ -324,14 +343,17 @@ impl Thing for Field {
     fn loops(&self) -> Option<Run<Vec<V>>> { Some(self.all().map(|a| a.into_iter().map(|v| self.own(v)).collect())) }
 }
 
-/// The vector that `field('name').get()` gives.
-struct Dense(Vector);
+/// The vector that `field('name').get()` gives, or that there is none.
+struct Dense(Option<Vector>, crate::vectors::Space);
 impl Thing for Dense {
-    fn class(&self) -> &'static str { "org.elasticsearch.script.field.vectors.KnnDenseVector" }
+    fn class(&self) -> &'static str { if self.0.is_some() { "org.elasticsearch.script.field.vectors.KnnDenseVector" } else { "org.elasticsearch.script.field.vectors.DenseVector.1" } }
     fn call(&self, name: &str, args: &[V]) -> Option<Run<V>> {
+        // (Its size is how many vectors there are, not how long one is.)
+        match (name, args) { ("isEmpty", []) => return Some(Ok(V::Bool(self.0.is_none()))), ("size", []) => return Some(Ok(V::Int(self.0.is_some().into()))), _ => {} }
+        let there = || self.0.as_ref().map_or_else(|| argument("Dense vector value missing for a field, use isEmpty() to check for a missing vector value"), Ok);
         Some(match (name, args) {
-            ("getMagnitude", []) => Ok(V::Float(magnitude(&self.0))), ("getVector", []) => Ok(numbers(&self.0)), ("getDims" | "size", []) => Ok(V::Int(self.0.len() as i32)), ("isEmpty", []) => Ok(V::Bool(false)),
-            ("cosineSimilarity" | "dotProduct" | "l1Norm" | "l2Norm" | "hamming", [q]) => super::scoring::plain(q, &self.0).and_then(|q| super::scoring::compare(name, &q, &self.0)).map(V::Double),
+            ("getMagnitude", []) => there().map(|v| V::Float(magnitude(v, self.1.element == crate::vectors::Element::Bit))), ("getVector", []) => there().map(numbers), ("getDims", []) => there().map(|_| V::Int(self.1.dims as i32)),
+            ("cosineSimilarity" | "dotProduct" | "l1Norm" | "l2Norm" | "hamming", [q]) => there().and_then(|v| super::scoring::plain(q, v).and_then(|q| super::scoring::compare(name, &q, v))).map(V::Double),
             _ => return None,
         })
     }

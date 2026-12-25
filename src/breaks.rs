@@ -145,7 +145,8 @@ impl<'t> Breaks<'t> {
             let c = c.unwrap_or('\u{fffd}');
             at -= c.len_utf16();
             let class = sentence_class(c);
-            if class == 8 && symbol { return (at > 1).then_some(at) }
+            // (Not after only one character, however long that is in UTF-16.)
+            if class == 8 && symbol { return (char::decode_utf16(self.text[..at].iter().copied()).take(2).count() > 1).then_some(at) }
             symbol = match class { 10 | 11 if !matches!(get_general_category(c), G::OpenPunctuation | G::InitialPunctuation) => true, 2 | 4 | 5 | 7 | 10 => symbol, _ => false };
         }
         None

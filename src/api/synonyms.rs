@@ -12,7 +12,7 @@ fn file(root: &Path) -> PathBuf { root.join("_synonyms.json") }
 /// Reads the sets, which has to happen before opening the indexes that use them.
 pub fn load(root: &Path) -> Res<()> {
     let path = file(root);
-    let saved: Value = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_synonyms.json] can't be read: {e}")))? } else { json!({}) };
+    let saved: Value = if path.exists() { crate::json::own(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_synonyms.json] can't be read: {e}")))? } else { json!({}) };
     let set = |s: &Value| s.as_object().into_iter().flatten().filter_map(|(id, rule)| Some((id.clone(), rule.as_str()?.to_string()))).collect::<Set>();
     sets::replace(saved["sets"].as_object().into_iter().flatten().map(|(name, s)| (name.clone(), Arc::new(set(s)))).collect());
     Ok(())

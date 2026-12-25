@@ -2,8 +2,9 @@
 //! one answer of what they have.
 use super::{Agg, Level, Moment, record_of};
 use crate::error::{EsError, Res, token};
+use crate::painless::limits;
 use crate::painless::{Dict, List, Obj, Order, Time, V};
-use crate::scripts::{Context, Runner, Said, Script, looped, records::Records, written};
+use crate::scripts::{Context, Runner, Said, Script, records::Records, written};
 use serde_json::{Map, Value, json};
 use std::rc::Rc;
 
@@ -49,13 +50,13 @@ impl Agg<'_> {
             Moment::Real => for (i, _) in self.seen.iter().enumerate().filter(|(_, s)| **s) { states.push(self.state(i, init.as_ref(), &map, &combine)?) },
         }
         let made = Runner::new(&part("reduce_script", Context::Reduce)?.expect("just looked"), None).run(0.0, &[List::new(states)])?;
-        looped(&made, "reduce script")?;
         Ok(json!({"value": written(&passed(&made, &|class| EsError::bad(format!("can not write type [class {class}]")))?)?}))
     }
     /// What the scripts keep of the records in one index.
     fn state(&self, i: usize, init: Option<&Script>, map: &Script, combine: &Script) -> Res<V> {
         let state = V::Map(Rc::new(Dict::of(Order::Hash)));
-        if let Some(s) = init { Runner::new(s, None).run(0.0, &[state.clone()])?; looped(&state, "Scripted metric aggs init script")?; }
+        let kept = limits::Kept::new();
+        if let Some(s) = init { Runner::new(s, None).run(0.0, &[state.clone()])?; }
         let (c, span) = (&self.over.of[i], self.over.spans[i].clone());
         let mut scores: Vec<Vec<f32>> = vec![vec![]; span.len()];
         if map.scored() { crate::search::each_score(c, &self.docs[span.clone()], self.level, span.start, self.whole, |s, _, score| scores[s - span.start].push(score))? }
@@ -70,11 +71,10 @@ impl Agg<'_> {
             for (i, o) in self.docs[s].iter().enumerate() {
                 let object = match self.level { Level::Records => { d = o; 0 } Level::Objects { first, .. } => { d = record_of(&first[s], o, d); i64::from(o - first[s][d as usize]) } };
                 runner.on(d, object, f64::from(scores.get(i).copied().unwrap_or(0.0)), &[state.clone()])?;
+                kept.fits().map_err(|t| map.error(&t))?;
             }
         }
-        looped(&state, "Scripted metric aggs map script")?;
         let made = Runner::new(combine, None).run(0.0, &[state])?;
-        looped(&made, "Scripted metric aggs combine script")?;
         passed(&made, &|class| EsError::bad(format!("Cannot write type [{class}] to stream")).alone())
     }
 }

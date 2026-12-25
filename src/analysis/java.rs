@@ -36,23 +36,26 @@ impl Pattern {
     /// Every match in turn. After one that is empty the search goes on a letter further, as in Java.
     pub fn each<'t>(&self, text: &'t str, mut f: impl FnMut(&Captures<'t, str>)) {
         let mut at = 0;
-        while at <= text.len() && let Ok(Some(m)) = self.regex.captures_from_pos(text, at) {
+        while at <= text.len() && let Some(Some(m)) = told(self.regex.captures_from_pos(text, at)) {
             let Some(all) = m.get(0) else { break };
             at = if all.range().is_empty() { all.end() + text[all.end()..].chars().next().map_or(1, char::len_utf8) } else { all.end() };
             f(&m);
         }
     }
-    pub fn has(&self, text: &str) -> bool { self.regex.is_match(text).unwrap_or(false) }
+    pub fn has(&self, text: &str) -> bool { told(self.regex.is_match(text)).unwrap_or(false) }
     /// Whether it matches all of a text, or what each group has of it then.
     pub fn all(&self, text: &str) -> bool { self.groups_of_all(text).is_some() }
     pub fn groups_of_all(&self, text: &str) -> Option<Groups> {
         let all = self.all.get_or_init(|| RegexBuilder::new(&format!("\\A(?:{})\\z", self.plain)).build().ok()).as_ref()?;
-        all.captures(text).ok().flatten().map(|m| places(&m))
+        told(all.captures(text)).flatten().map(|m| places(&m))
     }
     /// The first match from a place on, as the places of its groups.
-    pub fn groups_from(&self, text: &str, at: usize) -> Option<Groups> { if at > text.len() { return None } self.regex.captures_from_pos(text, at).ok().flatten().map(|m| places(&m)) }
+    pub fn groups_from(&self, text: &str, at: usize) -> Option<Groups> { if at > text.len() { return None } told(self.regex.captures_from_pos(text, at)).flatten().map(|m| places(&m)) }
     pub fn group_named(&self, name: &str) -> Option<usize> { self.regex.capture_names().position(|n| n == Some(name)) }
 }
+
+/// One that takes too many steps gives up. A script has to know, as that isn't the same as not matching.
+fn told<T, E>(r: Result<T, E>) -> Option<T> { if r.is_err() { crate::painless::limits::gave_up() } r.ok() }
 
 /// Where each group of a match is: the first is all of it.
 pub type Groups = Vec<Option<(usize, usize)>>;
@@ -89,6 +92,8 @@ impl Replacement {
         if !text.is_empty() { out.push(Part::Text(text)) }
         Ok(Replacement(out))
     }
+    /// How long what it writes is.
+    pub fn size(&self, m: &Captures<str>) -> usize { self.0.iter().map(|p| match p { Part::Text(s) => s.len(), Part::Group(n) => m.get(*n).map_or(0, |g| g.as_str().len()) }).fold(0, usize::saturating_add) }
     pub fn write(&self, m: &Captures<str>, out: &mut String) {
         for p in &self.0 { match p { Part::Text(s) => out.push_str(s), Part::Group(n) => out.push_str(m.get(*n).map_or("", |g| g.as_str())) } }
     }

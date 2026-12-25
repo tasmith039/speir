@@ -1,7 +1,9 @@
 //! What happens when lists and maps change: while something goes through them, through the keys of a map, and in `ctx`,
 //! which only takes some changes.
+use super::limits;
 use super::value::{Dict, List, Obj, Run, V, argument, thrown, unsupported};
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 /// Which script a `ctx` is for: that of `_update`, `_update_by_query` or `_reindex`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +44,7 @@ impl Rules {
 fn changed<T>() -> Run<T> { thrown("ConcurrentModificationException", "null") }
 
 /// Going through something as Java does it, which goes wrong when that changes meanwhile.
-pub struct Going { over: V, left: VecDeque<V>, at: usize, last: Option<V>, then: u32 }
+pub struct Going { pub(super) over: V, left: VecDeque<V>, at: usize, last: Option<V>, then: u32 }
 impl Going {
     pub fn over(v: &V) -> Run<Going> { Ok(Going { left: if plain(v).is_some() { VecDeque::new() } else { v.items()?.into() }, over: v.clone(), at: 0, last: None, then: v.changes() }) }
     pub fn more(&self) -> bool { plain(&self.over).map_or(!self.left.is_empty(), |l| self.at != l.all.borrow().len()) }
@@ -87,9 +89,10 @@ impl List {
 }
 impl Dict {
     /// Put something in, if a script may.
-    pub fn write(&self, k: V, v: V) -> Run<Option<V>> {
+    pub fn write(self: &Rc<Dict>, k: V, v: V) -> Run<Option<V>> {
         if self.fixed { return thrown("UnsupportedOperationException", "null") }
         if let Some(r) = self.rules { r.put(&k, &v)? }
+        for v in [&k, &v] { limits::put_in_map(self, v) }
         Ok(self.put(k, v))
     }
     /// Take something out, if a script may. Without a key or an entry the map doesn't have it either.
@@ -124,14 +127,17 @@ impl super::Thing for Metadata {
     fn class(&self) -> &'static str { "org.elasticsearch.script.Metadata" }
     fn get(&self, name: &str) -> Option<Run<V>> {
         let V::Map(d) = &self.0 else { return None };
+        if name == "now" && let Some(V::Long(ms)) = d.named("_now") { return Some(Ok(super::time::moment(ms, 0))) }
         let key = match name { "index" => "_index", "id" => "_id", "routing" => "_routing", "version" => "_version", "op" => "op", _ => return None };
-        Some(Ok(d.named(key).unwrap_or(V::Null)))
+        // (A record that isn't there yet has no version and no routing.)
+        Some(match d.named(key) { None if matches!(name, "routing" | "version") && d.rules == Some(Rules::One) => super::thrown("UnsupportedOperationException", format!("{name} is unavailable for insert")), v => Ok(v.unwrap_or(V::Null)) })
     }
     fn set(&self, name: &str, v: &V) -> Option<Run<()>> {
         let V::Map(d) = &self.0 else { return None };
         let key = match name { "index" => "_index", "id" => "_id", "routing" => "_routing", "version" => "_version", "op" => "op", _ => return None };
         Some(d.write(V::text(key), v.clone()).map(|_| ()))
     }
+    fn holds(&self) -> Option<V> { Some(self.0.clone()) }
     fn call(&self, name: &str, args: &[V]) -> Option<Run<V>> {
         let field = |start: &str| name.strip_prefix(start).map(|n| n.to_ascii_lowercase());
         match args { [] => self.get(&field("get")?), [v] => self.set(&field("set")?, v).map(|r| r.map(|()| V::Null)), _ => None }

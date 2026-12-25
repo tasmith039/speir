@@ -8,22 +8,23 @@ Elasticsearch has a public set of REST tests: requests, each with the answer to 
 
 | Area | Tests | Same answer | Refused, with a clear error | Other error |
 | --- | --- | --- | --- | --- |
-| Searching | 653 | 240 | 402 | 11 |
-| Counting (aggregations) | 641 | 413 | 222 | 6 |
-| Records | 188 | 80 | 95 | 13 |
-| Indexes, fields and aliases | 480 | 195 | 263 | 22 |
-| Analyzers and languages | 161 | 102 | 56 | 3 |
-| Synonym sets, scripts and pipelines | 77 | 57 | 17 | 3 |
-| Vectors | 469 | 366 | 101 | 2 |
-| **All** | **2,669** | **1,453 (54%)** | **1,156** | **60** |
+| Searching | 653 | 264 | 378 | 11 |
+| Counting (aggregations) | 641 | 470 | 165 | 6 |
+| Records | 390 | 161 | 193 | 36 |
+| Indexes, fields and aliases | 480 | 196 | 262 | 22 |
+| Analyzers, languages and synonyms | 226 | 163 | 57 | 6 |
+| Scripts and search templates | 613 | 275 | 253 | 85 |
+| Processors | 203 | 1 | 202 | 0 |
+| Vectors | 469 | 401 | 59 | 9 |
+| **All** | **3,675** | **1,931 (53%)** | **1,569** | **175** |
 
-**54% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 177 of them are refused for the storage mode they make their index with, which is for logs and metrics. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 1,285 of 1,311 and refuses the other 26, five of which Elasticsearch refuses too.
+**53% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 188 of them are refused for the storage mode they make their index with, which is for logs and metrics. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 1,808 of 1,830 and refuses the other 22, five of which Elasticsearch refuses too. (This page used to count 2,669 tests. The ones about scripts, runtime fields, processors, and changing in bulk have been added since.)
 
-The last column is differences that are known: 8 tests want a record not to be found with the wrong `routing` in an index of several shards, of which Speir has one. 4 delete indexes by a pattern, which Elasticsearch only allows with a setting that the tests turn on. 3 want an index to be made with synonyms it can't use, and then not to work. 2 expect words that are equally significant in another order, and 1 counts a record that was replaced as if it were still there. The others are errors with another wording, or numbers about the server. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
+The last column is differences that are known. In about half of them there is an error, as there should be, but worded another way: most of them are scripts that fail, for which the tests look for a line from Elasticsearch's log. 24 want a search to give up on a script after a second and say what it found until then. 8 tests want a record not to be found with the wrong `routing` in an index of several shards, of which Speir has one. 4 delete indexes by a pattern, which Elasticsearch only allows with a setting that the tests turn on. 3 want an index to be made with synonyms it can't use, and then not to work. 2 expect words that are equally significant in another order, and 1 counts a record that was replaced as if it were still there. The others are numbers about the server. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
 
 ## The steps
 
-The last column says how many of the refused tests stop at something from that step. Some of them stop again at the next thing they need, so it's the most that a step can add. (This page used to have a forecast from reading what each test uses. It said 2,042 for the last finished step, and there are 1,453.)
+The last column says how many of the refused tests stop at something from that step. Some of them stop again at the next thing they need, so it's the most that a step can add.
 
 | | Step | What it adds | Work | Tests |
 | --- | --- | --- | --- | --- |
@@ -35,31 +36,33 @@ The last column says how many of the refused tests stop at something from that s
 | ✓ | **More counting** | Percentiles, `composite`, `top_hits`, `nested`, `extended_stats`, `date_range`, `significant_terms`, time zones, and those that work on other buckets, such as `derivative` and `bucket_sort` | done | |
 | ✓ | **Maps, IP addresses and ranges** | `geo_point` and `geo_shape`, distances, boxes and shapes, `ip`, range fields, map grids | done | |
 | ✓ | **Vectors** | `dense_vector` (whole numbers, rounded to a byte, half a byte or a bit), `knn` as a search, a query and with a filter, `sparse_vector`, `rank_feature`, `pinned`, and combining several kinds of search with `rrf` and `linear` | done | |
-| | Today: **an ordinary app can switch without changes** | | | 1,453 (54%) |
-| 1 | **Scripts** (started) | The common part of Painless, for `script_score`, scripted updates and runtime fields. Search templates | 2 to 4 hours | about 130 |
-| 2 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 1 to 2 hours | 12 |
-| | **Everything that fits a small server** | | **3 to 6 hours** | |
+| ✓ | **Scripts** | Painless, for `script_score`, `script_fields`, scripted updates, aggregations, sorting and filters, runtime fields, stored scripts, and search templates | done | |
+| | Today: **an ordinary app can switch without changes** | | | 1,931 (53%) |
+| 1 | **Elasticsearch's own processors** | `set`, `rename`, `grok`, `date` and so on, through `PUT /_ingest/pipeline` | 2 to 4 hours | 197 |
+| | **Everything that fits a small server** | | **2 to 4 hours** | |
 
 The hours are for Claude Code, which [wrote Speir](README.md#built-with-ai), working on its own: writing the code, comparing it with a real Elasticsearch, and fixing what differs. They're based on what earlier parts took. Reviewing it and trying it with real apps comes on top.
 
-What's left is for apps that need that one thing. A single thing can be taken out of its step.
+What's left is for apps that need that one thing.
 
-Few tests wait for these two steps, but apps do use them. Of the 1,156 tests that are refused, this is what the others stop at first:
+Of the 1,569 tests that are refused, this is what the others stop at first:
 
 | What they ask for | Tests | |
 | --- | --- | --- |
-| Storage modes for logs and metrics, sorted indexes, data streams | 367 | [stays out](#what-stays-out) |
-| `doc_values` on `binary` and `text` fields | 122 | not planned yet |
-| Cluster settings, `_cat`, old templates (`_template`), `profile` | 116 | mostly stays out |
-| `nested` fields inside other `nested` fields | 55 | not planned yet |
-| Many small things, such as `match_only_text`, `hdr` percentiles, `explain` in `_analyze` and single index settings | about 350 | not planned yet |
+| Storage modes for logs and metrics, sorted indexes, data streams | 400 | [stays out](#what-stays-out) |
+| `doc_values` on `binary` fields, `fielddata` on `text` fields | 180 | not planned yet |
+| Cluster settings, `_cat`, old templates (`_template`), `profile` | 133 | mostly stays out |
+| Words and their statistics in scripts, and fields that a script fills when a record is saved | 128 | not planned yet |
+| `nested` fields inside other `nested` fields | 57 | not planned yet |
+| Part of an answer when a search runs out of time | 40 | not planned yet |
+| Many small things, such as `match_only_text`, `hdr` percentiles, `explain` in `_analyze` and single index settings | about 430 | not planned yet |
 
 Two of the steps cost more than the others. Vectors are large: a million of 384 numbers take 0.4 GB with each number rounded to a byte, and searching them quickly means that the system keeps that in memory (Speir's own memory hardly grows). Scripts run for every record they score. Both do nothing for an index that doesn't use them.
 
 ## What stays out
 
 - **More than one server**: shards, replicas, cluster settings, cross-cluster search. If one machine isn't enough, use Elasticsearch.
-- **Metrics and logs at scale**: data streams, rollover, lifecycle policies, time series mode. These and Elasticsearch's space-saving storage modes are what 367 of the refused tests ask for.
+- **Metrics and logs at scale**: data streams, rollover, lifecycle policies, time series mode. These and Elasticsearch's space-saving storage modes are what 400 of the refused tests ask for.
 - **Kibana**, ES|QL, SQL, EQL, machine learning, watches.
 - **Users and roles.** API keys can already limit [who sees what](README.md#who-sees-what), and your app knows its users.
 - **Snapshots to a repository.** Copying the data folder does the same. Doing that without stopping the server is on the list below.

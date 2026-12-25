@@ -1,4 +1,5 @@
 //! Scripts that are kept by a name, for requests to use: `/_scripts/{id}`.
+use super::templates::{Escape, Template};
 use crate::error::{EsError, Res};
 use crate::index::write_atomically;
 use serde_json::{Map, Value, json};
@@ -16,13 +17,19 @@ static ALL: RwLock<All> = RwLock::new(BTreeMap::new());
 fn file(root: &Path) -> PathBuf { root.join("_scripts.json") }
 pub fn load(root: &Path) -> Res<()> {
     let path = file(root);
-    let saved: Value = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_scripts.json] can't be read: {e}")))? } else { json!({}) };
+    let saved: Value = if path.exists() { crate::json::own(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_scripts.json] can't be read: {e}")))? } else { json!({}) };
     let one = |v: &Value| Some(Arc::new(Stored { lang: v["lang"].as_str()?.into(), source: v["source"].as_str()?.into(), options: v["options"].clone() }));
     *ALL.write().unwrap() = saved["scripts"].as_object().into_iter().flatten().filter_map(|(id, v)| Some((id.clone(), one(v)?))).collect();
     Ok(())
 }
 impl Stored {
     fn json(&self) -> Value { let mut v = json!({"lang": self.lang, "source": self.source}); if self.options.as_object().is_some_and(|o| !o.is_empty()) { v["options"] = self.options.clone() } v }
+    /// One in Mustache, ready to be filled in.
+    pub fn template(&self, id: &str) -> Res<Template> {
+        if self.lang != "mustache" { return Err(EsError::new(400, "script_exception", format!("compile error: the stored script [{id}] is in [{}], and a template is in [mustache]", self.lang))) }
+        let escape = self.options.get("content_type").and_then(Value::as_str).map_or(Ok(Escape::Json), Escape::named).map_err(|e| EsError::new(400, "general_script_exception", format!("Failed to compile stored script [{id}] using lang [mustache]")).with(json!({"caused_by": e.body()})))?;
+        Template::new(&self.source, escape)
+    }
     fn parse(body: &Value) -> Res<Stored> {
         let wrong = |why: &str| EsError::bad(why);
         let o = body.as_object().ok_or_else(|| wrong("must specify <script>"))?;
@@ -33,6 +40,7 @@ impl Stored {
         let source = match s.get("source") { Some(Value::String(t)) => t.clone(), Some(v @ Value::Object(_)) => v.to_string(), _ => return Err(wrong("must specify source for stored script")) };
         if source.is_empty() { return Err(wrong("source cannot be empty")) }
         match lang { "painless" | "mustache" => {} "expression" => return Err(EsError::unsupported("scripts in the language [expression]; use [painless]")), other => return Err(wrong(&format!("unable to put stored script with unsupported lang [{other}]"))) }
+        if let Some(o) = s.get("options").and_then(Value::as_object).filter(|o| o.keys().any(|k| k != "content_type")) { return Err(wrong(&format!("illegal compiler options [{}] specified", Value::Object(o.clone())))) }
         Ok(Stored { lang: lang.into(), source, options: s.get("options").cloned().unwrap_or(if s["source"].is_object() { json!({"content_type": "application/json;charset=utf-8"}) } else { json!({}) }) })
     }
 }
@@ -53,10 +61,14 @@ pub fn put(root: &Path, id: &str, body: &Value, context: Option<&str>) -> Res<()
     if id.contains('#') { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: id cannot contain '#' for stored script;")) }
     let s = Stored::parse(body)?;
     if s.source.len() > LONGEST { return Err(EsError::bad(format!("exceeded max allowed stored script size in bytes [{LONGEST}] with size [{}] for script [{id}]", s.source.len()))) }
-    if s.lang == "painless" {
-        if let Some(name) = context {
-            let Some(c) = super::Context::named(name) else { return Err(EsError::bad(format!("failed to parse/compile stored script [{id}]")).with(json!({"caused_by": {"type": "illegal_argument_exception", "reason": format!("Unknown context [{name}]")}}))) };
-            super::Script::of(&s.source, json!({}), c)?;
+    if let Some(name) = context {
+        let cant = |why: String| EsError::bad(format!("failed to parse/compile stored script [{id}]")).with(json!({"caused_by": {"type": "illegal_argument_exception", "reason": why}}));
+        match (name, super::Context::named(name)) {
+            ("template" | "ingest_template", _) if s.lang == "mustache" => drop(Template::new(&s.source, Escape::Json)?),
+            ("template" | "ingest_template", _) => return Err(EsError::unsupported("templates in Painless; use [mustache]")),
+            (_, None) => return Err(cant(format!("Unknown context [{name}]"))),
+            (_, Some(_)) if s.lang == "mustache" => return Err(cant(format!("mustache engine does not know how to handle context [{name}]"))),
+            (_, Some(c)) => drop(super::Script::of(&s.source, json!({}), c)?),
         }
     }
     change(root, id, Some(s))

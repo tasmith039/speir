@@ -1,5 +1,6 @@
 //! The methods of Java's classes, and those that Painless adds to them.
 use super::changes::{Going, all_of};
+use super::limits;
 use super::run::{Machine, cast};
 use super::time;
 use super::value::*;
@@ -22,12 +23,24 @@ pub struct Matching { p: Arc<Pattern>, name: String, text: Arc<str>, at: usize, 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Of { Any, Int, Long, Double }
 pub struct Stream { of: Of, all: Vec<V> }
+impl Stream { pub fn each(&self) -> &[V] { &self.all } pub fn all(self) -> Vec<V> { self.all } }
 #[derive(Clone)]
 pub enum Collector { List, Set, Into(V), Join(String, String, String), Count, Sum(Of, V), Average(V), Stats(Of, V), Best(V, bool), Map(V, V, Option<V>, Option<V>), Group(V, Option<V>, Box<Collector>), Parts(V, Box<Collector>), Of(V, Box<Collector>), Then(Box<Collector>, V), Reduce(Option<V>, Option<V>, V) }
+impl Collector { fn deep(&self) -> usize { let (mut n, mut c) = (0, self); while let Collector::Group(_, _, d) | Collector::Parts(_, d) | Collector::Of(_, d) | Collector::Then(d, _) = c { n += 1; c = d } n } }
 #[derive(Clone)]
 pub struct Stats { of: Of, n: i64, sum: f64, low: f64, high: f64 }
 impl Stats { pub fn text(&self) -> String { format!("{}SummaryStatistics", match self.of { Of::Int => "Int", Of::Long => "Long", _ => "Double" }) } }
 
+/// What one more in a list takes.
+const EACH: usize = std::mem::size_of::<V>();
+/// Whether one of them is equal to this.
+fn among(all: &[V], v: &V) -> bool { for w in all { if !limits::going() { return false } if w.equals(v) { return true } } false }
+/// All of them as one text.
+fn joined(all: &[V], by: &str) -> Run<String> {
+    let mut out = String::new();
+    for (i, v) in all.iter().enumerate() { limits::room(by.len())?; if i > 0 { out.push_str(by) } match v { V::Str(s) => { limits::room(s.len())?; out.push_str(s) } v => out.push_str(&v.to_string()) } }
+    Ok(out)
+}
 fn missing<T>(v: &V, name: &str, n: usize) -> Run<T> { if super::methods::find(v.class(), name, n).is_some() { return super::value::unsupported(format!("the method [{name}] of [{}] in scripts", v.class())) } argument(format!("dynamic method [{}, {name}/{n}] not found", v.class())) }
 fn outside<T>(i: i64, n: usize) -> Run<T> { thrown("IndexOutOfBoundsException", format!("Index {i} out of bounds for length {n}")) }
 use super::methods::capital;
@@ -75,7 +88,7 @@ pub fn set_item(of: &V, i: &V, v: V) -> Run<()> {
     match of {
         V::Null => nothing("[]"),
         V::Map(d) => d.write(i.clone(), v).map(|_| ()),
-        V::List(l) => { l.own()?; let at = place(i, l)?; let v = match &l.of { Some(ty) => cast(v, ty, false)?, None => v }; l.all.borrow_mut()[at] = v; Ok(()) }
+        V::List(l) => { l.own()?; let at = place(i, l)?; let v = match &l.of { Some(ty) => cast(v, ty, false)?, None => v }; limits::put_in(l, &v); l.all.borrow_mut()[at] = v; Ok(()) }
         v => argument(format!("Attempting to address a non-array-like type [{}] as an array.", v.class())),
     }
 }
@@ -162,6 +175,7 @@ fn double_of(s: &str) -> Run<f64> { crate::geo::java_double(s).ok_or(()).or_else
 
 /// A static method.
 pub fn fixed(m: &Machine, class: &str, name: &str, args: Vec<V>) -> Run<V> {
+    limits::step()?;
     let a = |i: usize| &args[i];
     let order = |o: Ordering| V::Int(match o { Ordering::Less => -1, Ordering::Equal => 0, Ordering::Greater => 1 });
     let fun = |f: Fun| Ok(V::obj(Obj::Fun(f)));
@@ -235,7 +249,7 @@ pub fn fixed(m: &Machine, class: &str, name: &str, args: Vec<V>) -> Run<V> {
             }
         }
         ("String", "valueOf" | "copyValueOf") => V::text(if let V::List(l) = a(0) && l.of == Some(Ty::Char) { l.all.borrow().iter().map(V::to_string).collect() } else { a(0).to_string() }),
-        ("String", "join") => V::text(a(1).items()?.iter().map(V::to_string).collect::<Vec<_>>().join(&a(0).str()?)),
+        ("String", "join") => V::text(joined(&a(1).items()?, &a(0).str()?)?),
         ("String", _) => { let from = args.len() - 2; V::text(format(&a(from).str()?, &a(from + 1).items()?)?) }
         ("System", "currentTimeMillis") => V::Long(now()), ("System", _) => V::Long(now() * 1_000_000),
         ("Objects", _) => match name { "equals" => V::Bool(a(0).equals(a(1))), "hashCode" => V::Int(a(0).hash()), "hash" => V::Int(a(0).hash()), "isNull" => V::Bool(a(0).is_null()), "nonNull" => V::Bool(!a(0).is_null()), "requireNonNull" => if a(0).is_null() { return thrown("NullPointerException", args.get(1).map_or_else(|| "null".into(), V::to_string)) } else { a(0).clone() }, "compare" => if a(0).is(a(1)) { V::Int(0) } else { m.call(a(2), vec![a(0).clone(), a(1).clone()])? }, _ => V::text(if a(0).is_null() && args.len() > 1 { a(1).to_string() } else { a(0).to_string() }) },
@@ -251,9 +265,9 @@ pub fn fixed(m: &Machine, class: &str, name: &str, args: Vec<V>) -> Run<V> {
             "reverseOrder" => return fun(Fun::Turned(args.first().cloned())),
             "addAll" => { let mut any = false; for v in a(1).items()? { any |= method(m, a(0), "add", vec![v])?.bool()? } V::Bool(any) }
             "swap" => { let l = writable(a(0))?; let (i, j) = (place(a(1), l)?, place(a(2), l)?); l.all.borrow_mut().swap(i, j); V::Null }
-            "nCopies" => { let n = a(0).int()?; if n < 0 { return argument(format!("List length = {n}")) } List::fixed(vec![a(1).clone(); (n as usize).min(1_000_000)]) }
-            "disjoint" => { let b = a(1).items()?; V::Bool(!a(0).items()?.iter().any(|v| b.iter().any(|w| v.equals(w)))) }
-            "fill" => { writable(a(0))?.all.borrow_mut().fill(a(1).clone()); V::Null }
+            "nCopies" => { let n = a(0).int()?; if n < 0 { return argument(format!("List length = {n}")) } limits::room(n as usize * EACH)?; List::fixed(vec![a(1).clone(); n as usize]) }
+            "disjoint" => { let b = a(1).items()?; V::Bool(!a(0).items()?.iter().any(|v| among(&b, v))) }
+            "fill" => { writable(a(0))?; if let V::List(l) = a(0) { limits::put_in(l, a(1)); let n = l.all.borrow().len(); let _was = l.all.replace(vec![a(1).clone(); n]); } V::Null }
             "rotate" => { let l = writable(a(0))?; let (n, by) = (l.all.borrow().len(), a(1).int()?); if n > 0 { l.all.borrow_mut().rotate_right(by.rem_euclid(n as i32) as usize) } V::Null }
             _ => {
                 let (all, mut low, mut high) = (a(0).items()?, 0i32, 0i32);
@@ -275,15 +289,15 @@ pub fn fixed(m: &Machine, class: &str, name: &str, args: Vec<V>) -> Run<V> {
                 "of" => match a(0) { V::List(l) if l.of.is_some() => a(0).items()?, v => vec![v.clone()] },
                 "concat" => { let mut all = taken(a(0))?.all; all.extend(taken(a(1))?.all); all }
                 _ => {
-                    let (from, to) = (a(0).long()?, a(1).long()? + i64::from(name == "rangeClosed"));
-                    if to - from > 10_000_000 { return thrown("OutOfMemoryError", "a range that's too large") }
+                    let (from, to) = (a(0).long()?, a(1).long()?.saturating_add(i64::from(name == "rangeClosed")));
+                    limits::room(usize::try_from(to.saturating_sub(from)).unwrap_or(0).saturating_mul(EACH))?;
                     (from..to).map(|n| if of == Of::Int { V::Int(n as i32) } else { V::Long(n) }).collect()
                 }
             };
             stream(of, all)
         }
         ("Collectors", _) => {
-            let down = |i: usize| -> Run<Box<Collector>> { match a(i) { V::Obj(o) if let Obj::Collector(c) = &**o => Ok(Box::new(c.clone())), v => v.wrong("java.util.stream.Collector") } };
+            let down = |i: usize| -> Run<Box<Collector>> { match a(i) { V::Obj(o) if let Obj::Collector(c) = &**o => { if c.deep() > 100 { return thrown("StackOverflowError", "collectors that are too deep in each other") } Ok(Box::new(c.clone())) } v => v.wrong("java.util.stream.Collector") } };
             let f = |i: usize| a(i).clone();
             let of = if name.ends_with("Int") { Of::Int } else if name.ends_with("Long") { Of::Long } else { Of::Double };
             V::obj(Obj::Collector(match name {
@@ -362,6 +376,7 @@ fn format(how: &str, args: &[V]) -> Run<String> {
         let flags: String = spec.chars().take_while(|c| "-+ 0,(#".contains(*c)).collect();
         let (width, digits) = spec[flags.len()..].split_once('.').map_or((&spec[flags.len()..], None), |(w, d)| (w, d.parse::<usize>().ok()));
         let width = width.parse::<usize>().unwrap_or(0);
+        limits::room(width.saturating_add(digits.unwrap_or(0)).saturating_mul(4))?;
         if kind == 'n' { out.push('\n'); continue }
         let has = |c: char| flags.contains(c);
         let mut text = if kind == '%' { "%".into() } else {
@@ -450,7 +465,7 @@ fn collect(m: &Machine, c: &Collector, all: Vec<V>) -> Run<V> {
     Ok(match c {
         Collector::List => List::new(all), Collector::Set => Dict::set(Order::Hash, all),
         Collector::Into(f) => { let to = m.call(f, vec![])?; for v in all { method(m, &to, "add", vec![v])?; } to }
-        Collector::Join(sep, start, end) => V::text(format!("{start}{}{end}", all.iter().map(V::to_string).collect::<Vec<_>>().join(sep))),
+        Collector::Join(sep, start, end) => V::text(format!("{start}{}{end}", joined(&all, sep)?)),
         Collector::Count => V::Long(all.len() as i64), Collector::Sum(of, f) => added(*of, &each(f, all)?)?,
         Collector::Average(f) => { let n = all.len(); V::Double(if n == 0 { 0.0 } else { added(Of::Double, &each(f, all)?)?.double()? / n as f64 }) }
         Collector::Stats(of, f) => V::obj(Obj::Stats(stats(*of, &each(f, all)?)?)), Collector::Best(by, most) => V::obj(Obj::Optional(best(m, all, Some(by), *most)?)),
@@ -531,6 +546,7 @@ fn found(s: &str, at: Option<usize>) -> V { V::Int(at.map_or(-1, |i| units(&s[..
 
 /// Call a method of something.
 pub fn method(m: &Machine, on: &V, name: &str, args: Vec<V>) -> Run<V> {
+    limits::steps(match on { V::Str(s) => s.len() / 4096, V::List(l) => l.all.borrow().len() / 64, V::Map(d) | V::Set(d) => d.all.borrow().len() / 64, _ => 0 })?;
     match on {
         V::Null => return nothing(name),
         V::Obj(o) if let Obj::Thing(t) = &**o => {
@@ -559,21 +575,23 @@ fn on_text(m: &Machine, s: &Arc<str>, name: &str, args: &[V]) -> Run<Option<V>> 
     Ok(Some(match (name, args.len()) {
         ("length", 0) => V::Int(units(s) as i32), ("isEmpty", 0) => V::Bool(s.is_empty()), ("charAt", 1) => V::Char(unit(s, int(0)?)?), ("trim", 0) => V::text(s.trim_matches(|c: char| c <= ' ')),
         ("contains", 1) => V::Bool(s.contains(&*t(0)?)), ("startsWith", 1) => V::Bool(s.starts_with(&*t(0)?)), ("endsWith", 1) => V::Bool(s.ends_with(&*t(0)?)), ("startsWith", 2) => { let from = int(1)?; V::Bool(from >= 0 && from as usize <= units(s) && s[byte(s, from as usize)..].starts_with(&*t(0)?)) }
-        ("toLowerCase", 0 | 1) => V::text(s.to_lowercase()), ("toUpperCase", 0 | 1) => V::text(s.to_uppercase()), ("concat", 1) => V::text(format!("{s}{}", t(0)?)), ("equalsIgnoreCase", 1) => V::Bool(matches!(&args[0], V::Str(o) if s.to_lowercase() == o.to_lowercase())), ("contentEquals", 1) => V::Bool(**s == *t(0)?),
+        ("toLowerCase", 0 | 1) => V::text(s.to_lowercase()), ("toUpperCase", 0 | 1) => V::text(s.to_uppercase()), ("concat", 1) => { let more = t(0)?; limits::room((s.len() + more.len()) * 2)?; V::text(format!("{s}{more}")) }, ("equalsIgnoreCase", 1) => V::Bool(matches!(&args[0], V::Str(o) if s.to_lowercase() == o.to_lowercase())), ("contentEquals", 1) => V::Bool(**s == *t(0)?),
         ("indexOf", 1) => found(s, s.find(&*t(0)?)), ("indexOf", 2) => { let from = byte(s, (int(1)?.max(0) as usize).min(units(s))); found(s, s[from..].find(&*t(0)?).map(|i| i + from)) }
         ("lastIndexOf", 1) => found(s, s.rfind(&*t(0)?)), ("lastIndexOf", 2) => { let (what, from) = (t(0)?, int(1)?); if from < 0 { V::Int(-1) } else { let end = byte(s, (from as usize + units(&what)).min(units(s))); found(s, s[..end].rfind(&*what)) } }
         ("substring", 1) => { let (from, n) = (int(0)?, units(s) as i32); if from < 0 || from > n { return thrown("StringIndexOutOfBoundsException", format!("Range [{from}, {n}) out of bounds for length {n}")) } V::text(part(s, from, n)?) }
         ("substring" | "subSequence", 2) => { let (from, to, n) = (int(0)?, int(1)?, units(s) as i32); if from < 0 || to > n || from > to { return thrown("StringIndexOutOfBoundsException", format!("Range [{from}, {to}) out of bounds for length {n}")) } V::text(part(s, from, to)?) }
-        ("replace", 2) => V::text(s.replace(&*t(0)?, &t(1)?)),
+        ("replace", 2) => { let (from, to) = (t(0)?, t(1)?); limits::room(s.len().saturating_add(s.matches(&*from).count().saturating_mul(to.len())))?; V::text(s.replace(&*from, &to)) }
         ("compareTo", 1) => { let o = t(0)?; V::Int(s.encode_utf16().zip(o.encode_utf16()).find(|(a, b)| a != b).map_or(units(s) as i32 - units(&o) as i32, |(a, b)| i32::from(a) - i32::from(b))) }
         ("compareToIgnoreCase", 1) => { let (a, b) = (s.to_uppercase().to_lowercase(), t(0)?.to_uppercase().to_lowercase()); V::Int(a.encode_utf16().zip(b.encode_utf16()).find(|(a, b)| a != b).map_or(units(&a) as i32 - units(&b) as i32, |(a, b)| i32::from(a) - i32::from(b))) }
         ("splitOnToken", 1 | 2) => {
             let (by, most) = (t(0)?, if args.len() > 1 { int(1)? } else { -1 });
             if by.is_empty() { return argument("the token to split on can't be empty") }
+            limits::room(s.matches(&*by).count() * EACH * 2)?;
             let mut all: Vec<V> = if most > 0 { s.splitn(most as usize, &*by).map(V::text).collect() } else { s.split(&*by).map(V::text).collect() };
             if all.is_empty() { all.push(V::text("")) }
             List::array(Ty::Class("String"), all)
         }
+        ("toCharArray" | "chars" | "codePoints", 0) if limits::room(s.len() * EACH).is_err() => return thrown("OutOfMemoryError", "a text that's too long to take apart"),
         ("toCharArray", 0) => List::array(Ty::Char, s.encode_utf16().map(V::Char).collect()), ("chars", 0) => stream(Of::Int, s.encode_utf16().map(|c| V::Int(i32::from(c))).collect()), ("codePoints", 0) => stream(Of::Int, s.chars().map(|c| V::Int(c as i32)).collect()),
         ("codePointAt", 1) => { let i = int(0)?; unit(s, i)?; V::Int(s[byte(s, i as usize)..].chars().next().map_or(0, |c| c as i32)) } ("codePointCount", 2) => V::Int(part(s, int(0)?, int(1)?)?.chars().count() as i32),
         ("sha1", 0) => V::text(hex(&sha1::Sha1::digest(s.as_bytes()))), ("sha256", 0) => V::text(hex(&sha2::Sha256::digest(s.as_bytes()))),
@@ -604,7 +622,7 @@ fn on_many(m: &Machine, on: &V, name: &str, args: &[V]) -> Run<Option<V>> {
     let f = |v: V| m.call(&args[0], vec![v]);
     let all = || on.items();
     Ok(Some(match (name, args.len()) {
-        ("size", 0) => V::Int(all()?.len() as i32), ("isEmpty", 0) => V::Bool(all()?.is_empty()), ("contains", 1) => V::Bool(all()?.iter().any(|v| args[0].equals(v))), ("containsAll", 1) => { let all = all()?; V::Bool(args[0].items()?.iter().all(|v| all.iter().any(|w| v.equals(w)))) }
+        ("size", 0) => V::Int(all()?.len() as i32), ("isEmpty", 0) => V::Bool(all()?.is_empty()), ("contains", 1) => V::Bool(all()?.iter().any(|v| args[0].equals(v))), ("containsAll", 1) => { let all = all()?; V::Bool(args[0].items()?.iter().all(|v| among(&all, v))) }
         ("stream", 0) => stream(Of::Any, all()?), ("iterator" | "listIterator", 0) => V::obj(Obj::Iter(RefCell::new(Going::over(on)?))), ("toArray", 0 | 1) => List::array(Ty::Def, all()?),
         ("forEach", 1) if matches!(on, V::List(_)) => { all_of(on, f)?; V::Null }
         ("forEach" | "each", 1) => { let mut all = Going::over(on)?; while all.more() { f(all.next()?)?; } if name == "each" { on.clone() } else { V::Null } }
@@ -618,7 +636,7 @@ fn on_many(m: &Machine, on: &V, name: &str, args: &[V]) -> Run<Option<V>> {
         ("findResults", 1) => { let mut out = vec![]; for v in all()? { let r = f(v)?; if !r.is_null() { out.push(r) } } List::new(out) }
         ("split", 1) => { let (mut yes, mut no) = (vec![], vec![]); for v in all()? { if f(v.clone())?.bool()? { yes.push(v) } else { no.push(v) } } List::new(vec![List::new(yes), List::new(no)]) }
         ("groupBy", 1) => { let d = Dict::of(Order::Linked); for v in all()? { let k = f(v.clone())?; match d.get(&k) { Some(V::List(l)) => l.all.borrow_mut().push(v), _ => { d.put(k, List::new(vec![v])); } } } V::Map(Rc::new(d)) }
-        ("join", 1) => V::text(all()?.iter().map(V::to_string).collect::<Vec<_>>().join(&args[0].str()?)),
+        ("join", 1) => V::text(joined(&all()?, &args[0].str()?)?),
         ("sum", 0 | 1) => { let mut sum = 0.0; for v in all()? { sum += if args.is_empty() { v } else { f(v)? }.double()? } V::Double(sum) }
         ("asList", 0) if matches!(on, V::List(_)) => on.clone(), ("asList", 0) => List::new(all()?), ("asCollection", 0) => on.clone(),
         _ => return Ok(None),
@@ -660,17 +678,18 @@ fn on_list(m: &Machine, on: &V, l: &Rc<List>, name: &str, args: &[V]) -> Run<Opt
         _ => return on_many(m, on, name, args),
     }))
 }
+fn put_all(l: &Rc<List>, more: &[V]) -> Run<()> { limits::room(more.len() * EACH)?; for v in more { limits::put_in(l, v) } Ok(()) }
 fn change_list(m: &Machine, on: &V, l: &Rc<List>, name: &str, args: &[V]) -> Run<Option<V>> {
     let n = l.all.borrow().len();
     let at = |i: usize, end: usize| -> Run<usize> { let v = cast(args[i].clone(), &Ty::Int, false)?.int()?; if v < 0 || v as usize >= end { outside(v.into(), n) } else { Ok(v as usize) } };
     Ok(Some(match (name, args.len()) {
-        ("add", 1) => { l.all.borrow_mut().push(args[0].clone()); V::Bool(true) } ("add", 2) => { let i = args[0].int()?; if i < 0 || i as usize > n { return thrown("IndexOutOfBoundsException", format!("Index: {i}, Size: {n}")) } l.all.borrow_mut().insert(i as usize, args[1].clone()); V::Null }
-        ("addAll", 1) => { let more = args[0].items()?; let any = !more.is_empty(); l.all.borrow_mut().extend(more); V::Bool(any) } ("addAll", 2) => { let (i, more) = (at(0, n + 1)?, args[1].items()?); let any = !more.is_empty(); l.all.borrow_mut().splice(i..i, more); V::Bool(any) }
-        ("set", 2) => { let i = at(0, n)?; std::mem::replace(&mut l.all.borrow_mut()[i], args[1].clone()) }
+        ("add", 1) => { limits::put_in(l, &args[0]); l.all.borrow_mut().push(args[0].clone()); V::Bool(true) } ("add", 2) => { let i = args[0].int()?; if i < 0 || i as usize > n { return thrown("IndexOutOfBoundsException", format!("Index: {i}, Size: {n}")) } limits::put_in(l, &args[1]); l.all.borrow_mut().insert(i as usize, args[1].clone()); V::Null }
+        ("addAll", 1) => { let more = args[0].items()?; let any = !more.is_empty(); put_all(l, &more)?; l.all.borrow_mut().extend(more); V::Bool(any) } ("addAll", 2) => { let (i, more) = (at(0, n + 1)?, args[1].items()?); let any = !more.is_empty(); put_all(l, &more)?; l.all.borrow_mut().splice(i..i, more); V::Bool(any) }
+        ("set", 2) => { let i = at(0, n)?; limits::put_in(l, &args[1]); std::mem::replace(&mut l.all.borrow_mut()[i], args[1].clone()) }
         ("remove", 1) => { let i = at(0, n)?; l.all.borrow_mut().remove(i) } ("clear", 0) => { l.all.borrow_mut().clear(); V::Null }
-        ("removeIf", 1) => { let mut left = vec![]; for v in on.items()? { if !m.call(&args[0], vec![v.clone()])?.bool()? { left.push(v) } } let any = left.len() < n; *l.all.borrow_mut() = left; V::Bool(any) }
-        ("removeAll" | "retainAll", 1) => { let those = args[0].items()?; l.all.borrow_mut().retain(|v| those.iter().any(|w| w.equals(v)) == (name == "retainAll")); V::Bool(l.all.borrow().len() < n) }
-        ("sort", 1) => { sort(m, on, Some(&args[0]).filter(|v| !v.is_null()))?; V::Null } ("replaceAll", 1) => { let all = on.items()?.into_iter().map(|v| m.call(&args[0], vec![v])).collect::<Run<_>>()?; *l.all.borrow_mut() = all; V::Null }
+        ("removeIf", 1) => { let mut left = vec![]; for v in on.items()? { if !m.call(&args[0], vec![v.clone()])?.bool()? { left.push(v) } } let any = left.len() < n; let _was = l.all.replace(left); V::Bool(any) }
+        ("removeAll" | "retainAll", 1) => { let those = args[0].items()?; let left = on.items()?.into_iter().filter(|v| among(&those, v) == (name == "retainAll")).collect(); let _was = l.all.replace(left); V::Bool(l.all.borrow().len() < n) }
+        ("sort", 1) => { sort(m, on, Some(&args[0]).filter(|v| !v.is_null()))?; V::Null } ("replaceAll", 1) => { let all = on.items()?.into_iter().map(|v| m.call(&args[0], vec![v])).collect::<Run<Vec<V>>>()?; put_all(l, &all)?; let _was = l.all.replace(all); V::Null }
         _ => return Ok(None),
     }))
 }
@@ -678,11 +697,11 @@ fn on_set(m: &Machine, on: &V, d: &Rc<Dict>, name: &str, args: &[V]) -> Run<Opti
     if d.fixed && ["add", "addAll", "remove", "clear", "removeIf", "removeAll", "retainAll"].contains(&name) || d.view.is_some() && ["add", "addAll"].contains(&name) { return thrown("UnsupportedOperationException", "null") }
     let n = d.len();
     Ok(Some(match (name, args.len()) {
-        ("add", 1) => { if d.order == Order::Sorted && let Some(k) = d.keys().first() { compare(&args[0], k)?; } let new = !d.has(&args[0]); if new { d.put(args[0].clone(), V::Null); } V::Bool(new) }
-        ("addAll", 1) => { for v in args[0].items()? { if !d.has(&v) { d.put(v, V::Null); } } V::Bool(d.len() > n) }
+        ("add", 1) => { if d.order == Order::Sorted && let Some(k) = d.keys().first() { compare(&args[0], k)?; } let new = !d.has(&args[0]); if new { limits::put_in_map(d, &args[0]); d.put(args[0].clone(), V::Null); } V::Bool(new) }
+        ("addAll", 1) => { for v in args[0].items()? { limits::step()?; if !d.has(&v) { limits::put_in_map(d, &v); d.put(v, V::Null); } } V::Bool(d.len() > n) }
         ("remove", 1) => V::Bool(d.take(&args[0])?.is_some()), ("contains", 1) => V::Bool(d.has(&args[0])), ("size", 0) => V::Int(n as i32), ("clear", 0) => { d.clear()?; V::Null }
         ("removeIf", 1) => { for v in d.keys() { if m.call(&args[0], vec![v.clone()])?.bool()? { d.take(&v)?; } } V::Bool(d.len() < n) }
-        ("removeAll" | "retainAll", 1) => { let those = args[0].items()?; for v in d.keys() { if those.iter().any(|w| w.equals(&v)) != (name == "retainAll") { d.take(&v)?; } } V::Bool(d.len() < n) }
+        ("removeAll" | "retainAll", 1) => { let those = args[0].items()?; for v in d.keys() { if among(&those, &v) != (name == "retainAll") { d.take(&v)?; } } V::Bool(d.len() < n) }
         ("first" | "last", 0) if d.order == Order::Sorted => { let k = d.keys(); if name == "first" { k.first() } else { k.last() }.cloned().ok_or(()).or_else(|()| thrown("NoSuchElementException", "null"))? }
         ("clone", 0) => V::Set(Dict::filled(d.order, d.pairs())),
         _ => return on_many(m, on, name, args),
@@ -735,7 +754,7 @@ fn on_object(m: &Machine, on: &V, o: &Rc<Obj>, name: &str, args: &[V]) -> Run<Op
             match (name, args.len()) {
                 ("append", 1) => { b.borrow_mut().push_str(&args[0].to_string()); on.clone() } ("length", 0) => V::Int(len), ("reverse", 0) => { let s = b.borrow().chars().rev().collect(); b.replace(s); on.clone() }
                 ("insert", 2) => { let at = int(0)?; if at < 0 || at > len { return thrown("StringIndexOutOfBoundsException", format!("offset {at}, length {len}")) } let i = byte(&b.borrow(), at as usize); b.borrow_mut().insert_str(i, &args[1].to_string()); on.clone() }
-                ("setLength", 1) => { let n = int(0)?.max(0) as usize; let i = byte(&b.borrow(), n); if n as i32 <= len { b.borrow_mut().truncate(i) } else { b.borrow_mut().push_str(&"\0".repeat(n - len as usize)) } V::Null }
+                ("setLength", 1) => { let n = int(0)?.max(0) as usize; let i = byte(&b.borrow(), n); if n as i32 <= len { b.borrow_mut().truncate(i) } else { limits::room(n)?; b.borrow_mut().push_str(&"\0".repeat(n - len as usize)) } V::Null }
                 ("deleteCharAt", 1) => { let at = int(0)?; if at < 0 || at >= len { return thrown("StringIndexOutOfBoundsException", format!("index {at},length {len}")) } let i = byte(&b.borrow(), at as usize); b.borrow_mut().remove(i); on.clone() }
                 ("delete", 2) | ("replace", 3) => { let (from, to) = (int(0)?, int(1)?.min(len)); if from < 0 || from > len || from > to { return thrown("StringIndexOutOfBoundsException", format!("start {from}, end {to}, length {len}")) } let (i, j) = (byte(&b.borrow(), from as usize), byte(&b.borrow(), to as usize)); let with = args.get(2).map_or_else(String::new, V::to_string); b.borrow_mut().replace_range(i..j, &with); on.clone() }
                 ("setCharAt", 2) => { let at = int(0)?; unit(&b.borrow(), at)?; let i = byte(&b.borrow(), at as usize); let n = b.borrow()[i..].chars().next().map_or(0, char::len_utf8); b.borrow_mut().replace_range(i..i + n, &args[1].to_string()); V::Null }
@@ -749,7 +768,7 @@ fn on_object(m: &Machine, on: &V, o: &Rc<Obj>, name: &str, args: &[V]) -> Run<Op
             ("split" | "splitAsStream", 1 | 2) => {
                 let (s, most) = (args[0].str()?, if args.len() > 1 { int(1)? } else { 0 });
                 let (mut all, mut end, mut from): (Vec<V>, _, _) = (vec![], 0, 0);
-                while let Some(g) = p.groups_from(&s, from) { let (a, b) = g[0].unwrap_or_default(); if most > 0 && all.len() as i32 == most - 1 { break } from = if a == b { b + s[b..].chars().next().map_or(1, char::len_utf8) } else { b }; if b == 0 || a == b && a >= s.len() { continue } all.push(V::text(&s[end..a])); end = b }
+                while let Some(g) = p.groups_from(&s, from) { limits::step()?; let (a, b) = g[0].unwrap_or_default(); if most > 0 && all.len() as i32 == most - 1 { break } from = if a == b { b + s[b..].chars().next().map_or(1, char::len_utf8) } else { b }; if b == 0 || a == b && a >= s.len() { continue } all.push(V::text(&s[end..a])); end = b }
                 all.push(V::text(&s[end..]));
                 // Empty ones at the end are left out, unless a number of them was asked for.
                 if most == 0 { while all.len() > 1 && matches!(all.last(), Some(V::Str(s)) if s.is_empty()) { all.pop(); } }
@@ -771,7 +790,7 @@ fn on_object(m: &Machine, on: &V, o: &Rc<Obj>, name: &str, args: &[V]) -> Run<Op
                 ("replaceAll" | "replaceFirst", 1) => {
                     let with = Replacement::new(&args[0].str()?, &c.p).or_else(|e| argument(e.reason))?;
                     let (mut out, mut end, mut done) = (String::new(), 0, false);
-                    c.p.each(&c.text, |g| { if done && name == "replaceFirst" { return } let all = g.get(0).expect("the whole match"); out.push_str(&c.text[end..all.start()]); with.write(g, &mut out); end = all.end(); done = true });
+                    c.p.each(&c.text, |g| { if done && name == "replaceFirst" || !limits::fits(with.size(g)) { return } let all = g.get(0).expect("the whole match"); out.push_str(&c.text[end..all.start()]); with.write(g, &mut out); end = all.end(); done = true });
                     out.push_str(&c.text[end..]);
                     V::text(out)
                 }

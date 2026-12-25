@@ -1,14 +1,16 @@
 //! What scripts work with: Java's values, which are compared, written and kept in order the way Java does it.
 use super::changes::{Going, Rules};
+use super::limits::{self, Down};
 use super::library::{Fun, Matching, Stream};
 use super::time::Time;
 use crate::analysis::java::Pattern;
 use crate::geo::Point;
 use crate::numbers::{java_number, java_single};
 use indexmap::IndexMap;
+use indexmap::map::raw_entry_v1::RawEntryApiV1;
 use serde_json::{Map, Number, Value};
 use std::cell::{Cell, RefCell};
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -50,6 +52,8 @@ pub trait Thing {
     fn whole(&self) -> Option<i64> { None }
     /// What it is in an answer, if it isn't a list.
     fn json(&self) -> Option<Value> { None }
+    /// Something that leads on to other things.
+    fn holds(&self) -> Option<V> { None }
     fn text(&self) -> String { self.class().rsplit('.').next().unwrap_or_default().into() }
 }
 pub enum Obj {
@@ -61,10 +65,11 @@ pub enum Obj {
 
 /// A value as the key of a map, or in a set: equal to another as Java's `equals` says.
 #[derive(Clone)]
-pub struct Key(pub V);
-impl PartialEq for Key { fn eq(&self, o: &Key) -> bool { self.0.equals(&o.0) } }
+pub struct Key(pub V, /** As Java does, what it was when it was put in. */ i32);
+impl Key { pub fn new(v: V) -> Key { let hash = v.hash(); Key(v, hash) } }
+impl PartialEq for Key { fn eq(&self, o: &Key) -> bool { self.1 == o.1 && (self.0.is(&o.0) || self.0.equals(&o.0)) } }
 impl Eq for Key {}
-impl Hash for Key { fn hash<H: Hasher>(&self, h: &mut H) { h.write_i32(self.0.hash()) } }
+impl Hash for Key { fn hash<H: Hasher>(&self, h: &mut H) { h.write_i32(self.1) } }
 
 impl List {
     fn made(all: Vec<V>, of: Option<super::Ty>, fixed: bool, part: Option<(V, u32)>) -> V { V::List(Rc::new(List { all: RefCell::new(all), of, fixed, changes: Cell::new(0), part })) }
@@ -76,18 +81,18 @@ impl List {
 impl Dict {
     pub fn of(order: Order) -> Dict { Dict { all: Default::default(), order, fixed: false, room: Cell::new(16), changes: Cell::new(0), view: None, rules: None } }
     /// Its keys or its entries, as a set.
-    pub fn view(self: &Rc<Dict>, entries: bool) -> V { let d = Dict { view: Some(View { of: self.clone(), entries, seen: Cell::new(self.changes().wrapping_sub(1)) }), ..Dict::of(Order::Linked) }; d.live(); V::Set(Rc::new(d)) }
+    pub fn view(self: &Rc<Dict>, entries: bool) -> V { let mut d = Dict::of(Order::Linked); d.view = Some(View { of: self.clone(), entries, seen: Cell::new(self.changes().wrapping_sub(1)) }); d.live(); V::Set(Rc::new(d)) }
     pub fn changes(&self) -> u32 { self.view.as_ref().map_or(self.changes.get(), |v| v.of.changes()) }
     fn change(&self) { self.changes.set(self.changes.get().wrapping_add(1)) }
     /// The keys of a map are always those that it has now.
     fn live(&self) {
         let Some(v) = self.view.as_ref().filter(|v| v.seen.get() != v.of.changes()) else { return };
         v.seen.set(v.of.changes());
-        let now = v.of.pairs().into_iter().map(|(k, x)| (Key(if v.entries { V::obj(Obj::Entry(k, RefCell::new(x), Some(v.of.clone()))) } else { k }), V::Null)).collect();
+        let now = v.of.pairs().into_iter().map(|(k, x)| (Key::new(if v.entries { V::obj(Obj::Entry(k, RefCell::new(x), Some(v.of.clone()))) } else { k }), V::Null)).collect();
         *self.all.borrow_mut() = now;
     }
     pub fn empty(&self) { self.all.borrow_mut().clear(); self.change() }
-    pub fn filled(order: Order, all: impl IntoIterator<Item = (V, V)>) -> Rc<Dict> { let d = Dict::of(order); for (k, v) in all { d.put(k, v); } Rc::new(d) }
+    pub fn filled(order: Order, all: impl IntoIterator<Item = (V, V)>) -> Rc<Dict> { let d = Dict::of(order); for (k, v) in all { if !limits::fits(0) { break } d.put(k, v); } Rc::new(d) }
     pub fn fixed(order: Order, all: impl IntoIterator<Item = (V, V)>) -> Rc<Dict> { let mut d = Dict::of(order); d.fixed = true; for (k, v) in all { d.put(k, v); } Rc::new(d) }
     /// As `new HashMap(all)` makes room.
     pub fn sized(order: Order, all: Vec<(V, V)>) -> Rc<Dict> {
@@ -98,28 +103,31 @@ impl Dict {
     }
     pub fn set(order: Order, all: impl IntoIterator<Item = V>) -> V { V::Set(Dict::filled(order, all.into_iter().map(|k| (k, V::Null)))) }
     pub fn put(&self, k: V, v: V) -> Option<V> {
+        let k = Key::new(k);
+        // Looked for first, as what's compared with it may be this map.
+        let at = self.all.borrow().get_index_of(&k);
         let mut all = self.all.borrow_mut();
         let before = all.len();
-        let old = all.insert(Key(k), v);
+        let old = match at { Some(i) => all.get_index_mut(i).map(|(_, old)| std::mem::replace(old, v)), None => { let mut h = all.hasher().build_hasher(); k.hash(&mut h); if let indexmap::map::raw_entry_v1::RawEntryMut::Vacant(e) = all.raw_entry_mut_v1().from_hash(h.finish(), |_| false) { e.insert(k, v); } None } };
         while all.len() * 4 > self.room.get() * 3 { self.room.set(self.room.get() * 2) }
         if before != all.len() { self.change() }
         old
     }
-    pub fn get(&self, k: &V) -> Option<V> { self.live(); self.all.borrow().get(&Key(k.clone())).cloned() }
+    pub fn get(&self, k: &V) -> Option<V> { self.live(); self.all.borrow().get(&Key::new(k.clone())).cloned() }
     pub fn named(&self, k: &str) -> Option<V> { self.get(&V::text(k)) }
-    pub fn has(&self, k: &V) -> bool { self.live(); self.all.borrow().contains_key(&Key(k.clone())) }
-    pub fn remove(&self, k: &V) -> Option<V> { let old = self.all.borrow_mut().shift_remove(&Key(k.clone())); if old.is_some() { self.change() } old }
+    pub fn has(&self, k: &V) -> bool { self.live(); self.all.borrow().contains_key(&Key::new(k.clone())) }
+    pub fn remove(&self, k: &V) -> Option<V> { let at = self.all.borrow().get_index_of(&Key::new(k.clone())); let old = at.and_then(|i| self.all.borrow_mut().shift_remove_index(i)).map(|p| p.1); if old.is_some() { self.change() } old }
     pub fn len(&self) -> usize { self.live(); self.all.borrow().len() }
     /// What's in it, in the order Java goes through it.
     pub fn pairs(&self) -> Vec<(V, V)> {
         self.live();
-        let mut all: Vec<(V, V)> = self.all.borrow().iter().map(|(k, v)| (k.0.clone(), v.clone())).collect();
+        let mut all: Vec<(Key, V)> = self.all.borrow().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         match self.order {
             Order::Linked => {}
-            Order::Hash => { let room = self.room.get() as u32 - 1; all.sort_by_key(|(k, _)| { let h = k.hash() as u32; (h ^ (h >> 16)) & room }) }
-            Order::Sorted => all.sort_by(|a, b| compare(&a.0, &b.0).unwrap_or(std::cmp::Ordering::Equal)),
+            Order::Hash => { let room = self.room.get() as u32 - 1; all.sort_by_key(|(k, _)| { let h = k.1 as u32; (h ^ (h >> 16)) & room }) }
+            Order::Sorted => all.sort_by(|a, b| compare(&a.0.0, &b.0.0).unwrap_or(std::cmp::Ordering::Equal)),
         }
-        all
+        all.into_iter().map(|(k, v)| (k.0, v)).collect()
     }
     pub fn keys(&self) -> Vec<V> { self.pairs().into_iter().map(|p| p.0).collect() }
 }
@@ -167,17 +175,18 @@ impl V {
     // ---- as Java's objects ------------------------------------------------------------------------------------------
     /// `a.equals(b)`: an int is never equal to a long.
     pub fn equals(&self, o: &V) -> bool {
+        let down = |f: &dyn Fn() -> bool| Down::new().is_some_and(|_down| f());
         match (self, o) {
             (V::Null, V::Null) => true,
             (V::Bool(a), V::Bool(b)) => a == b, (V::Byte(a), V::Byte(b)) => a == b, (V::Short(a), V::Short(b)) => a == b, (V::Char(a), V::Char(b)) => a == b, (V::Int(a), V::Int(b)) => a == b, (V::Long(a), V::Long(b)) => a == b,
             (V::Float(a), V::Float(b)) => a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(), (V::Double(a), V::Double(b)) => a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(), (V::Str(a), V::Str(b)) => a == b,
-            (V::List(a), V::List(b)) => Rc::ptr_eq(a, b) || a.of.is_none() && b.of.is_none() && { let (a, b) = (a.all.borrow(), b.all.borrow()); a.len() == b.len() && a.iter().zip(&*b).all(|(a, b)| a.equals(b)) },
-            (V::Map(a), V::Map(b)) => Rc::ptr_eq(a, b) || a.len() == b.len() && a.all.borrow().iter().all(|(k, v)| b.all.borrow().get(k).is_some_and(|w| v.equals(w))),
-            (V::Set(a), V::Set(b)) => Rc::ptr_eq(a, b) || a.len() == b.len() && a.all.borrow().keys().all(|k| b.all.borrow().contains_key(k)),
-            (V::Obj(a), V::Obj(b)) => Rc::ptr_eq(a, b) || match (&**a, &**b) {
+            (V::List(a), V::List(b)) => Rc::ptr_eq(a, b) || a.of.is_none() && b.of.is_none() && down(&|| { let (a, b) = (a.all.borrow(), b.all.borrow()); a.len() == b.len() && a.iter().zip(&*b).all(|(a, b)| a.equals(b)) }),
+            (V::Map(a), V::Map(b)) => Rc::ptr_eq(a, b) || a.len() == b.len() && down(&|| a.all.borrow().iter().all(|(k, v)| b.all.borrow().get(k).is_some_and(|w| v.equals(w)))),
+            (V::Set(a), V::Set(b)) => Rc::ptr_eq(a, b) || a.len() == b.len() && down(&|| a.all.borrow().keys().all(|k| b.all.borrow().contains_key(k))),
+            (V::Obj(a), V::Obj(b)) => Rc::ptr_eq(a, b) || down(&|| match (&**a, &**b) {
                 (Obj::Time(a), Obj::Time(b)) => a.equals(b), (Obj::Big(a), Obj::Big(b)) => a == b, (Obj::Optional(a), Obj::Optional(b)) => match (a, b) { (Some(a), Some(b)) => a.equals(b), (None, None) => true, _ => false },
                 (Obj::Point(a), Obj::Point(b)) => a.lat == b.lat && a.lon == b.lon, (Obj::Entry(k, v, _), Obj::Entry(l, w, _)) => k.equals(l) && v.borrow().equals(&w.borrow()), _ => false,
-            },
+            }),
             (V::Obj(a), b @ V::List(_)) | (b @ V::List(_), V::Obj(a)) => if let Obj::Thing(t) = &**a && let Some(Ok(all)) = t.items() { List::new(all).equals(b) } else { false },
             _ => false,
         }
@@ -188,11 +197,12 @@ impl V {
     }
     pub fn hash(&self) -> i32 {
         let long = |n: i64| (n ^ (n as u64 >> 32) as i64) as i32;
+        let _down = if self.holds() { let down = Down::new(); if down.is_none() { return 0 } down } else { None };
         match self {
             V::Null => 0, V::Bool(b) => if *b { 1231 } else { 1237 }, V::Byte(n) => i32::from(*n), V::Short(n) => i32::from(*n), V::Char(n) => i32::from(*n), V::Int(n) => *n, V::Long(n) => long(*n),
             V::Float(n) => if n.is_nan() { 0x7fc0_0000 } else { n.to_bits() as i32 }, V::Double(n) => long(if n.is_nan() { 0x7ff8 << 48 } else { n.to_bits() as i64 }), V::Str(s) => crate::score::java_hash(s),
             V::List(l) => l.all.borrow().iter().fold(1i32, |h, v| h.wrapping_mul(31).wrapping_add(v.hash())),
-            V::Map(m) => m.all.borrow().iter().fold(0i32, |h, (k, v)| h.wrapping_add(k.0.hash() ^ v.hash())),
+            V::Map(m) => m.all.borrow().iter().fold(0i32, |h, (k, v)| h.wrapping_add(k.1 ^ v.hash())),
             V::Set(m) => m.all.borrow().keys().fold(0i32, |h, k| h.wrapping_add(k.0.hash())),
             V::Obj(o) => match &**o { Obj::Entry(k, v, _) => k.hash() ^ v.borrow().hash(), Obj::Time(t) => crate::score::java_hash(&t.text()), Obj::Big(n) => long(*n as i64), Obj::Optional(v) => v.as_ref().map_or(0, V::hash), o => std::ptr::from_ref(o).addr() as i32 },
         }
@@ -200,7 +210,7 @@ impl V {
     /// What `for` goes through, or a stream is made of.
     pub fn items(&self) -> Run<Vec<V>> {
         match self {
-            V::List(l) => { l.whole()?; Ok(l.all.borrow().clone()) }
+            V::List(l) => { l.whole()?; limits::room(l.all.borrow().len() * std::mem::size_of::<V>())?; Ok(l.all.borrow().clone()) }
             V::Set(m) => Ok(m.keys()),
             V::Obj(o) if let Obj::Thing(t) = &**o && let Some(all) = t.items().or_else(|| t.loops()) => all,
             V::Obj(o) if let Obj::Iter(all) = &**o => { let (mut all, mut out) = (all.borrow_mut(), vec![]); while all.more() { out.push(all.next()?) } Ok(out) }
@@ -221,6 +231,7 @@ impl V {
     }
     /// What this is in an answer, or in a record.
     pub fn json(&self) -> Run<Value> {
+        let _down = if self.holds() { let down = Down::new(); if down.is_none() { return argument("Iterable object is self-referencing itself, or has too many things inside each other") } down } else { None };
         let float = |n: f64| match Number::from_f64(n) { Some(n) => Value::Number(n), None => Value::String(java_number(n)) };
         Ok(match self {
             V::Null => Value::Null, V::Bool(b) => Value::Bool(*b), V::Char(_) => Value::String(self.to_string()), V::Str(s) => Value::String(s.to_string()),
@@ -244,16 +255,17 @@ impl std::fmt::Display for V {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let list = |f: &mut std::fmt::Formatter<'_>, all: &[V], me: &V| {
             f.write_str("[")?;
-            for (i, v) in all.iter().enumerate() { if i > 0 { f.write_str(", ")? } if v.is(me) { f.write_str("(this Collection)")? } else { write!(f, "{v}")? } }
+            for (i, v) in all.iter().enumerate() { if !limits::fits(0) { break } if i > 0 { f.write_str(", ")? } if v.is(me) { f.write_str("(this Collection)")? } else { write!(f, "{v}")? } }
             f.write_str("]")
         };
+        let _down = if self.holds() { let down = Down::new(); if down.is_none() { return f.write_str("...") } down } else { None };
         match self {
             V::Null => f.write_str("null"), V::Bool(b) => write!(f, "{b}"), V::Byte(n) => write!(f, "{n}"), V::Short(n) => write!(f, "{n}"), V::Int(n) => write!(f, "{n}"), V::Long(n) => write!(f, "{n}"),
             V::Char(c) => f.write_str(&String::from_utf16_lossy(&[*c])), V::Float(n) => f.write_str(&java_single(*n)), V::Double(n) => f.write_str(&java_number(*n)), V::Str(s) => f.write_str(s),
             V::List(l) if l.of.is_some() => write!(f, "{}@{:x}", super::Ty::Array(Box::new(l.of.clone().expect("just looked"))).code(), Rc::as_ptr(l).addr() as u32),
             V::List(l) => list(f, &l.all.borrow(), self),
             V::Set(m) => list(f, &m.keys(), self),
-            V::Map(m) => { f.write_str("{")?; for (i, (k, v)) in m.pairs().iter().enumerate() { if i > 0 { f.write_str(", ")? } if v.is(self) { write!(f, "{k}=(this Map)")? } else { write!(f, "{k}={v}")? } } f.write_str("}") }
+            V::Map(m) => { f.write_str("{")?; for (i, (k, v)) in m.pairs().iter().enumerate() { if !limits::fits(0) { break } if i > 0 { f.write_str(", ")? } if v.is(self) { write!(f, "{k}=(this Map)")? } else { write!(f, "{k}={v}")? } } f.write_str("}") }
             V::Obj(o) => match &**o {
                 Obj::Builder(s) => f.write_str(&s.borrow()), Obj::Term(s) => f.write_str(s), Obj::Pattern(_, s) => f.write_str(s), Obj::Entry(k, v, _) => write!(f, "{k}={}", v.borrow()), Obj::Optional(None) => f.write_str("Optional.empty"), Obj::Optional(Some(v)) => write!(f, "Optional[{v}]"),
                 Obj::Time(t) => f.write_str(&t.text()), Obj::Point(p) => write!(f, "{}, {}", java_number(p.lat), java_number(p.lon)), Obj::Big(n) => write!(f, "{n}"), Obj::Error(e) => write!(f, "{}: {}", super::full_name(e.class), e.why),

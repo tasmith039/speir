@@ -78,6 +78,8 @@ pub fn time(name: &str, v: &str) -> Res<Duration> {
     let bad = |why: &str| EsError::bad(format!("failed to parse setting [{name}] with value [{v}] as a time value: {why}"));
     let s = v.trim().to_lowercase();
     if s == "0" || s == "-1" { return Ok(Duration::ZERO) }
+    // A capital M would be months.
+    if v.ends_with('M') { return Err(bad("unit is missing or unrecognized")) }
     let (number, unit) = s.split_at(s.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(s.len()));
     let nanos: u64 = match unit { "nanos" => 1, "micros" => 1000, "ms" => 1_000_000, "s" => 1_000_000_000, "m" => 60_000_000_000, "h" => 3_600_000_000_000, "d" => 86_400_000_000_000, _ => return Err(bad("unit is missing or unrecognized")) };
     if number.trim().parse::<i64>().is_err() && number.trim().parse::<f64>().is_ok() { return Err(EsError::bad(format!("failed to parse [{v}], fractional time values are not supported"))) }

@@ -39,6 +39,13 @@ pub struct Given<'a> { pub names: &'a [(&'a str, Ty)], pub calls: &'a [(&'a str,
 
 /// Read a script for a certain use, or say what's wrong with it, and where.
 pub fn program(text: &str, given: &Given) -> Result<Program, (Thrown, Option<usize>)> {
+    if text.len() < 1000 { return made(text, given) }
+    // How deep it goes is only known once it's read, and a long one could need more of the stack than there is.
+    std::thread::scope(|s| match std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, || made(text, given)) { Ok(t) => t.join().unwrap_or_else(|_| Err((Thrown { class: "UnsupportedError", why: "Speir can't read this script".into() }, None))), Err(_) => made(text, given) })
+}
+/// How deep expressions can be in each other.
+const DEEPEST: usize = 1000;
+fn made(text: &str, given: &Given) -> Result<Program, (Thrown, Option<usize>)> {
     let script = read::read(text).map_err(|(t, at)| (t, Some(at)))?;
     let mut l = Lower { own: HashMap::new(), done: vec![], given, scopes: vec![], uses: Default::default(), deep: 0, wrong: None };
     lowered(&mut l, text, script).map_err(|t| (t, l.wrong))
@@ -236,6 +243,8 @@ impl Lower<'_> {
     fn all(&mut self, xs: &[X]) -> Run<Vec<E>> { xs.iter().map(|x| { let (e, ty) = self.x(x)?; if ty == Ty::Void { return thrown("ClassCastException", "Cannot cast from [void] to [def].") } Ok(e) }).collect() }
     fn x(&mut self, x: &X) -> Run<(E, Ty)> {
         self.deep += 1;
+        // Something like [a + b + c + …] is as deep as it's long.
+        if self.deep > DEEPEST { return thrown("IllegalArgumentException", "the script is nested too deeply") }
         let out = self.x_in(x);
         if out.is_err() { self.wrong.get_or_insert(x.at); }
         self.deep -= 1;
@@ -291,7 +300,7 @@ impl Lower<'_> {
                 let (args, out) = match &ty {
                     Ty::Def => (self.all(args)?, Ty::Def),
                     ty => {
-                        let Some(m) = (if let Ty::Class(c) = ty { super::methods::find(c, name, args.len()) } else { None }) else { return argument(format!("member method [{}, {name}/{}] not found", ty.name(), args.len())) };
+                        let Some(m) = (if let Ty::Class(c) = &boxed(ty) { super::methods::find(c, name, args.len()) } else { None }) else { return argument(format!("member method [{}, {name}/{}] not found", ty.name(), args.len())) };
                         (args.iter().zip(&m.takes).map(|(x, to)| self.to(x, to, How::Passed)).collect::<Run<_>>()?, m.gives.clone())
                     }
                 };
@@ -303,7 +312,7 @@ impl Lower<'_> {
                 if let Some((i, ty, takes)) = self.own.get(&(name.clone(), n)).cloned() { return Ok((E::Own(i, args.iter().zip(&takes).map(|(x, to)| self.to(x, to, How::Passed)).collect::<Run<_>>()?), ty)) }
                 let Some(f) = self.given.calls.iter().find(|f| f.0 == name && f.1.len() == n) else { return argument(format!("Unknown call [{name}] with [{n}] arguments.")) };
                 let args = args.iter().zip(f.1).map(|(x, to)| self.to(x, to, How::Passed)).collect::<Run<_>>()?;
-                (E::Host(f.0.into(), args), if name == "emit" { Ty::Void } else if ["$", "field", "metadata"].contains(&name.as_str()) { Ty::Def } else { Ty::Double })
+                (E::Host(f.0.into(), args), if name == "emit" { Ty::Void } else if ["$", "field", "metadata"].contains(&name.as_str()) { Ty::Def } else if name == "parse" { Ty::Long } else { Ty::Double })
             }
             Is::New(class, args) => {
                 let class = named(class)?;
@@ -420,6 +429,8 @@ impl Lower<'_> {
 }
 /// The type that a class like [Integer] is for.
 fn plain(t: &Ty) -> Ty { match t { Ty::Class("Integer") => Ty::Int, Ty::Class("Long") => Ty::Long, Ty::Class("Double") => Ty::Double, Ty::Class("Float") => Ty::Float, Ty::Class("Short") => Ty::Short, Ty::Class("Byte") => Ty::Byte, Ty::Class("Character") => Ty::Char, Ty::Class("Boolean") => Ty::Bool, t => t.clone() } }
+/// The other way around: the class that has the methods of a plain value.
+fn boxed(t: &Ty) -> Ty { match t { Ty::Int => Ty::Class("Integer"), Ty::Long => Ty::Class("Long"), Ty::Double => Ty::Class("Double"), Ty::Float => Ty::Class("Float"), Ty::Short => Ty::Class("Short"), Ty::Byte => Ty::Class("Byte"), Ty::Char => Ty::Class("Character"), Ty::Bool => Ty::Class("Boolean"), t => t.clone() } }
 /// The kind of list or map that a class is, for what its methods give.
 fn kin(t: &Ty) -> Ty { match t { Ty::Class("ArrayList" | "LinkedList") => Ty::Class("List"), Ty::Class("HashMap" | "TreeMap" | "LinkedHashMap" | "SortedMap") => Ty::Class("Map"), t => t.clone() } }
 /// The type of one of two values, when nothing says what's needed.

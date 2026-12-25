@@ -1,6 +1,6 @@
 //! `script_fields`: what scripts make of each hit.
 use super::records::Records;
-use super::{Context, Runner, Script, shown};
+use super::{Context, Runner, Script, forgivable, shown};
 use crate::error::{EsError, Res, token};
 use crate::index::Index;
 use crate::mapping::Mapping;
@@ -39,7 +39,7 @@ impl<'a> Working<'a> {
         let open = self.open.entry(at.segment_ord).or_insert_with(|| { let records = Records::new(self.index, self.mapping, self.searcher, at.segment_ord, self.path); self.of.iter().map(|w| Runner::new(&w.script, Some(records.clone()))).collect() });
         let mut out = Map::new();
         for (w, r) in self.of.iter().zip(open) {
-            match r.on(at.doc_id, object, 0.0, &[]).and_then(|v| shown(&v)) { Ok(v) if v.is_empty() => {} Ok(v) => { out.insert(w.name.clone(), json!(v)); } Err(_) if w.lenient => {} Err(e) => return Err(e) }
+            match r.on(at.doc_id, object, 0.0, &[]).and_then(|v| shown(&v)) { Ok(v) if v.is_empty() => {} Ok(v) => { out.insert(w.name.clone(), json!(v)); } Err(e) if w.lenient && forgivable(&e) => {} Err(e) => return Err(e) }
         }
         if let Some(Value::Object(f)) = hit.get("fields") { out.extend(f.clone()) }
         if !out.is_empty() { hit["fields"] = Value::Object(out) }

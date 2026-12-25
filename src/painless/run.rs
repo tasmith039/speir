@@ -1,5 +1,6 @@
 //! Running a script that has been read.
 use super::changes::Going;
+use super::limits::{self, Turn};
 use super::library::{self, Fun};
 use super::lower::{D, E, K, Place, Program};
 use super::read::Op;
@@ -8,26 +9,37 @@ use super::{Ty, is_a, short};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// How many times a script can go around its loops, as in Elasticsearch.
-const MOST: u32 = 1_000_000;
-const DEEPEST: u32 = 150;
+/// How often functions can call each other before they return.
+const DEEPEST: u32 = 4000;
 
 /// What a script can call that isn't part of the language.
 pub trait Host { fn call(&self, name: &str, _args: &[V]) -> Run<V> { argument(format!("Unknown call [{name}]")) } }
 
+/// How many times a function can go around its loops, where Elasticsearch counts them. (Not going through a list.)
+const LOOPS: u32 = 1_000_000;
+
 enum Next { On, Break, Again, Give(V) }
-pub struct Machine<'a> { pub program: &'a Program, pub host: &'a dyn Host, left: Cell<u32>, deep: Cell<u32> }
+pub struct Machine<'a> { pub program: &'a Program, pub host: &'a dyn Host, deep: Cell<u32>, /** Where the stack ends. */ floor: Cell<usize>, /** How often the function that's running can still go around its loops, where that's counted. */ left: Option<Cell<u32>> }
 
 impl<'a> Machine<'a> {
-    pub fn new(program: &'a Program, host: &'a dyn Host) -> Self { Machine { program, host, left: Cell::new(MOST), deep: Cell::new(0) } }
+    pub fn new(program: &'a Program, host: &'a dyn Host, counted: bool) -> Self { Machine { program, host, deep: Cell::new(0), floor: Cell::new(0), left: counted.then(|| Cell::new(LOOPS)) } }
+    fn around(&self) -> Run<()> {
+        limits::step()?;
+        if let Some(left) = &self.left { left.set(left.get() - 1); if left.get() == 0 { left.set(1); return thrown("PainlessError", "The maximum number of statements that can be executed in a loop has been reached.") } }
+        Ok(())
+    }
     /// Run it with these for the names it was read with.
     pub fn run(&self, names: &[V]) -> Run<V> {
+        let turn = Turn::start();
+        self.floor.set(limits::floor());
+        limits::settle(&turn, self.begin(names), names)
+    }
+    fn begin(&self, names: &[V]) -> Run<V> {
         let mut vars = Vec::with_capacity(self.program.main.slots);
         vars.extend_from_slice(names);
         vars.resize(self.program.main.slots.max(names.len()), V::Null);
         Ok(match self.all(&self.program.main.body, &mut vars)? { Next::Give(v) => v, _ => match self.program.main.gives { Some(Ty::Double) => V::Double(0.0), Some(Ty::Bool) => V::Bool(false), _ => V::Null } })
     }
-    fn around(&self) -> Run<()> { let n = self.left.get(); if n == 0 { return thrown("PainlessError", "The maximum number of statements that can be executed in a loop has been reached.") } self.left.set(n - 1); Ok(()) }
     fn own(&self, i: usize, args: Vec<V>, kept: &[(usize, V)]) -> Run<V> {
         let f = &self.program.functions[i];
         if args.len() != f.takes.len() { return argument(format!("Incorrect number of parameters for a function: {} in place of {}", args.len(), f.takes.len())) }
@@ -37,12 +49,16 @@ impl<'a> Machine<'a> {
         for (v, ty) in args.into_iter().zip(&f.takes) { vars.push(cast(v, ty, false)?) }
         vars.resize(f.slots, V::Null);
         for (at, v) in kept { vars[*at] = v.clone() }
+        let left = self.left.as_ref().map(|l| l.replace(LOOPS));
         let out = self.all(&f.body, &mut vars);
+        if let (Some(l), Some(n)) = (&self.left, left) { l.set(n) }
         self.deep.set(self.deep.get() - 1);
         Ok(match out? { Next::Give(v) => v, _ => V::Null })
     }
     /// Call something that was passed on as a function.
     pub fn call(&self, f: &V, args: Vec<V>) -> Run<V> {
+        limits::step()?;
+        limits::above(self.floor.get())?;
         let V::Obj(o) = f else { return if f.is_null() { nothing("a function") } else { f.wrong("a function") } };
         match &**o {
             Obj::Fun(Fun::Own(i, kept)) => self.own(*i, args, kept),
@@ -64,13 +80,14 @@ impl<'a> Machine<'a> {
         Ok(Next::On)
     }
     fn one(&self, d: &D, vars: &mut Vec<V>) -> Run<Next> {
+        limits::step()?;
         match d {
             D::Do(e) => { self.x(e, vars)?; }
             D::Return(None) => return Ok(Next::Give(V::Null)),
             D::Return(Some(e)) => return Ok(Next::Give(self.x(e, vars)?)),
             D::If(test, a, b) => return self.all(if self.x(test, vars)?.bool()? { a } else { b }, vars),
             D::While(test, body) => while self.x(test, vars)?.bool()? { self.around()?; match self.all(body, vars)? { Next::Break => break, Next::Give(v) => return Ok(Next::Give(v)), _ => {} } },
-            D::Until(body, test) => loop { self.around()?; match self.all(body, vars)? { Next::Break => break, Next::Give(v) => return Ok(Next::Give(v)), _ => {} } if !self.x(test, vars)?.bool()? { break } },
+            D::Until(body, test) => loop { match self.all(body, vars)? { Next::Break => break, Next::Give(v) => return Ok(Next::Give(v)), _ => {} } if !self.x(test, vars)?.bool()? { break } self.around()?; },
             D::For(first, test, step, body) => {
                 self.all(first, vars)?;
                 while test.as_ref().map_or(Ok(true), |t| self.x(t, vars)?.bool())? {
@@ -83,7 +100,7 @@ impl<'a> Machine<'a> {
                 let of = self.x(of, vars)?;
                 let mut going = Going::over(&of)?;
                 while going.more() {
-                    self.around()?;
+                    limits::step()?;
                     vars[*slot] = cast(going.next()?, ty, false)?;
                     match self.all(body, vars)? { Next::Break => break, Next::Give(v) => return Ok(Next::Give(v)), _ => {} }
                 }
@@ -102,6 +119,7 @@ impl<'a> Machine<'a> {
 
     fn args(&self, all: &[E], vars: &mut Vec<V>) -> Run<Vec<V>> { all.iter().map(|e| self.x(e, vars)).collect() }
     fn x(&self, e: &E, vars: &mut Vec<V>) -> Run<V> {
+        limits::above(self.floor.get())?;
         Ok(match e {
             E::Const(k) => k.value(),
             E::Local(i) => vars[*i].clone(),
@@ -162,7 +180,7 @@ impl<'a> Machine<'a> {
 fn array(ty: &Ty, sizes: &[i32], more: usize) -> Run<V> {
     let Some((n, rest)) = sizes.split_first() else { return Ok(V::Null) };
     if *n < 0 { return thrown("NegativeArraySizeException", n.to_string()) }
-    if *n > 10_000_000 { return thrown("OutOfMemoryError", "an array that's too large") }
+    limits::room(*n as usize * std::mem::size_of::<V>())?;
     let of = (0..rest.len() + more).fold(ty.clone(), |t, _| Ty::Array(Box::new(t)));
     let all = if rest.is_empty() { let none = if more > 0 { V::Null } else { match ty { Ty::Bool => V::Bool(false), Ty::Byte => V::Byte(0), Ty::Short => V::Short(0), Ty::Char => V::Char(0), Ty::Int => V::Int(0), Ty::Long => V::Long(0), Ty::Float => V::Float(0.0), Ty::Double => V::Double(0.0), _ => V::Null } }; vec![none; *n as usize] } else { (0..*n).map(|_| array(ty, rest, more)).collect::<Run<_>>()? };
     Ok(List::array(of, all))
@@ -244,6 +262,7 @@ pub fn two(op: Op, a: &V, b: &V) -> Run<V> {
             let Obj::Pattern(p, _) = &**p else { return cant() };
             return Ok(V::Bool(if op == Op::Find { p.has(&text) } else { p.all(&text) }))
         }
+        Op::Add if let (V::Str(a), V::Str(b)) = (a, b) => { limits::room((a.len() + b.len()) * 2)?; return Ok(V::Str(format!("{a}{b}").into())) }
         Op::Add if matches!(a, V::Str(_)) || matches!(b, V::Str(_)) => return Ok(V::Str(format!("{a}{b}").into())),
         Op::Shl | Op::Shr | Op::Ushr => {
             if !matches!(V::widths(a, b), Some(0 | 1)) { return if a.is_null() || b.is_null() { nothing(op.text()) } else { cant() } }

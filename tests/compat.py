@@ -47,7 +47,8 @@ def sources(r): return [h.get('_source') for h in r['hits']['hits']]
 def ordered(r): return [[h['_id'], h['sort']] for h in r['hits']['hits']]
 def whole(r):
     """Everything in the answer except what depends on the server."""
-    if isinstance(r, dict): return {k: whole(v) for k, v in r.items() if k not in ('took', '_shards', '_index', 'terminated_early', '_scroll_id', 'pit_id')}
+    # (Elasticsearch lists the names of queries in one order today and in another tomorrow.)
+    if isinstance(r, dict): return {k: sorted(v) if k == 'matched_queries' and isinstance(v, list) else whole(v) for k, v in r.items() if k not in ('took', '_shards', '_index', 'terminated_early', '_scroll_id', 'pit_id')}
     return [whole(v) for v in r] if isinstance(r, list) else r
 def aggs(r): return r['aggregations']
 def written(r): return {k: r.get(k) for k in ('_id', '_version', 'result')}
@@ -1065,7 +1066,89 @@ for i in (3, 4): case(f'rides: in asked-{i}', 'GET', f'/asked-{i}/_count', None,
 case('scripts: null instanceof def', 'POST', '/_scripts/painless/_execute', {'script': {'source': 'def v = null; return [v instanceof def, v instanceof Object, null instanceof def]'}}, lambda r: r['result'])
 
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near rides rides-2 dates asked asked-2 asked-3 asked-4 sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type'.split()
+# Templates: searches with parts to fill in.
+T = '/_render/template'
+def filled(name, source, path=T, **params): case(f'templates: {name}', 'POST', path, {'source': source, 'params': params}, lambda r: r['template_output'])
+def inside_text(t): return '{"aggs": {"a": {"filter": {"match_all": {}}, "meta": {"x": "' + t + '"}}}}'
+stuff = {'a': 1, 's': 'a "b" \\ é\n<c>&', 'l': [1, 2.5, 'x', None, [3], {'k': 1e-7}], 'none': [], 'o': {'k': 'v', 'n': {'m': 5}, 'z': None}, 'no': False, 'yes': True, 'zero': 0, 'os': [{'n': 1, 'k': [1, 2]}, {'n': 2, 'k': []}], 'q': 'a b&c=/?+', 'x.y': 7}
+for name, t in {'values': '{{a}} {{ s }} {{o.k}} {{o.n.m}} {{l.0}} {{l.size}} {{os.1.n}} {{x.y}} {{nope}}{{o.z}}{{l.9}}', 'without escaping': '{{{a}}} {{&q}}', 'a list and a map': '{{l}} {{o}} {{none}}', 'a list': '{{#os}}{{n}}{{a}}{{#k}}{{.}}{{/k}}{{^k}}none{{/k}};{{/os}}',
+                'what counts as nothing': ''.join('{{#%s}}%s{{/%s}}{{^%s}}not %s{{/%s}} ' % ((n,) * 6) for n in ('a', 's', 'none', 'o', 'no', 'yes', 'zero', 'nope', 'o.z')), 'JSON in it': '{{#o}}{{#n}}{{m}}{{a}}{{/n}}{{/o}}', 'join': "{{#join}}os.0.k{{/join}} {{#join delimiter=' or '}}os.0.k{{/join delimiter=' or '}} {{#join}}nope{{/join}} {{#join}}a{{/join}}",
+                'url': '{{#url}}{{q}} {{s}}{{/url}}', 'other marks': '{{=<% %>=}}<%a%>{{a}}<%={{ }}=%>{{a}}', 'comments': 'a{{! no }}b', 'braces': '{ {a} }} {{{{a}}}}', 'join of nothing': '{{#join}}l{{/join}}'}.items(): filled(name, inside_text(t), **stuff)
+for name, t in {'toJson': '{"terms": {"n": {{#toJson}}os.0.k{{/toJson}}}}', 'toJson of a number': '{"term": {"n": {{#toJson}}a{{/toJson}}}}', 'toJson of nothing': '{"term": {"n": {{#toJson}}nope{{/toJson}}}}', 'one part or another': '{"{{#yes}}match_all{{/yes}}{{^yes}}match_none{{/yes}}": {}}'}.items(): filled(name, '{"query": ' + t + '}', **stuff)
+for name, t in {'not closed': '{{#a}}', 'closed twice': '{{/a}}', 'another closed': '{{#a}}{{/b}}', 'cut off': '{{a', 'empty': '{{}}', 'a part of its own': '{{> x}}', 'three for two': '{{{a}}', 'marks of one': '{{=<<=}}', 'not JSON': '{"query": ', 'a name twice': '{"size": 1, "size": 2}', 'a number': '3', 'not a search': '{"nope": 1}', 'an unknown query': '{"query": {"nope": {}}}', 'no text': ''}.items(): filled(name, t, a=1)
+for name, b in {'an object': {'source': {'query': {'match': {'city': '{{c}}'}}, 'size': '{{n}}{{^n}}10{{/n}}'}, 'params': {'c': 'Oslo'}}, 'no params': {'source': '{"size": 1}'}, 'null for params': {'source': '{}', 'params': None}, 'a list of params': {'source': '{}', 'params': []}, 'neither': {'params': {}}, 'an unknown id': {'id': 'compat-nope'}, 'the last one counts': {'id': 'compat-nope', 'source': '{"size": 3}'}, 'an id after it': {'source': '{"size": 3}', 'id': 'compat-nope'}, 'the old name': {'inline': '{"size": 4}'}, 'something unknown': {'source': '{}', 'lang': 'mustache'}, 'a number for a source': {'source': 3}}.items(): case(f'templates: asked with {name}', 'POST', T, b, lambda r: r['template_output'])
+S = '/_scripts/compat-city'
+for name, path, script in (('put', S, {'lang': 'mustache', 'source': {'query': {'term': {'city': '{{c}}'}}, 'sort': ['n'], 'size': '{{n}}{{^n}}3{{/n}}'}}), ('plain text', S + '-plain', {'lang': 'mustache', 'source': '{"query": {"term": {"city": "{{c}}"}}}', 'options': {'content_type': 'text/plain'}}), ('another option', S + '-x', {'lang': 'mustache', 'source': '{}', 'options': {'x': 'y'}}), ('broken, as a script', S + '-broken', {'lang': 'mustache', 'source': '{{#a}}'}), ('broken, as a template', S + '-x/template', {'lang': 'mustache', 'source': '{{#a}}'}), ('for a score', S + '-x/score', {'lang': 'mustache', 'source': '{}'})): case(f'templates: {name}', 'PUT', path, {'script': script}, whole)
+case('templates: shown', 'GET', S, None, whole); case('templates: kept, filled in', 'POST', T, {'id': 'compat-city', 'params': {'c': 'a"b'}}, whole); case('templates: kept, by its path', 'POST', T + '/compat-city', {'params': {'c': 'Rome'}, 'id': 'compat-nope'}, whole)
+case('templates: kept as plain text', 'POST', T, {'id': 'compat-city-plain', 'params': {'c': 'a'}}, whole); case('templates: kept as plain text, not escaped', 'POST', T, {'id': 'compat-city-plain', 'params': {'c': 'a"b'}}, whole); case('templates: kept and broken', 'POST', T, {'id': 'compat-city-broken'}, whole); case('templates: no script', 'POST', f'{R}/_search', {'query': {'script': {'script': {'lang': 'mustache', 'source': '1'}}}}, whole)
+def fill(name, body, more='', get=whole): case(f'templates: search, {name}', 'POST', f'{R}/_search/template{more}', body, get)
+in_oslo = {'id': 'compat-city', 'params': {'c': 'Oslo'}}
+cheap = {'source': '{"query": {"range": {"fare": {"lt": {{most}}}}}, "sort": ["n"], "_source": ["n"], "aggs": {"c": {"terms": {"field": "city"}}} {{#some}}, "size": {{some}}{{/some}} }', 'params': {'most': 20, 'some': 4}}
+fill('kept', in_oslo); fill('with the request', cheap); fill('no name for a size', {**cheap, 'params': {'most': 20}}); fill('nothing given', {'source': cheap['source']}); fill('explain', {**in_oslo, 'explain': True}, get=lambda r: ['_explanation' in h for h in r['hits']['hits']]); fill('its own explain', {'source': {'explain': True}}, get=lambda r: ['_explanation' in h for h in r['hits']['hits']])
+for q in ('size=1', 'from=2', 'q=n:3', 'sort=n:desc', '_source=false', 'track_total_hits=false', 'track_total_hits=2', 'rest_total_hits_as_int=true', 'typed_keys=true', 'routing=a', 'filter_path=hits.total', 'search_type=nope', 'size=x', 'scroll=1m&size=0', 'nope=1', 'timeout=5s', 'timeout=5'): fill(q, cheap, '?' + q)
+for name, s, q in (('a total of its own', '{"track_total_hits": 3}', '?track_total_hits=true'), ('its own whole total', '{"track_total_hits": true}', '?track_total_hits=3'), ('a total that has to be whole', '{"track_total_hits": 3}', '?rest_total_hits_as_int=true'), ('from in a scroll', '{"from": 1}', '?scroll=1m'), ('a query that fails', '{"query": {"range": {"n": {"gte": "x"}}}}', '')): fill(name, {'source': s}, q)
+case('templates: search, no index', 'POST', '/compat-none/_search/template', cheap, whole); case('templates: search, no index and broken', 'POST', '/compat-none/_search/template', {'source': '{{'}, whole); fill('no body', None)
+def several_filled(name, *all, more=''): case(f'templates: _msearch, {name}', 'POST', f'{R}/_msearch/template{more}', lines(*[x for b in all for x in ({}, b)]), lambda r: [whole(x) if 'hits' in x else x['status'] for x in r['responses']], NDJSON)
+several_filled('two', in_oslo, cheap); several_filled('total as a number', cheap, more='?rest_total_hits_as_int=true'); several_filled('one unknown', in_oslo, {'id': 'compat-nope'}, cheap); several_filled('one broken', {'source': '{{#a}}'}, cheap); several_filled('one no JSON', {'source': '{"size"'}, cheap); several_filled('one that fails', {'source': '{"query": {"range": {"n": {"gte": "x"}}}}'}, cheap); several_filled('one no search', {'source': '{"nope": 1}'}, cheap); several_filled('one with something unknown', cheap, {'source': '{}', 'x': 1}); several_filled('one without a template', cheap, {'params': {}})
+for s in ('', '-plain', '-broken'): case(f'templates: forget compat-city{s}', 'DELETE', S + s, None, whole)
+
+# What's wrong in any request.
+for k in ('query', 'sort', 'size', '_source', 'aggs', 'highlight', 'timeout'): ride(f'null for {k}', {k: None})
+for t in ('5s', '1', 'x', '1.5s', '1M', '-1', 5): ride(f'timeout of {t!r}', {'timeout': t, 'size': 1})
+case('rides: a name twice', 'POST', f'{R}/_search', '{"size": 1, "query": {"match_all": {}}, "size": 2}', whole); case('rides: a name twice in a record', 'PUT', f'{R}/_doc/twice', '{"n": 1, "n": 2}', whole)
+ride('null for an operator', {'query': {'match': {'city': {'query': 'Oslo', 'operator': None}}}}); rided('null for a size', {'x': {'terms': {'field': 'city', 'size': None}}})
+# Scores that replace others, with a boost around them.
+def weighed(join='replace', name=None, **f): return {'function_score': {'query': loud, 'functions': [{'filter': {'range': {'n': {'gte': 50}}}, 'weight': 2, **f}], 'boost_mode': join, 'score_mode': 'sum', **({'_name': name} if name else {})}}
+for join in ('replace', 'sum', 'avg', 'max', 'multiply'):
+    for around, q in {'must': lambda q: {'bool': {'must': [q], 'boost': 3}}, 'should': lambda q: {'bool': {'should': [q, {'match_all': {}}], 'boost': 3}}, 'dis_max': lambda q: {'dis_max': {'queries': [q, {'term': {'n': 60}}], 'boost': 3}}, 'two bools': lambda q: {'bool': {'must': [{'bool': {'must': [q, {'match_all': {}}], 'boost': 2}}], 'boost': 3}}}.items(): ride(f'function_score, {join} in a boosted {around}', {'query': q(weighed(join)), 'sort': ['_score', 'n']})
+ride('script_score in a boosted must', {'query': {'bool': {'must': [{'script_score': {'query': loud, 'script': {'source': "doc['need'].value + 1"}}}, {'script': {'script': "doc['n'].value > 3"}}], 'boost': 3}}, 'sort': ['_score', 'n']})
+# The names of functions stand for what they give.
+early = {'range': {'n': {'lt': 60, '_name': 'early'}}}
+for name, f in {'a weight': {'filter': early}, 'a weight and a script': {'filter': early, 'script_score': {'script': {'source': '3'}}}, 'a name of its own': {'filter': early, '_name': 'mine'}, 'a name in a bool': {'filter': {'bool': {'must': [early], '_name': 'around'}}}}.items():
+    for more in ('', '?include_named_queries_score=true'): case(f'rides: named functions, {name}{more}', 'POST', f'{R}/_search{more}', {'size': 40, '_source': False, 'query': weighed(name='all', **f), 'sort': ['n']}, whole)
+# A number from the best record of each bucket.
+def best(path, top={'size': 1, 'sort': [{'fare': 'desc'}]}, **o): return {'x': {'terms': {'field': 'city'}, 'aggs': {'h': {'top_hits': top}, 'z': {'bucket_script': {'buckets_path': {'v': path}, 'script': 'params.v * 2', **o}}}}}
+for p in ('h[_source.n]', 'h[_sort]', 'h[_score]', 'h[_source.city]', 'h[_source.nope]', 'h[_source.stops]', 'h[nope]', 'h'): rided(f'top_hits, {p}', best(p))
+rided('top_hits, _score', best('h[_score]', {'size': 1})); rided('top_hits, two', best('h[_source.n]', {'size': 2})); rided('top_hits, zeros', best('h[_score]', gap_policy='insert_zeros')); rided('top_hits, the best of the best', {**best('h[_source.n]'), 'm': {'max_bucket': {'buckets_path': 'x>h[_source.n]'}}})
+case('scripts: MovingFunctions', 'POST', '/_scripts/painless/_execute', {'script': {'source': 'MovingFunctions.max(new double[] {1.0, 2.0, -1234})'}}, whole)
+# How often a script can go around its loops, which not every kind of script is held to.
+around = 'long x = 0; for (int i = 0; i < %d; i++) x += i; '
+for name, s in {'for, one less': 'for (int i = 0; i < 999999; i++) {} return 1', 'for': 'for (int i = 0; i < 1000000; i++) {} return 1', 'while, one less': 'int i = 0; while (i < 999999) { i++ } return 1', 'while': 'int i = 0; while (i < 1000000) { i++ } return 1', 'do': 'int i = 0; do { i++ } while (i < 1000000); return 1', 'do, one more': 'int i = 0; do { i++ } while (i < 1000001); return 1',
+                'two after each other': 'for (int i = 0; i < 600000; i++) {} for (int i = 0; i < 600000; i++) {} return 1', 'two in each other': 'for (int i = 0; i < 998; i++) { for (int j = 0; j < 1000; j++) {} } return 1', 'two in each other, a few more': 'for (int i = 0; i < 1000; i++) { for (int j = 0; j < 999; j++) {} } return 1',
+                'for each': 'def l = Collections.nCopies(1000001, 1); long x = 0; for (def n : l) { x += n } return x', 'a function, twice': 'int f(int n) { for (int i = 0; i < n; i++) {} return 1 } f(600000); f(600000); return 1', 'a function': 'int f(int n) { for (int i = 0; i < n; i++) {} return 1 } return f(1000001)', 'without an end': 'for (;;) {}', 'without an end, caught': 'try { for (;;) {} } catch (Exception e) { return 5 }'}.items():
+    case(f'scripts: loops, {name}', 'POST', '/_scripts/painless/_execute', {'script': {'source': s}}, whole)
+one = {'term': {'n': 1}}; long = around % 1000001
+for name, body in {'script_fields': {'script_fields': {'f': {'script': long + 'return x'}}}, 'script': {'query': {'bool': {'filter': [one, {'script': {'script': long + 'return x > 0'}}]}}}, 'script_score': {'query': {'script_score': {'query': one, 'script': {'source': long + 'return 2'}}}}, 'function_score': {'query': {'function_score': {'query': one, 'script_score': {'script': {'source': long + 'return 2'}}}}},
+                   'sort': {'sort': {'_script': {'type': 'number', 'script': long + 'return x'}}}, 'fields': {'runtime_mappings': {'r': {'type': 'long', 'script': long + 'emit(x)'}}, 'fields': ['r']}, 'aggregation': {'aggs': {'a': {'sum': {'script': long + 'return x'}}}}, 'reduce_script': {'aggs': {'a': {'scripted_metric': {'map_script': '', 'combine_script': 'return 1', 'reduce_script': long + 'return x'}}}}}.items():
+    ride(f'a long loop in {name}', {'query': one, **body})
+case('rides: a long loop in _update', 'POST', f'{R}/_update/1', {'script': long + 'ctx._source.x = x'}, whole)
+# Lists and maps that are in themselves, or in very many others.
+for name, s in {'a list in itself': 'def l = []; l.add(l); return l', 'a map in itself': "def m = [:]; m.put('a', m); return m", 'a list in itself, further down': "def l = []; l.add(['a': l]); return l", 'as text': "def l = [1]; l.add(l); def m = ['a': 1]; m.b = m; return l.toString() + m", 'its size': 'def l = []; l.add(l); return l.size()', 'without itself': 'def l = []; l.add(l); l.removeAll([l]); return l.size()',
+                'many copies': "return Collections.nCopies(2000000, 'a').size()", 'fifty deep': 'def l = [1]; for (int i = 0; i < 50; i++) { l = [l] } return l', 'the same twice': 'def l = [1]; return [l, l]'}.items(): ride(f'a script that gives {name}', {'query': one, 'script_fields': {'f': {'script': s}}})
+down = "def x = [:]; def y = x; for (int i = 1; i < params.n; i++) { def z = [:]; y.a = z; y = z } y.a = 1; ctx._source.x = x"
+case('scripts: an index for deep records', 'PUT', '/asked-5', {'mappings': {'dynamic': False}}, whole); case('scripts: a deep record', 'PUT', '/asked-5/_doc/1', {'n': 1}, whole)
+case('scripts: a deep record, changed', 'POST', '/asked-5/_update/1?refresh=true', {'script': {'source': down, 'params': {'n': 120}}}, whole); case('scripts: a deep record, read', 'GET', '/asked-5/_doc/1', None, whole); case('scripts: a deep record, found', 'POST', '/asked-5/_search', {}, whole)
+
+# Fields that are read from the record, vectors, plain values as objects, and dates that a script reads.
+kinds = {'b': 'boolean', 'p': 'geo_point', 'k': 'keyword', 'l': 'long', 'i': 'integer', 's': 'short', 'y': 'byte', 'd': 'double', 'f': 'float', 'h': 'half_float'}
+case('scripts: an index for fields without columns', 'PUT', '/asked-6', {'mappings': {'properties': {**{k: {'type': t, 'doc_values': False} for k, t in kinds.items()}, 'c': {'type': 'scaled_float', 'scaling_factor': 100, 'doc_values': False}, 't': {'type': 'text'},
+     **{f'v{e}': {'type': 'dense_vector', 'dims': n, 'element_type': e, 'index': False} for e, n in (('float', 3), ('byte', 3), ('bit', 16))}}}}, whole)
+case('scripts: a record for them', 'PUT', '/asked-6/_doc/1?refresh=true', {'b': [True, 'false', True], 'p': [[-71.34, 41.12], [60.32, 21.25], [-71.34, 41.12]], 'k': ['one', 'an', 'one'], 'l': [1152921504606846976, -1, '5', None], 'i': [5, -17, 29.7], 's': [6, -18, 6], 'y': [1, -8, -8], 'd': [3.141592653588, -1.0],
+     'f': [2.234, 1.123], 'h': [2.234, 1.123], 'c': [2.557, -3.5], 'vfloat': [1, 2, 2.5], 'vbyte': [1, -2, 2], 'vbit': [3, -128], 't': '\U0001f600. "$5 desk, or a chair. "$6 desk'}, whole)
+case('scripts: a record with nothing', 'PUT', '/asked-6/_doc/2?refresh=true', {'n': 1}, whole)
+def alone(name, script, id='1'): case(f'scripts: {name}', 'POST', '/asked-6/_search', {'query': {'ids': {'values': [id]}}, 'script_fields': {'x': {'script': script}}}, whole)
+for k, none in {'b': 'true', 'l': '0L', 'i': '0', 's': '(short)0', 'y': '(byte)0', 'd': '0', 'f': '0', 'h': '0', 'c': '0', 'k': "''"}.items(): alone(f'[{k}] without columns', f"def a = [field('{k}').size()]; for (int i = 0; i < 4; i++) a.add(field('{k}').get(i, {none})); return a")
+alone('places without columns', "def a = []; for (int i = 0; i < 4; i++) { def p = field('p').get(i, new GeoPoint()); a.add(p.lat); a.add(p.lon) } return a"); alone('[doc] without columns', "doc['l'].value")
+for e in ('float', 'byte', 'bit'):
+    for s in ("doc['%s'].magnitude", "doc['%s'].vectorValue", "field('%s').get().magnitude", "field('%s').get().size()", "field('%s').get().dims", "field('%s').get().isEmpty()", "field('%s').get().vector", "field('%s').get(null) == null"):
+        for id in '12': alone(f'{s % ("v" + e)} of {id}', s % f'v{e}', id)
+for s in ("'abc'.charAt(1).toString()", 'int i = 5; i.toString() + i.hashCode()', 'int i = 5; i.equals(5)', 'long i = 5; i.equals(5)', 'long i = 5; i.equals(5L)', 'double d = 1.5; d.intValue()', 'int i = 5; i.compareTo(6)', '5.5.toString()', 'true.toString()', "'abc'.length().toString()"): alone(f'a method of a plain value, {s}', s)
+for t, s in {'date': "emit(parse('2024-01-02')); emit(parse(5))", 'boolean': 'emit(true); emit(false); emit(true)', 'long': 'emit(3); emit(1); emit(3)', 'keyword': "emit('b'); emit('a')"}.items(): case(f'scripts: _execute for a {t}', 'POST', '/_scripts/painless/_execute', {'script': s, 'context': f'{t}_field', 'context_setup': {'index': 'asked-6', 'document': {}}}, whole)
+case('scripts: parse has the format of the field', 'POST', '/asked-6/_search', {'_source': False, 'query': {'ids': {'values': ['1']}}, 'runtime_mappings': {'e': {'type': 'date', 'format': 'dd/MM/yyyy', 'script': "emit(parse('03/02/2021'))"}}, 'fields': ['e']}, whole)
+for s in ('ctx._source.r = metadata().routing', 'ctx._source.r = metadata().version', 'ctx._source.r = ctx._routing', 'ctx._source.r = metadata().id'): case(f'scripts: a record that is not there yet, {s}', 'POST', '/asked-6/_update/9?_source=true', {'scripted_upsert': True, 'upsert': {}, 'script': s}, lambda r: r['get']['_source'])
+case('highlight: a symbol at the start', 'POST', '/asked-6/_search', {'_source': False, 'query': {'match': {'t': 'desk'}}, 'highlight': {'fields': {'t': {'fragment_size': 12}}}}, lambda r: r['hits']['hits'][0]['highlight'])
+
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near rides rides-2 dates asked asked-2 asked-3 asked-4 asked-5 asked-6 sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type'.split()
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')

@@ -50,6 +50,8 @@ pub struct Ctx<'a> {
     pub filter: Cell<bool>,
     /// The queries that have a [_name].
     pub names: RefCell<Vec<(String, Q)>>,
+    /// Those of the functions in a [function_score], which come after its own.
+    pub functions: RefCell<Vec<(String, Q)>>,
     /// What to look for in the text of the records found, when that's to be shown.
     pub marks: RefCell<Option<Vec<Mark>>>,
     /// What went wrong while scoring, if anything did.
@@ -67,6 +69,12 @@ pub fn none() -> Q { Box::new(EmptyQuery) }
 pub fn all() -> Q { Box::new(AllQuery) }
 pub fn constant(q: Q, score: f32) -> Q { if is_never(&q) { return q } match q.downcast::<Late>() { Ok(l) => Box::new(l.always(score)), Err(q) => Box::new(ConstScoreQuery::new(q, score)) } }
 pub fn boosted(q: Q, boost: f32) -> Q { if boost == 1.0 || is_never(&q) { return q } match q.downcast::<Late>() { Ok(l) => Box::new(l.boosted(boost)), Err(q) => Box::new(BoostQuery::new(q, boost)) } }
+
+/// What a query is called. Those on a field have it beside their other options.
+pub fn names_of<'v>(name: &str, b: &'v Map<String, Value>) -> impl Iterator<Item = &'v Value> {
+    let on_a_field = !["bool", "nested", "constant_score", "dis_max", "function_score", "boosting"].contains(&name) && (!name.starts_with("span_") || name == "span_term");
+    b.get("_name").into_iter().chain(b.values().filter(move |_| on_a_field).filter_map(|v| v.get("_name")))
+}
 
 /// Matches nothing in this index, whatever is in it. Elasticsearch sees that beforehand and doesn't search such an index,
 /// so nothing else in the request can fail there. The queries that come to this are the ones it does that for.
@@ -197,7 +205,11 @@ pub fn at_least(o: &Opts, should: usize, required: bool) -> Res<usize> {
 pub fn check(o: &Opts, query: &str, allowed: &[&str]) -> Res<()> {
     match o.keys().find(|k| !allowed.contains(&k.as_str()) && !["boost", "_name"].contains(&k.as_str())) {
         Some(k) => Err(EsError::parse(format!("[{query}] query does not support [{k}] in Speir"))),
-        None => Ok(()),
+        // These say that there's none, or no limit. (What's looked for says more about it later.)
+        None => match o.iter().find(|(k, v)| v.is_null() && query != "range" && !["must", "filter", "should", "must_not", "minimum_should_match", "query", "value"].contains(&k.as_str())) {
+            Some((k, _)) => Err(EsError::parse(format!("[{query}] unknown token [VALUE_NULL] after [{k}]"))),
+            None => Ok(()),
+        },
     }
 }
 pub fn boost(o: &Opts) -> Res<f32> {
@@ -264,7 +276,7 @@ pub fn check_like(o: &Opts, kind: &str) -> Res<()> {
 pub fn any_case(o: &Opts) -> Res<bool> { o.get("case_insensitive").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse("[case_insensitive] must be true or false"))) }
 
 impl<'a> Ctx<'a> {
-    pub fn new(index: &'a Arc<Index>, mapping: &'a Arc<Mapping>, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default(), around: Around::default() } }
+    pub fn new(index: &'a Arc<Index>, mapping: &'a Arc<Mapping>, searcher: &'a Searcher, only: Option<&'a Value>) -> Self { Ctx { index, only, mapping, searcher, now: chrono::Utc::now().timestamp_millis(), unscored: Cell::new(false), all_scores: Cell::new(false), filter: Cell::new(false), names: RefCell::default(), functions: RefCell::default(), marks: RefCell::new(None), failed: Default::default(), nested: None, tests: RefCell::default(), inner: RefCell::default(), around: Around::default() } }
     /// Build something whose score isn't used.
     pub fn filtering<T>(&self, build: impl FnOnce() -> T) -> T {
         let before = self.unscored.replace(!self.all_scores.get());
@@ -308,10 +320,10 @@ impl<'a> Ctx<'a> {
         // What was found by the objects of a nested field has no name in Elasticsearch's answer.
         let nameless = name == FOUND && body["n"].as_u64().and_then(|n| self.around.near.get(n as usize)).is_some_and(|b| b.as_ref().is_ok_and(|b| b.nested()));
         if let Some(b) = body.as_object().filter(|_| !nameless) && self.nested.is_none() {
-            // Queries on a field have it beside their other options.
-            for n in b.get("_name").into_iter().chain(b.values().filter(|_| !["bool", "nested", "constant_score", "dis_max", "function_score", "boosting"].contains(&name.as_str()) && (!name.starts_with("span_") || name == "span_term")).filter_map(|v| v.get("_name"))) {
+            for n in names_of(name, b) {
                 self.names.borrow_mut().push((text(n, "_name")?, q.box_clone()));
             }
+            if name == "function_score" { self.names.borrow_mut().append(&mut self.functions.borrow_mut()) }
         }
         Ok(q)
     }
@@ -732,7 +744,7 @@ impl<'a> Ctx<'a> {
 
     /// The same for the objects of a nested field.
     fn inside(&self, path: &str, unscored: bool) -> Self {
-        Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(unscored), all_scores: self.all_scores.clone(), filter: Cell::new(true), names: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.into()), tests: RefCell::default(), inner: RefCell::default(), around: self.around.clone() }
+        Ctx { index: self.index, only: self.only, mapping: self.mapping, searcher: self.searcher, now: self.now, unscored: Cell::new(unscored), all_scores: self.all_scores.clone(), filter: Cell::new(true), names: RefCell::default(), functions: RefCell::default(), marks: RefCell::new(self.marking().then(Vec::new)), failed: self.failed.clone(), nested: Some(path.into()), tests: RefCell::default(), inner: RefCell::default(), around: self.around.clone() }
     }
     /// A query as a test for the objects of a nested field.
     pub fn test(&self, path: &str, query: &Value) -> Res<Test> { Ok(self.inside(path, true).object_test(query, 1.0)?.1) }

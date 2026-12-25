@@ -35,7 +35,7 @@ fn overlap(a: &str, b: &str) -> bool {
 impl Templates {
     pub fn load(root: &std::path::Path) -> Res<Self> {
         let path = root.join("_templates.json");
-        let saved: Value = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_templates.json] can't be read: {e}")))? } else { json!({}) };
+        let saved: Value = if path.exists() { crate::json::own(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_templates.json] can't be read: {e}")))? } else { json!({}) };
         if saved["format"].as_u64().is_some_and(|f| f > 1) { return Err(EsError::internal("[_templates.json] was written by a newer version of Speir")) }
         let map = |k: &str| saved[k].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
         Ok(Templates { indexes: map("index_templates"), components: map("component_templates") })

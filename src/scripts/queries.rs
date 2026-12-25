@@ -47,9 +47,9 @@ impl Tried {
 }
 impl PartialEq for Tried { fn eq(&self, o: &Tried) -> bool { self.script.same(&o.script) } }
 impl Check for Tried { fn weight(&self, _: EnableScoring<'_>) -> tantivy::Result<Box<dyn Ready>> { Ok(Box::new(self.clone())) } }
-impl Ready for Tried { fn open(&self, reader: &SegmentReader, _: Score) -> tantivy::Result<Box<dyn Tell>> { Ok(Box::new(Trying { by: Mine::new(self.runner(reader)), object: 0, failed: self.failed.clone(), scored: self.script.scored(), context: self.script.context, function: self.function })) } }
+impl Ready for Tried { fn open(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Tell>> { Ok(Box::new(Trying { boost: f64::from(boost), by: Mine::new(self.runner(reader)), object: 0, failed: self.failed.clone(), scored: self.script.scored(), context: self.script.context, function: self.function })) } }
 
-struct Trying { by: Mine<Runner>, object: i64, failed: Failed, scored: bool, context: Context, function: bool }
+struct Trying { by: Mine<Runner>, boost: f64, object: i64, failed: Failed, scored: bool, context: Context, function: bool }
 impl Tell for Trying {
     fn about(&mut self, object: i64) { self.object = object }
     fn tell(&mut self, doc: DocId, before: &mut dyn FnMut() -> Score) -> Option<f64> {
@@ -58,7 +58,7 @@ impl Tell for Trying {
         let fail = |e: EsError| { self.failed.set(e); None };
         match (self.by.on(doc, self.object, before, &[]), self.context) {
             (Err(e), _) => fail(e),
-            (Ok(V::Bool(b)), _) => b.then_some(1.0),
+            (Ok(V::Bool(b)), _) => b.then_some(self.boost),
             (Ok(V::Double(n)), Context::Score) if self.function => if n < 0.0 { fail(EsError::bad(format!("script score function must not produce negative scores, but got: [{}]", java_single(n as f32)))) } else { Some(n + 0.0) },
             // (No score is below zero, not even this way: -0.0.)
             (Ok(V::Double(n)), Context::Score) => if n < 0.0 || n.is_nan() { fail(EsError::bad(format!("script_score script returned an invalid score [{}] for doc [{doc}]. Must be a non-negative score!", java_single(n as f32)))) } else { Some(n + 0.0) },
@@ -77,9 +77,9 @@ struct EnoughTell { terms: Vec<Box<dyn Scorer>>, least: LeastOpen }
 enum LeastOpen { Field(Option<Column<i64>>), Script(Mine<Runner>, Failed) }
 impl Check for Enough { fn weight(&self, on: EnableScoring<'_>) -> tantivy::Result<Box<dyn Ready>> { Ok(Box::new(EnoughReady { terms: self.terms.iter().map(|q| q.weight(on)).collect::<tantivy::Result<_>>()?, least: self.least.clone() })) } }
 impl Ready for EnoughReady {
-    fn open(&self, reader: &SegmentReader, _: Score) -> tantivy::Result<Box<dyn Tell>> {
+    fn open(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Box<dyn Tell>> {
         let least = match &self.least { Least::Field(slot) => LeastOpen::Field(slot.as_ref().map(|s| reader.fast_fields().column_opt(s)).transpose()?.flatten()), Least::Script(t) => LeastOpen::Script(Mine::new(t.runner(reader)), t.failed.clone()) };
-        Ok(Box::new(EnoughTell { terms: self.terms.iter().map(|w| w.scorer(reader, 1.0)).collect::<tantivy::Result<_>>()?, least }))
+        Ok(Box::new(EnoughTell { terms: self.terms.iter().map(|w| w.scorer(reader, boost)).collect::<tantivy::Result<_>>()?, least }))
     }
 }
 impl Tell for EnoughTell {
@@ -109,6 +109,7 @@ impl Ctx<'_> {
     }
     pub fn tried(&self, v: &Value, context: Context, function: bool) -> Res<Tried> {
         let script = Script::parse(v, context).map_err(in_query)?;
+        let script = if function { script.counted() } else { script };
         Ok(Tried { script, index: self.index.clone(), mapping: self.mapping.clone(), searcher: self.searcher.clone(), failed: self.failed.clone(), function, path: self.nested.as_deref().map(Into::into) })
     }
     /// The script of a sort, over records or over the objects at `path`.

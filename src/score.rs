@@ -244,17 +244,28 @@ impl Ctx<'_> {
         // The boost goes to the query inside: it's lost when the functions replace its score.
         Ok(boosted(Box::new(Late::turned(self.guarded(query)?, Turn { by, least: min, inside: true })), boost(o)?))
     }
-    /// Which records a function is for, or which objects of a nested field. The [inner_hits] in it are shown or not.
-    fn only(&self, q: &Value, name: Option<&Value>, shown: bool) -> Res<Only> {
-        let quiet = |q: &dyn Fn() -> Res<Only>| { let build = || self.filtering(|| self.unmarked(q)); if shown { build() } else { self.alone(build) } };
+    /// The name of a function, or else that of its filter, is for what the function gives.
+    fn name_function(&self, f: &Map<String, Value>, filter: Option<&Only>, what: &What, weight: Option<f32>, before: usize) -> Res<()> {
+        let own = f.get("filter").and_then(Value::as_object).and_then(|o| o.iter().next()).and_then(|(k, b)| crate::query::names_of(k, b.as_object()?).last());
+        // Those of the queries inside the filter were added before its own.
+        if own.is_some() && self.names.borrow().len() > before { self.names.borrow_mut().pop(); }
+        let Some(name) = f.get("_name").or(own) else { return Ok(()) };
+        let found = match filter { Some(Only::Records(q)) => q.box_clone(), _ => all() };
+        let by = Scores { functions: Arc::new(vec![Function { filter: None, what: what.clone(), weight }]), mode: Mode::First, join: Mode::Replace, max: f32::MAX, failed: self.failed.clone() };
+        let q = Late::turned(self.guarded(constant(found, 1.0))?, Turn { by: Arc::new(by), least: None, inside: true });
+        self.functions.borrow_mut().push((text(name, "_name")?, Box::new(q)));
+        Ok(())
+    }
+    /// Which records a function is for, or which objects of a nested field. The [inner_hits] in it aren't shown.
+    fn only(&self, q: &Value, name: Option<&Value>) -> Res<Only> { self.alone(|| self.part_of(q, name)) }
+    fn part_of(&self, q: &Value, name: Option<&Value>) -> Res<Only> {
+        let quiet = |q: &dyn Fn() -> Res<Only>| self.filtering(|| self.unmarked(q));
         if let Some(path) = &self.nested {
             let Only::Objects(t) = quiet(&|| Ok(Only::Objects(self.test(path, q)?)))? else { unreachable!("it's about objects") };
             if let Some(n) = name { self.tests.borrow_mut().push((text(n, "_name")?, path.clone(), t.clone())) }
             return Ok(Only::Objects(t))
         }
-        let found = quiet(&|| Ok(Only::Records(self.query(q)?.into())))?;
-        if let (Some(n), Only::Records(q)) = (name, &found) { self.names.borrow_mut().push((text(n, "_name")?, q.box_clone())) }
-        Ok(found)
+        quiet(&|| Ok(Only::Records(self.query(q)?.into())))
     }
     /// The functions of a `function_score`.
     pub fn scores(&self, o: &Map<String, Value>) -> Res<Arc<dyn Check>> {
@@ -266,8 +277,10 @@ impl Ctx<'_> {
                 for f in list.as_array().ok_or_else(|| EsError::parse("[functions] must be a list"))? {
                     let f = object(f, "function_score")?;
                     if let Some(k) = f.keys().find(|k| !KINDS.contains(&k.as_str()) && !["filter", "_name"].contains(&k.as_str())) { return Err(EsError::parse(format!("failed to parse [function_score] query. field [{k}] is not supported by Speir"))) }
-                    let filter = f.get("filter").map(|q| self.only(q, f.get("_name"), false)).transpose()?;
+                    let before = self.names.borrow().len();
+                    let filter = f.get("filter").map(|q| self.only(q, f.get("_name"))).transpose()?;
                     let (what, weight) = self.function(f)?.ok_or_else(|| EsError::parse("failed to parse [function_score] query. an entry in functions list is missing a function."))?;
+                    if self.nested.is_none() { self.name_function(f, filter.as_ref(), &what, weight, before)? }
                     functions.push(Function { filter, what, weight });
                 }
             }
@@ -289,7 +302,7 @@ impl Ctx<'_> {
         let o = object(body, "boosting")?;
         check(o, "boosting", &["positive", "negative", "negative_boost"])?;
         let part = |k: &str| o.get(k).ok_or_else(|| EsError::parse(format!("[boosting] query requires '{k}' query to be set'")));
-        let (positive, negative) = (part("positive")?, self.only(part("negative")?, None, true)?);
+        let (positive, negative) = (part("positive")?, self.part_of(part("negative")?, None)?);
         let weight = number(o, "negative_boost")?.filter(|b| *b >= 0.0).ok_or_else(|| EsError::parse("[boosting] query requires 'negative_boost' to be set to be a positive value'"))? as f32;
         let functions = Arc::new(vec![Function { filter: Some(negative), what: What::One, weight: Some(weight) }]);
         Ok((o, positive, Arc::new(Scores { functions, mode: Mode::Multiply, join: Mode::Multiply, max: f32::MAX, failed: self.failed.clone() })))

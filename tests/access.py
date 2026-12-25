@@ -59,6 +59,9 @@ def queries():
         yield 'POST', '_search', {**body, 'post_filter': {'term': {'readers': R.choice(PEOPLE)}}}
         yield 'POST', '_search', {**body, 'size': 3, 'search_after': [R.randint(1, 50), '']}
         yield 'POST', '_msearch', '{}\n' + json.dumps(body) + '\n'
+        filled = {'source': json.dumps(body).replace(json.dumps(word), '"{{w}}"'), 'params': {'w': word}}
+        yield 'POST', '_search/template', filled
+        yield 'POST', '_msearch/template', '{}\n' + json.dumps(filled) + '\n'
     # What came after 0.1.0. Sorted, as scores can differ.
     word, another = R.sample(WORDS, 2); by = [{'number': 'asc'}]; part = {'term': {'parts.k': 'p'}}
     named = {'bool': {'should': [{'match': {'title': {'query': word, '_name': 'a'}}}, {'term': {'readers': {'value': 'bob', '_name': 'b'}}}, {'match_all': {}}]}}
@@ -233,7 +236,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
     refused = [('PUT', '/mail/_doc/1', {}), ('POST', '/mail/_doc', {}), ('PUT', '/mail/_create/zz', {}), ('POST', f'/mail/_update/{hidden[0]}', {'doc': {}}), ('DELETE', f'/mail/_doc/{hidden[0]}', None), ('POST', '/mail/_delete_by_query', {'query': {'match_all': {}}}), ('POST', '/mail/_update_by_query', None), ('DELETE', '/_search/scroll/_all', None),
                ('GET', '/mail', None), ('HEAD', '/mail', None), ('GET', '/mail/_mapping', None), ('GET', '/mail/_mapping/field/title', None), ('PUT', '/mail/_mapping', {'properties': {}}), ('GET', '/mail/_settings', None), ('PUT', '/mail/_settings', {}), ('DELETE', '/mail', None), ('PUT', '/new', None), ('POST', '/mail/_refresh', None),
                ('GET', '/mail/_analyze', {'text': 'x', 'field': 'title'}), ('GET', '/mail/_stats', None), ('GET', '/mail/_field_caps?fields=*', None), ('POST', '/mail/_close', None), ('POST', '/mail/_open', None), ('GET', '/_ingest/pipeline', None), ('GET', '/_scripts/big', None), ('GET', '/_scripts/nope', None), ('PUT', '/_scripts/big', {'script': {'lang': 'painless', 'source': '1'}}), ('DELETE', '/_scripts/big', None), ('POST', f'/mail/_update/{hidden[0]}', {'script': 'ctx._source.a = 1'}), ('POST', '/mail/_update_by_query', {'script': 'ctx._source.a = 1'}), ('GET', '/_synonyms', None), ('GET', '/_synonyms/s', None), ('PUT', '/_synonyms/s', {'synonyms_set': []}), ('DELETE', '/_synonyms/s', None), ('PUT', '/_synonyms/s/r', {'synonyms': 'a, b'}), ('POST', '/mail/_reload_search_analyzers', None), ('POST', '/missing/_reload_search_analyzers', None), ('GET', '/_security/api_key', None), ('POST', '/_security/api_key', {'name': 'x'}), ('DELETE', '/_security/api_key', {'ids': [ann_id]})]
-    refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_search?scroll=1m', {}), ('POST', '_pit?keep_alive=1m', None), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
+    refused += [(m, f'/{i}/{rest}', b) for i in ('other', 'missing') for m, rest, b in (('POST', '_search', {}), ('POST', '_search/template', {'source': {}}), ('POST', '_search?scroll=1m', {}), ('POST', '_pit?keep_alive=1m', None), ('POST', '_explain/1', {'query': {'match_all': {}}}), ('GET', '_field_caps?fields=*', None), ('POST', '_validate/query', {}), ('GET', '_stats', None), ('POST', '_count', {}), ('GET', '_doc/1', None), ('GET', '_source/1', None), ('GET', '_mapping', None))]
     for s in ({'term': {'field': 'title'}, 'text': 'budgat'}, {'completion': {'field': 'typed'}, 'prefix': 'b'}):
         status, r = call(all_records, ann, 'POST', '/mail/_search', {'suggest': {'s': s}}); assert status in (400, 403) and 'suggest' in str(r).lower(), (s, status, r)
     for method, path, body in refused:
@@ -282,7 +285,7 @@ with Server(env={'SPEIR_PASSWORD': 'secret'}) as all_records, Server(env={'SPEIR
         assert plain(got) == plain(want), (method, path, body, apart(plain(got), plain(want))); seen += 1; return got[0]
     for expression in ('mail-*', '*', '_all', 'mail-1,mail-2', 'ours', 'our-bobs', 'our-bobs,mail-2', 'mail-*,our*', 'mail-*,-mail-1', '*,-ours', 'm*,-mail-3', '*,-our-bobs', 'mail-*,-*3'):
         for method, path, body in queries():
-            if path == '_msearch': body = json.dumps({'index': expression}) + body[2:]
+            if path.startswith('_msearch'): body = json.dumps({'index': expression}) + body[2:]
             assert compare(method, f'/{expression}/{path}', body) == 200
         for body in ({'aggs': {'i': {'terms': {'field': '_index'}}}, 'sort': [{'_index': 'desc'}, {'number': 'asc'}]}, {'query': {'wildcard': {'_index': 'mail-*'}}, 'sort': ['number'], 'indices_boost': [{'mail-1': 2}]}, {'query': {'term': {'_index': 'mail-3'}}},
                      {'sort': [{'sent': 'asc'}, {'number': 'asc'}], 'query': {'range': {'sent': {'gte': '2026-09-01'}}}}, {'collapse': {'field': 'team', 'inner_hits': {'name': 'a', 'size': 50, 'sort': ['number']}}, 'sort': ['number']}):

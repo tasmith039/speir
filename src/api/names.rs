@@ -262,7 +262,7 @@ impl Engine {
     /// Reads the aliases, and finishes what a crash may have left undone.
     pub(super) fn load_aliases(&self) -> Res<()> {
         let path = self.root.join("_aliases.json");
-        let saved: Value = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_aliases.json] can't be read: {e}")))? } else { json!({}) };
+        let saved: Value = if path.exists() { crate::json::own(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_aliases.json] can't be read: {e}")))? } else { json!({}) };
         if saved["format"].as_u64().is_some_and(|f| f > 1) { return Err(EsError::internal("[_aliases.json] was written by a newer version of Speir")) }
         let mut names = (*self.names()).clone();
         for (name, a) in saved["aliases"].as_object().into_iter().flatten() {

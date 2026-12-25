@@ -35,6 +35,7 @@ impl Host for Here {
         let n = |i: usize| args[i].double();
         if let Some(ctx) = &*self.ctx.borrow() { return if name == "metadata" { Ok(V::thing(Metadata(ctx.clone()))) } else { unsupported(format!("[{name}] in scripts that change records; use [ctx._source]")) } }
         if name == "emit" { return self.emit(args).map(|()| V::Null) }
+        if name == "parse" { return self.parse(&args[0]) }
         let Some(r) = &self.records else { return argument(format!("[{name}] needs a record")) };
         Ok(match name {
             "field" => r.field(&args[0].str()?)?,
@@ -75,6 +76,13 @@ impl Here {
         all.push(v);
         Ok(())
     }
+    /// A date's text as milliseconds, in the format of the runtime field.
+    fn parse(&self, v: &V) -> Run<V> {
+        let field = self.emits.as_ref().and_then(|(_, f)| self.records.as_ref()?.mapping.field(f));
+        let own = match field.as_ref().map(|f| &f.ty) { Some(crate::mapping::Type::Date(own)) => own.clone(), _ => crate::dates::default_formats() };
+        if v.is_null() { return crate::painless::nothing("toString") }
+        match crate::dates::parse(&v.to_string(), &own) { Some(m) => Ok(V::Long(m.ms)), None => argument(format!("failed to parse date field [{v}]")) }
+    }
     fn random(&self, r: &Rc<Records>, args: &[V]) -> Run<V> {
         let seed = args[0].int()?;
         let salt = java_hash(&r.index.name) << 10;
@@ -97,7 +105,7 @@ impl Here {
     }
 }
 impl Asked {
-    fn new(plain: Vector) -> Asked { let unit = if let Vector::Floats(f) = &plain { let long = records::magnitude(&plain); Some(f.iter().map(|x| x / long).collect()) } else { None }; Asked { plain, unit } }
+    fn new(plain: Vector) -> Asked { let unit = if let Vector::Floats(f) = &plain { let long = records::magnitude(&plain, false); Some(f.iter().map(|x| x / long).collect()) } else { None }; Asked { plain, unit } }
 }
 
 /// The vector a script compares those of a field with.
@@ -135,7 +143,7 @@ fn measure(name: &str, q: &Asked, v: &Vector, bits: bool) -> Run<f64> {
             let sum = |f: &dyn Fn(f64, f64) -> f64| a.iter().zip(b).map(|(a, b)| f(f64::from(*a), f64::from(*b))).sum::<f64>();
             match name {
                 "dotProduct" => f64::from(crate::vectors::dot(a, b) as f32),
-                "cosineSimilarity" => f64::from(crate::vectors::dot(q.unit.as_ref().expect("it has decimals"), b) as f32) / f64::from(records::magnitude(v)),
+                "cosineSimilarity" => f64::from(crate::vectors::dot(q.unit.as_ref().expect("it has decimals"), b) as f32) / f64::from(records::magnitude(v, false)),
                 "l1norm" => sum(&|a, b| f64::from((a - b).abs() as f32)), "l2norm" => f64::from(sum(&|a, b| (a - b) * (a - b)) as f32).sqrt(), _ => return Err(half()),
             }
         }
@@ -146,7 +154,7 @@ fn measure(name: &str, q: &Asked, v: &Vector, bits: bool) -> Run<f64> {
         },
         (Vector::Bytes(a), Vector::Bytes(b)) => {
             let sum = |f: &dyn Fn(i32, i32) -> i32| a.iter().zip(b).map(|(a, b)| i64::from(f(i32::from(*a), i32::from(*b)))).sum::<i64>() as f64;
-            match name { "dotProduct" => sum(&|a, b| a * b), "cosineSimilarity" => sum(&|a, b| a * b) / f64::from(records::magnitude(&q.plain) * records::magnitude(v)), "l1norm" => sum(&|a, b| (a - b).abs()), "l2norm" => sum(&|a, b| (a - b) * (a - b)).sqrt(), _ => differ(a, b) }
+            match name { "dotProduct" => sum(&|a, b| a * b), "cosineSimilarity" => sum(&|a, b| a * b) / f64::from(records::magnitude(&q.plain, false) * records::magnitude(v, false)), "l1norm" => sum(&|a, b| (a - b).abs()), "l2norm" => sum(&|a, b| (a - b) * (a - b)).sqrt(), _ => differ(a, b) }
         }
         _ => return argument("these vectors can't be compared"),
     })

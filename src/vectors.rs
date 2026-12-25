@@ -289,7 +289,7 @@ fn plain(file: OwnedBytes, column: &Column<u64>) -> Option<OwnedBytes> {
 }
 
 /// The vectors of a field in one segment.
-pub struct Stored { space: Space, small: Words, full: Option<Words> }
+pub struct Stored { pub space: Space, small: Words, full: Option<Words> }
 impl Stored {
     pub fn open(reader: &SegmentReader, f: &FieldDef, space: Space) -> tantivy::Result<Option<Self>> {
         let Some(slot) = f.slot.as_deref().filter(|_| space.dims > 0) else { return Ok(None) };

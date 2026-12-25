@@ -182,7 +182,7 @@ impl Index {
 
     pub fn open(root: &Path, name: &str) -> Res<Self> { Self::open_in(root.join(name), name) }
     fn open_in(dir: PathBuf, name: &str) -> Res<Self> {
-        let meta: Value = serde_json::from_slice(&fs::read(dir.join("meta.json"))?).map_err(EsError::internal)?;
+        let meta: Value = crate::json::own(&fs::read(dir.join("meta.json"))?).map_err(EsError::internal)?;
         let (mapping, rebuild) = Mapping::load(&meta).map_err(|e| EsError::internal(format!("[{name}]: {}", e.reason)))?;
         let data = meta["data"].as_str().ok_or_else(|| EsError::internal(format!("[{name}] has no data folder in its meta.json")))?;
         for e in fs::read_dir(&dir)? {
@@ -256,7 +256,7 @@ impl Index {
     fn current(&self, state: &State, searcher: &Searcher, id: &str) -> Res<Option<Found>> {
         if let Some(p) = state.pending.get(id) {
             let Some(s) = &p.source else { return Ok(None) };
-            return Ok(Some(Found { version: p.version, seq: p.seq, routing: p.routing.clone(), source: { let mut v = serde_json::from_str(s).map_err(EsError::internal)?; as_kept(&self.mapping(), &mut v); v } }));
+            return Ok(Some(Found { version: p.version, seq: p.seq, routing: p.routing.clone(), source: { let mut v = crate::json::own(s.as_bytes()).map_err(EsError::internal)?; as_kept(&self.mapping(), &mut v); v } }));
         }
         let Some((addr, version, seq)) = self.lookup(searcher, id)? else { return Ok(None) };
         Ok(Some(Found { version, seq, routing: words(searcher, mapping::ROUTING, addr)?.pop(), source: self.source(&self.mapping(), searcher, addr, &|_| true)?.1 }))
@@ -267,7 +267,7 @@ impl Index {
         let doc: TantivyDocument = searcher.doc(addr)?;
         let id = doc.get_first(self.field(mapping::ID)).and_then(|v| v.as_str()).unwrap_or_default().to_string();
         let raw = doc.get_first(self.field(mapping::SOURCE)).and_then(|v| v.as_bytes()).unwrap_or(b"{}");
-        let mut source = serde_json::from_slice(raw).map_err(EsError::internal)?;
+        let mut source = crate::json::own(raw).map_err(EsError::internal)?;
         put_back(m, searcher.segment_reader(addr.segment_ord), addr.doc_id, &mut source, vectors)?;
         Ok((id, source))
     }
@@ -330,7 +330,7 @@ impl Index {
             while { line.clear(); r.read_line(&mut line)? } > 0 {
                 // A record without its newline was cut off by the crash, so it was never acknowledged.
                 if !line.ends_with('\n') { break }
-                let op: Value = serde_json::from_str(&line).map_err(|e| EsError::internal(format!("{}: damaged log record: {e}", path.display())))?;
+                let op: Value = crate::json::own(line.as_bytes()).map_err(|e| EsError::internal(format!("{}: damaged log record: {e}", path.display())))?;
                 let write = Op { id: op["id"].as_str().unwrap_or_default(), version: op["v"].as_u64().unwrap_or(1), seq: op["n"].as_u64().unwrap_or(0), routing: op["r"].as_str(), replaces: true };
                 self.apply(&mut state, &write, op["s"].as_str().map(Into::into))?;
                 state.next_seq = state.next_seq.max(write.seq + 1);
@@ -351,7 +351,7 @@ impl Index {
         let doc = match &source {
             None => None,
             Some(s) => {
-                let value: Value = serde_json::from_str(s).map_err(EsError::internal)?;
+                let value: Value = crate::json::own(s.as_bytes()).map_err(EsError::internal)?;
                 Some(self.build(state, op.id, op.routing, &value)?)
             }
         };

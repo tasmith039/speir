@@ -49,12 +49,13 @@ impl LateWeight {
     fn looking(&self, reader: &SegmentReader, boost: Score) -> tantivy::Result<Looking> {
         // One that's the same for every record has nothing to do with what they score inside.
         let (always, boost) = match self.always { Some(s) => (Some(s * boost * self.boost), 1.0), None => (None, boost * self.boost) };
-        let inside = self.turn.as_ref().is_some_and(|t| t.2);
+        // A boost goes to the innermost queries, as it can be lost on the way there.
+        let (inside, boost) = if self.turn.as_ref().is_none_or(|t| t.2) { (boost, 1.0) } else { (1.0, boost) };
         Ok(Looking {
-            first: self.first.scorer(reader, if inside { boost } else { 1.0 })?,
-            then: self.then.iter().map(|(w, r)| Ok((*w, r.open(reader, 1.0)?))).collect::<tantivy::Result<_>>()?,
+            first: self.first.scorer(reader, inside)?,
+            then: self.then.iter().map(|(w, r)| Ok((*w, r.open(reader, inside)?))).collect::<tantivy::Result<_>>()?,
             turn: self.turn.as_ref().map(|(r, least, _)| Ok::<_, TantivyError>((r.open(reader, 1.0)?, *least))).transpose()?,
-            boost: if inside { 1.0 } else { boost }, always, added: 0.0, score: None,
+            boost, always, added: 0.0, score: None,
         })
     }
 }

@@ -3,6 +3,7 @@
 //! when it gets there.
 mod changes;
 mod library;
+pub mod limits;
 mod lower;
 mod methods;
 mod read;

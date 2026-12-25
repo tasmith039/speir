@@ -276,7 +276,7 @@ impl Engine {
             return Response::with(status, v)
         }
         let (engine, who, id) = (self.clone(), who.clone(), task.id);
-        std::thread::Builder::new().name(format!("task-{id}")).spawn(move || {
+        std::thread::Builder::new().stack_size(crate::painless::limits::STACK).name(format!("task-{id}")).spawn(move || {
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.work(&who, &job, readers, &task, true))).unwrap_or_else(|_| Err(EsError::internal("the task crashed")));
             let result = match done { Ok((_, v)) => json!({"response": v}), Err(e) => json!({"error": e.body()}) };
             *task.done() = Some((result, task.started.elapsed()));

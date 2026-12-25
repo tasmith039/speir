@@ -4,9 +4,10 @@ pub mod queries;
 pub mod records;
 pub mod scoring;
 pub mod stored;
+pub mod templates;
 pub mod updates;
 use crate::error::{EsError, Res, token};
-use crate::painless::{self, Dict, Given, Machine, Order, Program, Run, Thrown, Ty, V, argument};
+use crate::painless::{self, limits, Dict, Given, Machine, Order, Program, Run, Thrown, Ty, V, argument};
 use records::Records;
 use serde_json::{Map, Value, json};
 use std::rc::Rc;
@@ -69,6 +70,7 @@ impl Context {
         if self == Context::Update { all.extend(FIELD); all.push(("metadata", &[])) }
         if let Context::Emit(ty) = self {
             all.push(("emit", match ty { "geo_point" => &[Ty::Double, Ty::Double], "boolean" => &[Ty::Bool], "long" | "date" => &[Ty::Long], "double" => &[Ty::Double], "composite" => &[MAP], _ => &[TEXT] }));
+            if ty == "date" { all.push(("parse", &[Ty::Def])) }
             if ty == "composite" { all.push(("emit", &[TEXT, Ty::Def])) }
         }
         all
@@ -77,7 +79,7 @@ impl Context {
 
 /// A script that's ready to run, with what the request gives it.
 #[derive(Clone, Debug)]
-pub struct Script { program: Arc<Program>, params: Arc<Value>, context: Context }
+pub struct Script { program: Arc<Program>, params: Arc<Value>, context: Context, /** Whether it can only go around its loops so many times. */ counted: bool }
 
 /// What a request says a script is.
 pub struct Said { pub lang: String, pub source: String, pub params: Value }
@@ -126,13 +128,17 @@ impl Script {
         // Elasticsearch puts more in there than what the request gives.
         if context.names().iter().any(|n| n.0 == "doc") && ["size(", "isEmpty(", "keySet(", "entrySet(", "values(", "forEach(", "containsValue("].iter().any(|m| text.contains(&format!("params.{m}"))) { return Err(EsError::unsupported("going through all of [params] in scripts")) }
         if context == Context::Score && ["_termStats", "explanation."].iter().any(|n| text.contains(n)) { return Err(EsError::unsupported("[_termStats] and [explanation] in scripts")) }
-        if context != Context::Moving && text.contains("MovingFunctions") { return Err(failed(&Thrown { class: "java.lang.IllegalArgumentException", why: "cannot resolve symbol [MovingFunctions]".into() }, "compile error", text)) }
+        if ![Context::Moving, Context::Test].contains(&context) && text.contains("MovingFunctions") { return Err(failed(&Thrown { class: "java.lang.IllegalArgumentException", why: "cannot resolve symbol [MovingFunctions]".into() }, "compile error", text)) }
         let calls = context.calls();
         let program = painless::program(text, &Given { names: context.names(), calls: &calls, gives: context.gives() }).map_err(|(t, at)| { let e = failed(&t, "compile error", text); match at { Some(at) if e.kind == "script_exception" => pointed(e, text, at), _ => e } })?;
-        Ok(Script { program: Arc::new(program), params: Arc::new(params), context })
+        let counted = matches!(context, Context::Test | Context::Emit(_) | Context::Ingest | Context::Heuristic | Context::Token);
+        Ok(Script { program: Arc::new(program), params: Arc::new(params), context, counted })
     }
     /// The same script with these [params].
     pub fn with(&self, params: Map<String, Value>) -> Res<Script> { Ok(Script { params: Arc::new(Value::Object(params)), ..self.clone() }) }
+    /// The same script, where Elasticsearch counts how often it goes around its loops. That depends on more than the context:
+    /// a search can be stopped, so most of its scripts can take as long as they want.
+    pub fn counted(self) -> Script { Script { counted: true, ..self } }
     pub fn text(&self) -> &str { &self.program.text }
     pub fn uses(&self, name: &str) -> bool { self.program.uses.contains(name) }
     /// Whether it says the same as another.
@@ -150,11 +156,14 @@ fn snake(class: &str) -> String {
     out
 }
 fn failed(t: &Thrown, when: &str, text: &str) -> EsError {
-    if t.class == "UnsupportedError" { return EsError::bad(t.why.clone()) }
+    if ["UnsupportedError", limits::LOOPED].contains(&t.class) { return EsError::bad(t.why.clone()) }
+    if t.class == limits::LATE { return EsError::new(429, "search_timeout_exception", "Time exceeded: a script took longer than the [timeout] of the search. Speir doesn't answer with a part of what there is") }
     let first = text.lines().next().unwrap_or_default();
     let shown = if text.lines().count() > 1 { format!("{first} ...") } else { first.to_string() };
     EsError::new(400, "script_exception", when).with(json!({"script_stack": [], "script": shown, "lang": "painless", "caused_by": {"type": snake(t.class), "reason": t.why}}))
 }
+/// Whether a field can be left out when its script ends with this. What Speir can't do, or stops, isn't the script's mistake.
+pub fn forgivable(e: &EsError) -> bool { e.kind == "script_exception" && !e.more.as_ref().and_then(|m| m["caused_by"]["type"].as_str()).is_some_and(|t| t.ends_with("_error")) }
 /// Show where in the script something is wrong.
 fn pointed(e: EsError, text: &str, at: usize) -> EsError {
     const AROUND: usize = 25;
@@ -205,6 +214,7 @@ impl Runner {
     pub fn run(&self, score: f64, given: &[V]) -> Res<V> {
         self.try_run(score, given).map_err(|t| {
             let e = self.script.error(&t);
+            if t.class == limits::LOOPED { return EsError::bad(format!("{}{}", t.why, match self.script.context { Context::Init => " (Scripted metric aggs init script)", Context::Map => " (Scripted metric aggs map script)", Context::Combine => " (Scripted metric aggs combine script)", Context::Reduce => " (reduce script)", _ => "" })) }
             // When it was the script of a runtime field that failed, that one says why.
             let inner = if t.class == records::INNER { self.host.records.as_ref().and_then(|r| r.wrong.take()) } else { None };
             match inner { Some(inner) => { let mut more = e.more.as_deref().cloned().unwrap_or_default(); more["caused_by"] = inner.body(); e.with(more) } None => e }
@@ -215,7 +225,7 @@ impl Runner {
         if self.script.context == Context::Update { self.host.ctx.replace(given.first().cloned()); }
         let mut given = given.iter();
         let names: Vec<V> = self.names.iter().map(|s| match s { Slot::Kept(v) => v.clone(), Slot::Score => V::Double(score), Slot::Given => given.next().cloned().unwrap_or(V::Null) }).collect();
-        Machine::new(&self.script.program, &self.host).run(&names)
+        Machine::new(&self.script.program, &self.host, self.script.counted).run(&names)
     }
     /// Something more in [params], for the next time it runs.
     pub fn give(&self, name: &str, v: V) { self.params.put(V::text(name), v); }
@@ -233,19 +243,6 @@ impl<T> Mine<T> { pub fn new(it: T) -> Self { Mine { on: std::thread::current().
 impl<T> std::ops::Deref for Mine<T> { type Target = T; fn deref(&self) -> &T { assert_eq!(self.on, std::thread::current().id(), "a script is run on another thread"); &self.it } }
 impl<T> Drop for Mine<T> { fn drop(&mut self) { if self.on == std::thread::current().id() { unsafe { std::mem::ManuallyDrop::drop(&mut self.it) } } } }
 
-/// Something that's inside itself would never end.
-pub fn looped(v: &V, what: &str) -> Res<()> {
-    fn deep(v: &V, around: &mut Vec<*const ()>) -> bool {
-        let (at, inside): (*const (), Vec<V>) = match v { V::List(l) => (Rc::as_ptr(l).cast(), l.all.borrow().clone()), V::Set(m) => (Rc::as_ptr(m).cast(), m.keys()), V::Map(m) => (Rc::as_ptr(m).cast(), m.pairs().into_iter().map(|p| p.1).collect()), _ => return false };
-        if around.contains(&at) { return true }
-        around.push(at);
-        let found = inside.iter().any(|v| deep(v, around));
-        around.pop();
-        found
-    }
-    if deep(v, &mut vec![]) { return Err(EsError::bad(format!("Iterable object is self-referencing itself{}", if what.is_empty() { String::new() } else { format!(" ({what})") }))) }
-    Ok(())
-}
 /// What a script field shows: a list as its values, and anything else as the only one.
 pub fn shown(v: &V) -> Res<Vec<Value>> {
     let list = match v { V::List(l) => l.of.is_none(), V::Set(_) => true, V::Obj(o) => matches!(&**o, painless::Obj::Thing(t) if t.items().is_some()), _ => false };

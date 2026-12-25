@@ -157,7 +157,7 @@ pub struct Keys { path: PathBuf, all: RwLock<Vec<Arc<Key>>>, writing: Mutex<()> 
 
 impl Keys {
     pub fn open(path: PathBuf) -> Res<Self> {
-        let saved: Value = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?).map_err(EsError::internal)? } else { json!({}) };
+        let saved: Value = if path.exists() { crate::json::own(&std::fs::read(&path)?).map_err(EsError::internal)? } else { json!({}) };
         let all = saved["keys"].as_array().into_iter().flatten().map(|k| Key::new(k).map(Arc::new)).collect::<Res<_>>()?;
         Ok(Keys { path, all: RwLock::new(all), writing: Mutex::new(()) })
     }

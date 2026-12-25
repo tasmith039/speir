@@ -2,6 +2,7 @@
 //! and every count is exact, over several indexes too.
 use crate::docs::Docs;
 use crate::error::{EsError, Res};
+use crate::painless::limits::{STACK, Until};
 use crate::query::Ctx;
 use crate::runtime::Maker;
 use crate::scripts::{Runner, Script};
@@ -139,6 +140,7 @@ fn definition<'a>(name: &str, def: &'a Value) -> Res<Def<'a>> {
     let def = def.as_object().ok_or_else(|| EsError::parse(format!("aggregation [{name}] must be an object")))?;
     let mut kinds = def.iter().filter(|(k, _)| !["aggs", "aggregations", "meta"].contains(&k.as_str()));
     let (Some((kind, body)), None) = (kinds.next(), kinds.next()) else { return Err(EsError::parse(format!("aggregation [{name}] needs exactly one type"))) };
+    if let Some((k, _)) = body.as_object().into_iter().flatten().find(|(_, v)| v.is_null()) { return Err(EsError::new(400, "x_content_parse_exception", format!("[{kind}] {k} doesn't support values of type: VALUE_NULL"))) }
     let meta = def.get("meta");
     if meta.is_some_and(|m| !m.is_object()) { return Err(EsError::parse(format!("Expected [START_OBJECT] under [meta], but got a [{}] in [{name}]", crate::error::token(def.get("meta").unwrap_or(&Value::Null))))) }
     Ok(Def { kind, body, subs: def.get("aggs").or(def.get("aggregations")), meta })
@@ -233,7 +235,8 @@ fn parallel<T: Send, R: Send>(work: Vec<T>, worth_it: bool, f: impl Fn(T) -> R +
     let mut out: Vec<Option<R>> = work.iter().map(|_| None).collect();
     let queue = Mutex::new(work.into_iter().zip(&mut out));
     let run = || loop { let next = queue.lock().unwrap().next(); let Some((item, slot)) = next else { return }; *slot = Some(f(item)) };
-    std::thread::scope(|s| { for _ in 0..helpers { s.spawn(run); } run() });
+    let until = Until::now();
+    std::thread::scope(|s| { for _ in 0..helpers { let _ = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, || { let _until = Until::new(until); run() }); } run() });
     drop(queue);
     out.into_iter().map(|r| r.expect("every piece is done")).collect()
 }

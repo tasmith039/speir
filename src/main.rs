@@ -22,6 +22,7 @@ mod info;
 mod ingest;
 mod intervals;
 mod ip;
+mod json;
 mod keys;
 mod late;
 mod look;
@@ -59,7 +60,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[global_allocator]
-static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static ALLOC: painless::limits::Counted = painless::limits::Counted;
 
 /// `mi_option_purge_delay` in mimalloc.h, which the crate has no name for.
 const PURGE_DELAY: i32 = 15;
@@ -90,7 +91,7 @@ fn main() {
     let processors = ingest::Processors::parse(&env("SPEIR_PROCESSORS", ""), Duration::from_secs(seconds)).unwrap_or_else(|e| { eprintln!("SPEIR_PROCESSORS: {e}"); std::process::exit(1) });
     let engine = Engine::open(data.clone().into(), auth.is_some(), processors).unwrap_or_else(|e| { eprintln!("can't open {data}: {}", e.reason); std::process::exit(1) });
     let app = Arc::new(App { engine: Arc::new(engine), auth, processing: tokio::sync::Semaphore::new(PROCESSING) });
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(16).thread_keep_alive(Duration::from_secs(5)).enable_all().build().expect("runtime");
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(16).thread_stack_size(painless::limits::STACK).thread_keep_alive(Duration::from_secs(5)).enable_all().build().expect("runtime");
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| { eprintln!("can't listen on {listen}: {e}"); std::process::exit(1) });
         eprintln!("speir {} on http://{listen}, data in {data}, {}", env!("CARGO_PKG_VERSION"), if app.auth.is_some() { "password required" } else { "no password" });

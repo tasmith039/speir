@@ -1,7 +1,7 @@
 Speir
 Copyright (c) 2026 the Speir contributors
 
-Some parts of Speir follow two projects under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
+Some parts of Speir follow other projects under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
 how it picks the passages for highlighting (src/highlight.rs), which words it suggests (src/suggest.rs), which words
 more_like_this looks for (src/alike.rs), how span queries match (src/spans.rs), how patterns are read (src/regexp.rs),
 which completions a typo finds (src/complete.rs), what a text with synonyms asks for (src/asks.rs), how distances, circles and
@@ -16,6 +16,11 @@ This product includes software developed at The Apache Software Foundation (http
 
 Elasticsearch 7.10
 Copyright 2009-2020 Elasticsearch
+
+mustache.java
+Copyright 2010 RightTime, Inc.
+How it reads a template, which src/scripts/templates.rs follows (also written anew in Rust), is under the Apache License 2.0
+too (https://github.com/spullara/mustache.java).
 
 From Lucene's own notice: the German, Spanish, Finnish, French, Hungarian, Italian, Portuguese, Russian and Swedish light
 stemmers are based on BSD-licensed reference implementations by Jacques Savoy and Ljiljana Dolamic, and the Arabic, Persian,

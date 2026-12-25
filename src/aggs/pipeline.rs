@@ -189,6 +189,20 @@ fn number_of(agg: &Value, name: &str, path: &[&str]) -> Res<Option<f64>> {
         }
     }
     let no = || EsError::bad(format!("path not supported for [{name}]: [{}]", path.join(", ")));
+    if let Some(hits) = agg.get("hits").and_then(|h| h["hits"].as_array()) {
+        let [asked] = path else { return Err(if path.is_empty() { not_a_number("InternalTopHits", name) } else { no() }) };
+        let hit = hits.first().ok_or_else(|| EsError::bad(format!("there's no record in [{name}] to take [{asked}] from")))?;
+        // In small letters, so a field with a capital in its name is never found. It's the same in Elasticsearch.
+        let asked = asked.to_lowercase();
+        let mut parts = asked.split('.');
+        let v = match parts.next() {
+            Some("_score") => return Ok(Some(null(&hit["_score"]))),
+            Some("_sort") => match hit["sort"].as_array().map(Vec::as_slice) { Some([v]) => v, all => return Err(EsError::bad(format!("property path for top_hits [{name}] requires a single sort value, got {}", all.map_or(0, <[Value]>::len)))) },
+            Some("_source") => parts.next().and_then(|f| hit["_source"].get(f)).filter(|v| !v.is_null()).ok_or_else(no)?,
+            _ => return Err(no()),
+        };
+        return match v { Value::Number(n) => Ok(n.as_f64()), Value::String(_) => Err(not_a_number("String", name)), Value::Bool(_) => Err(not_a_number("Boolean", name)), Value::Array(_) => Err(not_a_number("ArrayList", name)), _ => Err(not_a_number("LinkedHashMap", name)) };
+    }
     match path {
         [] | ["value"] => agg.get("value").map(|v| Some(null(v))).ok_or_else(|| if path.is_empty() { not_a_number("InternalStats", name) } else { no() }),
         [k @ ("lat" | "lon")] if let Some(p) = agg.get("location") => Ok(Some(null(&p[k]))),
@@ -258,6 +272,7 @@ fn in_order<'p, 'a>(spec: &Map<String, Value>, pipes: &'p [Pipe<'a>]) -> Res<Vec
                 if i + 1 == steps.len() && ["_key", "_count"].contains(&s.name) { whole = false; break }
                 def = def.get("aggs").or(def.get("aggregations")).and_then(|d| d.get(s.name)).ok_or_else(|| invalid(format!("No aggregation [{}] found for path [{path}]", s.name)))?;
             }
+            if let Some(last) = steps.last() && last.key.is_some() && let Some(top) = def.get("top_hits") && top.get("size").and_then(number) != Some(1.0) { return Err(EsError::bad(format!("property paths for top_hits [{}] require configuring it with size to 1", last.name))) }
             if let Some(last) = steps.last() && whole && last.key.is_none() && def.get("scripted_metric").is_some() { return Err(not_a_number("InternalScriptedMetric", last.name)) }
         }
         open.pop();
