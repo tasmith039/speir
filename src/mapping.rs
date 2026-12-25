@@ -401,6 +401,16 @@ fn merge_object(old: &mut Value, add: &Value, path: &str) -> Res<()> {
     Ok(())
 }
 
+/// The definition of every text field, also those in `fields`.
+fn each_text(node: &mut Value, change: &mut dyn FnMut(&mut Map<String, Value>)) {
+    for part in ["properties", "fields"] {
+        for def in node.get_mut(part).and_then(Value::as_object_mut).into_iter().flat_map(|o| o.values_mut()) {
+            if def["type"] == "text" && let Some(def) = def.as_object_mut() { change(def) }
+            each_text(def, change);
+        }
+    }
+}
+
 pub fn dynamic_of(def: &Value, inherited: Dynamic) -> Res<Dynamic> {
     Ok(match def.get("dynamic") {
         None => inherited,
@@ -448,11 +458,25 @@ impl Mapping {
 
     fn used(&self, kind: char) -> usize { self.slots.values().filter(|s| s.starts_with(kind)).count() }
 
+    /// A text field without an analyzer has the one called `default`, and Elasticsearch only shows that when the field is
+    /// searched with another one.
+    fn hide_default(&self, def: &mut Map<String, Value>) {
+        if def.get("analyzer").is_some_and(|a| a == "default") { def.shift_remove("analyzer"); }
+        let usual = def.get("analyzer").and_then(Value::as_str).unwrap_or(if self.analyzers.usual_search() == "default_search" { "default_search" } else { "default" });
+        if def.get("search_analyzer").is_some_and(|a| a == usual) { def.shift_remove("search_analyzer"); }
+    }
+    fn show_default(&self, def: &mut Map<String, Value>) {
+        let same = def.get("search_analyzer").map_or(self.analyzers.usual_search() != "default_search", |a| a == "default");
+        if !same && !def.contains_key("analyzer") { def.insert("analyzer".into(), json!("default")); }
+    }
+
     /// Add fields. Changing an existing field's type is an error, as in Elasticsearch.
     /// Returns whether the slots ran out, so the index needs rebuilding with the new, larger pool.
     pub fn merge(&mut self, add: &Value) -> Res<bool> {
-        let mut merged = self.json.clone();
-        merge_object(&mut merged, &canonical("", add)?, "")?;
+        let (mut merged, mut add) = (self.json.clone(), canonical("", add)?);
+        for m in [&mut merged, &mut add] { each_text(m, &mut |def| self.hide_default(def)) }
+        merge_object(&mut merged, &add, "")?;
+        each_text(&mut merged, &mut |def| self.show_default(def));
         let mut found = Found { fields: BTreeMap::new(), aliases: BTreeMap::new() };
         self.collect(&merged, "", None, &mut found)?;
         let mut slots = self.slots.clone();
@@ -517,8 +541,9 @@ impl Mapping {
         let ignore_above = def["ignore_above"].as_u64().map_or(usize::MAX, |n| n as usize);
         let ty = match name {
             "text" => {
-                let analyzer = def["analyzer"].as_str().unwrap_or(self.analyzers.usual()).to_string();
-                let search_analyzer = def["search_analyzer"].as_str().unwrap_or(if def["analyzer"].is_null() { self.analyzers.usual_search() } else { &analyzer }).to_string();
+                let given = def["analyzer"].as_str().filter(|a| *a != "default");
+                let analyzer = given.unwrap_or(self.analyzers.usual()).to_string();
+                let search_analyzer = def["search_analyzer"].as_str().unwrap_or(if given.is_none() { self.analyzers.usual_search() } else { &analyzer }).to_string();
                 self.analyzers.get(&search_analyzer)?;
                 let own = self.analyzers.for_storing(&analyzer)?.gap();
                 let gap = def["position_increment_gap"].as_u64().map_or(own.unwrap_or(100), |n| n as usize);

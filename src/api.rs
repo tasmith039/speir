@@ -755,12 +755,16 @@ impl Engine {
     }
 }
 
+/// Elasticsearch keeps every setting as a text.
+fn texts(v: &Value) -> Value {
+    match v { Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), texts(v))).collect(), Value::Array(a) => a.iter().map(texts).collect(), Value::String(_) | Value::Null => v.clone(), _ => json!(v.to_string()) }
+}
 fn settings(ix: &Index) -> Value {
     // As they were sent, also the ones that do nothing here.
     let mut s = json!({"number_of_shards": "1", "number_of_replicas": "0", "uuid": ix.uuid, "provided_name": ix.name});
     for (k, v) in ix.mapping().settings.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) {
         let (mut at, mut names) = (&mut s, k.split('.').peekable());
-        while let Some(n) = names.next() { if names.peek().is_some() { if !at[n].is_object() { at[n] = json!({}) } at = &mut at[n] } else { at[n] = if v.is_object() || v.is_string() { v.clone() } else { json!(v.to_string()) } } }
+        while let Some(n) = names.next() { if names.peek().is_some() { if !at[n].is_object() { at[n] = json!({}) } at = &mut at[n] } else { at[n] = texts(v) } }
     }
     json!({"index": s})
 }

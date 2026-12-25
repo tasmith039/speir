@@ -32,6 +32,7 @@ impl<'a> Args<'a> {
             None => None,
             Some(Value::Array(a)) => Some(a.iter().map(|v| match v { Value::String(s) => Ok(s.clone()), Value::Number(_) | Value::Bool(_) => Ok(v.to_string()), _ => Err(self.bad(format!("[{key}] must be a list of texts"))) }).collect::<Res<_>>()?),
             Some(Value::String(s)) => Some(s.split(',').map(|p| trim(p).to_string()).filter(|p| !p.is_empty()).collect()),
+            Some(Value::Object(_)) => return Err(self.bad(format!("[{key}] must be a list of texts"))),
             Some(v) => Some(vec![v.to_string()]),
         })
     }
@@ -298,9 +299,9 @@ impl Factory<'_> {
                 let updateable = a.flag("updateable", false)?;
                 let lenient = a.flag("lenient", updateable)?;
                 if let Some(f) = a.text("format")?.filter(|f| f != "solr") { return Err(a.cant(format!("the format [{f}]"))) }
-                let rules = match (a.text("synonyms_set")?, a.get("synonyms")) {
+                let rules = match (a.list("synonyms_set")?, a.get("synonyms")) {
                     (Some(_), Some(_)) => return Err(a.bad("cannot specify both `synonyms_set` and `synonyms`")),
-                    (Some(name), None) => { if !updateable { return Err(a.bad("[synonyms_set] needs [updateable: true]")) } before.sets.borrow_mut().push(name.clone()); super::sets::rules(&name) }
+                    (Some(names), None) => { if !updateable { return Err(a.bad("[synonyms_set] needs [updateable: true]")) } before.sets.borrow_mut().extend(names.iter().cloned()); super::sets::rules(&names, !lenient)? }
                     (None, Some(Value::Array(l))) => l.iter().map(|v| v.as_str().map(String::from).ok_or_else(|| a.bad("[synonyms] must be a list of texts"))).collect::<Res<_>>()?,
                     (None, Some(Value::String(s))) => vec![s.clone()],
                     (None, _) => return Err(if by_name { a.bad("Analysis settings required - can't instantiate analysis factory") } else { a.bad("synonym requires either `synonyms`, `synonyms_set` or `synonyms_path` to be configured") }),

@@ -9,6 +9,7 @@ RUN touch src/main.rs && cargo build --release --locked && mkdir /data
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /src/target/release/speir /speir
 COPY --from=build --chown=nonroot:nonroot /data /data
+COPY LICENSE NOTICE /
 ENV SPEIR_LISTEN=0.0.0.0:9200 SPEIR_DATA=/data
 VOLUME /data
 EXPOSE 9200

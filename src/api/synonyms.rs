@@ -59,7 +59,8 @@ impl Engine {
             ("GET", [name]) => { p.check(path, &["from", "size"])?; let set = find(name)?; Response::ok(json!({"count": set.len(), "synonyms_set": part(set.iter().map(show), p)?})) }
             ("GET", [name, id]) => { p.check(path, &[])?; find(name)?.get_key_value(*id).map_or_else(|| Err(missing(format!("synonym rule [{id}] not found"))), |r| Response::ok(show(r))) }
             ("PUT", [name]) => {
-                p.check(path, &["refresh"])?;
+                p.check(path, &["refresh", "append"])?;
+                let append = p.flag("append")?;
                 let body = json_body(&r.body)?;
                 let listed = match fields(&body, "synonyms_set", &["synonyms_set"])?.get("synonyms_set") { Some(Value::Array(a)) => a.as_slice(), Some(one @ Value::Object(_)) => std::slice::from_ref(one), None => return Err(EsError::bad("Failed to parse: Required [synonyms_set]")), _ => return Err(EsError::bad("Failed to parse: [synonyms_set] must be a list of rules")) };
                 let mut set = Set::new();
@@ -74,7 +75,12 @@ impl Engine {
                 invalid(&wrong)?;
                 if listed.len() > MOST_RULES { return Err(too_many()) }
                 let _one_at_a_time = self.creating.lock().unwrap();
-                self.change(name, Some(set), if find(name).is_ok() { "updated" } else { "created" }, p)
+                let before = find(name).ok();
+                if append && let Some(before) = &before {
+                    if before.len() + listed.len() > MOST_RULES { return Err(too_many()) }
+                    set = before.iter().map(|(id, rule)| (id.clone(), rule.clone())).chain(set).collect();
+                }
+                self.change(name, Some(set), if before.is_some() { "updated" } else { "created" }, p)
             }
             ("PUT", [name, id]) => {
                 p.check(path, &["refresh"])?;

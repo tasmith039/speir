@@ -343,6 +343,17 @@ describe('the index', () => {
     await plural.put('1', { name: 'Kettles' }, { refresh: true });
     assert.equal((await plural.search({ text: 'kettle', typos: false })).total, 1);
   });
+
+  test('takes synonyms', async () => {
+    const products = speir.index<{ title: string }>(`synonyms-${n++}`, { title: { type: 'text', search_analyzer: 'synonyms' } }, {
+      settings: { analysis: {
+        filter: { words: { type: 'synonym_graph', synonyms: ['tv, television', 'ny, new york'] } },
+        analyzer: { synonyms: { tokenizer: 'standard', filter: ['lowercase', 'words'] } },
+      } },
+    });
+    await products.putMany([{ title: 'A television in New York' }, { title: 'A new lamp from York' }], { id: 'title', refresh: true });
+    for (const [text, total] of [['tv', 1], ['telly', 0], ['ny', 1], ['TV ny', 1]] as const) assert.equal((await products.search({ text })).total, total, text);
+  });
 });
 
 describe('the connection', () => {

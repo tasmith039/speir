@@ -40,7 +40,20 @@ List the fields you want to search, filter, sort or count by. The rest of a reco
 | `integer`, `long`, `double`, … | numbers | |
 | `boolean`, `date` | | |
 
-For both, index it twice: `title: { type: 'text', fields: { raw: 'keyword' } }`. Search `title` and sort by `title.raw`. A field can hold a list without saying so, and an object is `author: { properties: { name: 'text' } }`. To have "kettles" find "kettle": `{ type: 'text', analyzer: 'english' }`.
+For both, index it twice: `title: { type: 'text', fields: { raw: 'keyword' } }`. Search `title` and sort by `title.raw`. A field can hold a list without saying so, and an object is `author: { properties: { name: 'text' } }`. To have "kettles" find "kettle": `{ type: 'text', analyzer: 'english' }`, and there's one for each of 35 languages.
+
+To have "tv" find "television", make an analyzer with synonyms:
+
+```ts
+const products = speir.index('products', { title: { type: 'text', search_analyzer: 'synonyms' } }, {
+  settings: { analysis: {
+    filter: { words: { type: 'synonym_graph', synonyms: ['tv, television', 'ny, new york'] } },
+    analyzer: { synonyms: { tokenizer: 'standard', filter: ['lowercase', 'words'] } },
+  } },
+});
+```
+
+`search` looks up each word on its own. So "ny" finds "New York", but "new york" doesn't find "NY". For that, use `products.query({ query: { match: { title: text } } })`.
 
 ## Search
 

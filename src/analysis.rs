@@ -215,6 +215,7 @@ impl Analyzers {
         Ok(a)
     }
     pub fn get(&self, name: &str) -> Res<Analyzer> {
+        let name = if name == "default" { self.usual() } else { name };
         static BUILT_IN: LazyLock<std::sync::Mutex<BTreeMap<String, Analyzer>>> = LazyLock::new(Default::default);
         if let Some(a) = self.own.get(name) { return Ok(a.clone()) }
         // These are made when they're first asked for.

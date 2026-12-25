@@ -69740,8 +69740,8 @@ true
 }
 },
 "index: search_quote_analyzer": {
-"status": 400,
-"error": "resource_already_exists_exception"
+"status": 200,
+"answer": true
 },
 "gear: _field_caps": {
 "status": 200,
@@ -86150,6 +86150,49 @@ null,
 "status": 400,
 "error": "action_request_validation_exception"
 },
+"synonym set: PUT, append": {
+"status": 200,
+"answer": [
+"updated",
+0,
+[
+[
+"words",
+[
+"asked"
+]
+]
+]
+]
+},
+"synonym set: GET what was appended": {
+"status": 200,
+"answer": {
+"count": 5,
+"synonyms_set": [
+{
+"id": "nb",
+"synonyms": "laptop => fox"
+},
+{
+"id": "ny",
+"synonyms": "ny, new york, big apple"
+},
+{
+"id": "r",
+"synonyms": "red, cheap"
+},
+{
+"id": "tv",
+"synonyms": "tv => television, telly set"
+},
+{
+"id": "w",
+"synonyms": "fox, wolf"
+}
+]
+}
+},
 "synonym set: PUT, not a set": {
 "status": 400,
 "error": "illegal_argument_exception"
@@ -86179,132 +86222,308 @@ null,
 "timed_out": false,
 "hits": {
 "total": {
-"value": 132,
+"value": 126,
 "relation": "eq"
 },
 "max_score": null,
 "hits": [
 {
-"_id": "92",
-"_score": 4.1340427,
+"_id": "173",
+"_score": 3.8795207,
 "sort": [
-4.1340427,
-92
-]
-},
-{
-"_id": "217",
-"_score": 4.1340427,
-"sort": [
-4.1340427,
-217
-]
-},
-{
-"_id": "11",
-"_score": 4.0171337,
-"sort": [
-4.0171337,
-11
-]
-},
-{
-"_id": "124",
-"_score": 3.6863084,
-"sort": [
-3.6863084,
-124
+3.8795207,
+173
 ]
 },
 {
 "_id": "74",
-"_score": 3.5998042,
+"_score": 3.6700382,
 "sort": [
-3.5998042,
+3.6700382,
 74
 ]
 },
 {
-"_id": "149",
-"_score": 3.047718,
+"_id": "11",
+"_score": 3.55956,
 "sort": [
-3.047718,
-149
-]
-},
-{
-"_id": "134",
-"_score": 2.9861631,
-"sort": [
-2.9861631,
-134
-]
-},
-{
-"_id": "113",
-"_score": 2.9470096,
-"sort": [
-2.9470096,
-113
-]
-},
-{
-"_id": "216",
-"_score": 2.8648672,
-"sort": [
-2.8648672,
-216
-]
-},
-{
-"_id": "176",
-"_score": 2.839671,
-"sort": [
-2.839671,
-176
-]
-},
-{
-"_id": "199",
-"_score": 2.7532544,
-"sort": [
-2.7532544,
-199
+3.55956,
+11
 ]
 },
 {
 "_id": "43",
-"_score": 2.6092653,
+"_score": 3.1808245,
 "sort": [
-2.6092653,
+3.1808245,
 43
 ]
 },
 {
-"_id": "115",
-"_score": 2.6092653,
+"_id": "210",
+"_score": 3.1808245,
 "sort": [
-2.6092653,
-115
-]
-},
-{
-"_id": "143",
-"_score": 2.6092653,
-"sort": [
-2.6092653,
-143
+3.1808245,
+210
 ]
 },
 {
 "_id": "88",
-"_score": 2.4786627,
+"_score": 3.0462382,
 "sort": [
-2.4786627,
+3.0462382,
 88
+]
+},
+{
+"_id": "239",
+"_score": 2.965547,
+"sort": [
+2.965547,
+239
+]
+},
+{
+"_id": "176",
+"_score": 2.8774657,
+"sort": [
+2.8774657,
+176
+]
+},
+{
+"_id": "41",
+"_score": 2.8005996,
+"sort": [
+2.8005996,
+41
+]
+},
+{
+"_id": "162",
+"_score": 2.8005996,
+"sort": [
+2.8005996,
+162
+]
+},
+{
+"_id": "187",
+"_score": 2.8005996,
+"sort": [
+2.8005996,
+187
+]
+},
+{
+"_id": "158",
+"_score": 2.7718863,
+"sort": [
+2.7718863,
+158
+]
+},
+{
+"_id": "113",
+"_score": 2.7043824,
+"sort": [
+2.7043824,
+113
+]
+},
+{
+"_id": "141",
+"_score": 2.6530342,
+"sort": [
+2.6530342,
+141
+]
+},
+{
+"_id": "143",
+"_score": 2.6530342,
+"sort": [
+2.6530342,
+143
 ]
 }
 ]
+}
+}
+},
+"synonym set: PUT another set": {
+"status": 201,
+"answer": [
+"created",
+0,
+[]
+]
+},
+"analyze: several synonym sets": {
+"status": 200,
+"answer": [
+[
+"crimson",
+0,
+0,
+3,
+"SYNONYM",
+1
+],
+[
+"cheap",
+0,
+0,
+3,
+"SYNONYM",
+1
+],
+[
+"scarlet",
+0,
+0,
+3,
+"SYNONYM",
+1
+],
+[
+"red",
+0,
+0,
+3,
+"<ALPHANUM>",
+1
+],
+[
+"wolf",
+1,
+4,
+7,
+"SYNONYM",
+1
+],
+[
+"fox",
+1,
+4,
+7,
+"<ALPHANUM>",
+1
+]
+]
+},
+"analyze: a set that has to be there": {
+"status": 404,
+"error": "resource_not_found_exception"
+},
+"synonym set: DELETE another set": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"index: _mapping, search analyzers": {
+"status": 200,
+"answer": {
+"properties": {
+"a": {
+"type": "text",
+"analyzer": "default",
+"search_analyzer": "asked"
+},
+"b": {
+"type": "text",
+"analyzer": "kept"
+},
+"c": {
+"type": "text",
+"analyzer": "starts",
+"search_analyzer": "standard"
+},
+"d": {
+"type": "text",
+"analyzer": "parts"
+},
+"e": {
+"type": "text",
+"analyzer": "page"
+},
+"f": {
+"type": "text",
+"analyzer": "french"
+},
+"n": {
+"type": "integer"
+}
+}
+}
+},
+"index: _settings, analyzers": {
+"status": 200,
+"answer": {
+"filter": {
+"parts": {
+"catenate_all": "true",
+"type": "word_delimiter_graph",
+"preserve_original": "true"
+},
+"set": {
+"type": "synonym_graph",
+"updateable": "true",
+"synonyms_set": "things"
+},
+"starts": {
+"type": "edge_ngram",
+"min_gram": "2",
+"max_gram": "6"
+},
+"pairs": {
+"type": "synonym",
+"synonyms": [
+"laptop, notebook",
+"fox, foxes",
+"run => running, jog"
+]
+}
+},
+"analyzer": {
+"parts": {
+"filter": [
+"parts",
+"lowercase"
+],
+"tokenizer": "whitespace"
+},
+"page": {
+"filter": [
+"lowercase"
+],
+"char_filter": [
+"html_strip"
+],
+"tokenizer": "standard"
+},
+"asked": {
+"filter": [
+"lowercase",
+"set"
+],
+"tokenizer": "standard"
+},
+"kept": {
+"filter": [
+"lowercase",
+"pairs"
+],
+"tokenizer": "standard"
+},
+"starts": {
+"filter": [
+"lowercase",
+"starts"
+],
+"tokenizer": "standard"
+}
 }
 }
 },

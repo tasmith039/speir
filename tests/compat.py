@@ -516,7 +516,7 @@ case('api: _analyze, a default analyzer', 'POST', '/usual/_analyze', {'text': 'R
 case('index: default_search', 'PUT', '/usual_search', {'settings': {'analysis': {'analyzer': {'default_search': {'type': 'english'}}}}})
 case('doc: default_search', 'PUT', '/usual_search/_doc/1?refresh=true', {'a': 'run foxes'}, written)
 for q in ('running', 'foxes'): case(f'doc: default_search, {q}', 'POST', '/usual_search/_search', {'query': {'match': {'a': q}}}, ranked)
-case('index: search_quote_analyzer', 'PUT', '/strict', {'mappings': {'properties': {'a': {'type': 'text', 'analyzer': 'english', 'search_quote_analyzer': 'standard'}}}}, supported=False)
+case('index: search_quote_analyzer', 'PUT', '/quote', {'mappings': {'properties': {'a': {'type': 'text', 'analyzer': 'english', 'search_quote_analyzer': 'standard'}}}}, supported=False)
 case('gear: _field_caps', 'GET', f'{G}/_field_caps?fields=*', None, lambda r: {k: {t: [v['searchable'], v['aggregatable']] for t, v in x.items()} for k, x in r['fields'].items() if k[0] != '_'})
 case('gear: _explain', 'POST', f'{G}/_explain/3', {'query': {'match': {'all': 'fox oak'}}}, lambda r: [r['matched'], (r.get('explanation') or {}).get('value')])
 case('gear: _validate', 'POST', f'{G}/_validate/query', {'query': {'term': {'n': 'x'}}}, lambda r: r['valid'])
@@ -679,9 +679,17 @@ case('synonym set: GET', 'GET', '/_synonyms/things', None, lambda r: r); case('s
 case('synonym set: GET a rule', 'GET', '/_synonyms/things/nb', None, lambda r: r); case('synonym set: GET a rule that is not there', 'GET', '/_synonyms/things/nope')
 case('synonym set: GET all', 'GET', '/_synonyms', None, lambda r: [x for x in r['results'] if x['synonyms_set'] == 'things'])
 for name, rule in [('empty', ''), ('two arrows', 'a => b => c'), ('nothing after the arrow', 'a => ')]: case(f'synonym set: a wrong rule, {name}', 'PUT', '/_synonyms/things/bad', {'synonyms': rule})
+case('synonym set: PUT, append', 'PUT', '/_synonyms/things?append=true', {'synonyms_set': [{'id': 'r', 'synonyms': 'red, cheap'}, {'id': 'w', 'synonyms': 'fox, wolf'}]}, reloaded)
+case('synonym set: GET what was appended', 'GET', '/_synonyms/things', None, lambda r: r)
 case('synonym set: PUT, not a set', 'PUT', '/_synonyms/things', {'rules': []})
 case('synonym set: DELETE a rule', 'DELETE', '/_synonyms/things/nb', None, reloaded); case('synonym set: DELETE a rule that is not there', 'DELETE', '/_synonyms/things/nb')
 word('a set without that rule', {'match': {'a': 'red laptop'}})
+case('synonym set: PUT another set', 'PUT', '/_synonyms/more', {'synonyms_set': [{'id': 'a', 'synonyms': 'red, crimson'}, {'id': 'z', 'synonyms': 'red, scarlet'}]}, reloaded)
+case('analyze: several synonym sets', 'POST', '/_analyze', {'text': 'red fox', 'tokenizer': 'standard', 'filter': [{'type': 'synonym_graph', 'synonyms_set': ['things', 'more', 'nope'], 'updateable': True}]}, analyzed)
+case('analyze: a set that has to be there', 'POST', '/_analyze', {'text': 'red', 'tokenizer': 'standard', 'filter': [{'type': 'synonym', 'synonyms_set': 'nope', 'updateable': True, 'lenient': False}]})
+case('synonym set: DELETE another set', 'DELETE', '/_synonyms/more', None, lambda r: r)
+case('index: _mapping, search analyzers', 'GET', f'{W}/_mapping', None, lambda r: r['words']['mappings'])
+case('index: _settings, analyzers', 'GET', f'{W}/_settings', None, lambda r: r['words']['settings']['index']['analysis'])
 case('synonym set: DELETE while in use', 'DELETE', '/_synonyms/things'); case('index: DELETE with synonyms', 'DELETE', W)
 case('synonym set: DELETE', 'DELETE', '/_synonyms/things', None, lambda r: r); case('synonym set: GET missing', 'GET', '/_synonyms/things')
 case('index: a set when storing', 'PUT', W, {'settings': {'analysis': {'filter': {'f': {'type': 'synonym', 'synonyms_set': 'things', 'updateable': True}}, 'analyzer': {'a': {'tokenizer': 'standard', 'filter': ['f']}}}}, 'mappings': {'properties': {'a': {'type': 'text', 'analyzer': 'a'}}}})
@@ -690,11 +698,11 @@ case('index: DELETE', 'DELETE', I)
 case('index: DELETE missing', 'DELETE', I)
 
 # ---- running and comparing ------------------------------------------------------------------------------------------
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search words'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words'.split() + ['type-' + t for t in 'search-as-you-type geo-point dense-vector'.split()]
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
-    c('DELETE', '/_index_template/t1'); c('DELETE', '/_synonyms/things')
+    c('DELETE', '/_index_template/t1'); [c('DELETE', f'/_synonyms/{s}') for s in ('things', 'more')]
     assert c('PUT', P, MAPPING)[0] == 200
     body = ''.join(lines({'index': {'_id': d['id']}}, d) for d in products())
     s, r = c('POST', f'{P}/_bulk?refresh=true', body, NDJSON)

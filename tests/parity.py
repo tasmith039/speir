@@ -15,7 +15,9 @@ from server import NDJSON, Server
 VERSION = 'v9.6.0'
 ROOT = pathlib.Path(__file__).parent.parent / 'target/elasticsearch-tests'
 MAIN = 'rest-api-spec/src/yamlRestTest/resources/rest-api-spec/test'; AGGS = 'modules/aggregations/src/yamlRestTest/resources/rest-api-spec/test/aggregations'
+ANALYSIS = 'modules/analysis-common/src/yamlRestTest/resources/rest-api-spec/test'
 API = 'rest-api-spec/src/main/resources/rest-api-spec/api'
+ANALYZERS = 'Analyzers and languages'
 # What an app that searches its own records uses. The other folders are about running a cluster (nodes, shards,
 # snapshots, tasks) and about metrics and logs. The last line of the output says how many tests that leaves out.
 AREAS = {
@@ -23,7 +25,8 @@ AREAS = {
     'Counting (aggregations)': ['aggregations', 'search.aggregation'],
     'Records': ['index', 'create', 'get', 'get_source', 'exists', 'delete', 'update', 'bulk', 'mget', 'termvectors', 'mtermvectors', 'delete_by_query', 'update_by_query', 'reindex'],
     'Indexes, fields and aliases': ['indices.create', 'indices.delete', 'indices.exists', 'indices.get', 'indices.get_mapping', 'indices.put_mapping', 'indices.get_field_mapping', 'indices.get_settings', 'indices.put_settings', 'indices.analyze', 'indices.refresh', 'indices.flush', 'indices.open', 'indices.close', 'indices.put_alias', 'indices.get_alias', 'indices.delete_alias', 'indices.exists_alias', 'indices.update_aliases', 'indices.put_index_template', 'indices.get_index_template', 'indices.delete_index_template', 'indices.exists_index_template', 'indices.put_template', 'indices.get_template', 'indices.exists_template', 'indices.sort', 'mapping', 'cat.indices', 'cat.count', 'cat.aliases', 'cat.templates', 'info', 'ping'],
-    'Synonyms, scripts and pipelines': ['synonyms', 'scripts', 'ingest', 'search.templates'],
+    ANALYZERS: [],
+    'Synonym sets, scripts and pipelines': ['synonyms', 'scripts', 'ingest', 'search.templates'],
     'Vectors': ['search.vectors', 'search.retrievers'],
 }
 DONE, REFUSED, WRONG, SKIPPED = 'the same', 'refused', 'differs', 'skipped'
@@ -38,11 +41,11 @@ class Wrong(Exception): pass
 
 
 def download():
-    if ROOT.exists(): return
-    print(f"Downloading Elasticsearch {VERSION}'s REST tests", file=sys.stderr); part = ROOT.with_suffix('.part'); subprocess.run(['rm', '-rf', part], check=True); part.parent.mkdir(exist_ok=True)
+    if (ROOT / ANALYSIS).exists(): return
+    print(f"Downloading Elasticsearch {VERSION}'s REST tests", file=sys.stderr); part = ROOT.with_suffix('.part'); subprocess.run(['rm', '-rf', part, ROOT], check=True); part.parent.mkdir(exist_ok=True)
     git = lambda *args: subprocess.run(['git', '-c', 'advice.detachedHead=false', *args], check=True)
     git('clone', '-q', '--depth', '1', '--branch', VERSION, '--filter=blob:none', '--sparse', 'https://github.com/elastic/elasticsearch.git', str(part))
-    git('-C', str(part), 'sparse-checkout', 'set', '--no-cone', *(f'/{p}/*' for p in (MAIN, AGGS, API))); part.rename(ROOT)
+    git('-C', str(part), 'sparse-checkout', 'set', '--no-cone', *(f'/{p}/*' for p in (MAIN, AGGS, ANALYSIS, API))); part.rename(ROOT)
 
 def find(answer, path, kept):
     """`hits.hits.0._id` in an answer. A dot in a name is written `\\.`."""
@@ -144,6 +147,7 @@ class Player:
 
     def clean(self):
         for row in self.server.client('GET', '/_cat/indices?format=json')[1]: self.server.client('DELETE', '/' + urllib.parse.quote(row['index']))
+        for row in self.server.client('GET', '/_synonyms?size=1000')[1]['results']: self.server.client('DELETE', '/_synonyms/' + urllib.parse.quote(row['synonyms_set'], ''))
 
 CHECKS = {
     'match': same, 'length': lambda want, got: got is not None and len(got) == int(want), 'gt': lambda want, got: got > want, 'gte': lambda want, got: got >= want, 'lt': lambda want, got: got < want, 'lte': lambda want, got: got <= want,
@@ -162,6 +166,9 @@ def tests(only):
         for file in sorted(base.rglob('*.yml')):
             name = str(file.relative_to(base).with_suffix('')); area = folders.get(name.split('/')[0])
             if area and (not only or any(o in name for o in only)): yield area, name, file
+    for file in sorted((ROOT / ANALYSIS).rglob('*.yml')):
+        name = 'analysis/' + str(file.relative_to(ROOT / ANALYSIS).with_suffix(''))
+        if 'cluster.stats' not in name and (not only or any(o in name for o in only)): yield ANALYZERS, name, file
 
 
 if __name__ == '__main__':
