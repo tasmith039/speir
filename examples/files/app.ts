@@ -122,6 +122,8 @@ function pageOf(record: Pick<Saved, 'html' | 'text' | 'kind'>): string {
   return `<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body class="${record.kind}"><!--email_off--><main>${record.html ?? `<pre>${escape(text)}</pre>${text.length < record.text.length ? '<p>There is more of it, which is searched but not shown here.</p>' : ''}`}</main><!--/email_off-->`;
 }
 const STYLE = `body { font: 15px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fff; margin: 16px; overflow-wrap: anywhere } img { max-width: 100%; height: auto }
+/* Arabic and Hebrew start on the right, unless the file says itself where its text starts. */
+:is(pre, p, h1, h2, h3, h4, h5, h6, li, td, dd):not([dir], [dir] *, [style*="direction"], [style*="direction"] *) { unicode-bidi: plaintext }
 pre { font: inherit; white-space: pre-wrap } .text pre, pre code { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace }
 .document, .slides { background: #f3f3f3 } .document main, .slides section { max-width: 820px; margin: 0 auto 16px; padding: 32px 40px; background: #fff; box-shadow: 0 1px 4px #0003 } main > :first-child { margin-top: 0 }
 .document table, .slides table { border-collapse: collapse } .document td, .document th, .slides td, .slides th { border: 1px solid #ccc; padding: 4px 8px; vertical-align: top } td > p { margin: 0 } main > header, main > footer { color: #666; font-size: 13px; white-space: pre-line; margin: 0 0 20px } main > footer { margin: 20px 0 0 }

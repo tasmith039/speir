@@ -215,12 +215,19 @@ test('every file of the demo can be read, and a 3D file is kept once', async () 
   const hits = (await Promise.all(facets.find((f) => f.name === 'type')!.values.map(({ value }) => search(`q=&type=${value}`)))).flatMap((r) => r.hits as { id: string; record: { file: string; project?: string; kind: string; show: string; note?: string; locked?: true } }[]);
   const demo = hits.filter((h) => h.record.project);
   assert.deepEqual(demo.map(({ record }) => `${record.project}/${record.file}`).sort(), readdirSync(DEMO).filter((p) => !p.startsWith('.')).flatMap((p) => readdirSync(join(DEMO, p)).map((f) => `${p}/${f}`)).sort());
-  assert.equal(demo.length, 139);
+  assert.equal(demo.length, 144);
   for (const { id, record } of demo) {
     if (record.locked) continue; // The test below opens them.
     assert.deepEqual([record.show === 'none', record.note], [false, record.file === 'Ceiling planets.3mf' ? 'Also in it: How to hang them.pdf' : undefined], record.file);
     if (['drawing', 'model'].includes(record.show)) for (const sheet of record.show === 'model' ? [0, 1, 2] : [0]) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 200, record.file);
     if (record.show === 'model') assert.deepEqual(readdirSync(ORIGINALS).filter((f) => f.startsWith(`${id}.`)), [`${id}.look0`]);
+  }
+});
+
+test('the files of the demo in other languages are found by their words', async () => {
+  for (const [word, file] of [['dachfenster', 'Angebot Dachfenster.docx'], ['tempête', 'Le four est en mer.eml'], ['tempete', 'Le four est en mer.eml'], ['gaviotas', 'Reparación de la lámpara.md'], ['星座', 'プラネタリウムの使い方.docx'], ['الملعب', 'رسالة من الجيران.txt']] as const) {
+    const { hits } = await search(`q=${encodeURIComponent(word)}`) as { hits: { id: string; record: { file: string } }[] };
+    assert.equal(hits[0]?.record.file.normalize('NFC'), file.normalize('NFC'), word);
   }
 });
 
@@ -276,8 +283,8 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
   const demo = await start('app.ts', { ...env, READ_ONLY: '1', DEMO_PASSWORDS }, DEMO);
   const find = async (query: string) => await (await fetch(`${demo}/search?${query}`)).json() as any;
   const all = await find('q=');
-  assert.deepEqual([all.total, all.hits[0].record.made], [439, undefined]); // Newest first, and those are the files.
-  assert.equal((await find('q=&has=file')).total, 139);
+  assert.deepEqual([all.total, all.hits[0].record.made], [444, undefined]); // Newest first, and those are the files.
+  assert.equal((await find('q=&has=file')).total, 144);
 
   const { hits: locked } = await find('q=&has=password');
   assert.equal(locked.length, 8);
@@ -325,10 +332,10 @@ test('a project has its own files, and its own place for new ones', async () => 
   const [eml, all] = await Promise.all([search('q=cracked&project=P-1004'), search('q=')]);
   assert.deepEqual([eml.total, eml.hits[0].record.project, eml.names['P-1004'].name], [1, 'P-1004', 'North Point Lighthouse']);
   const projects = all.facets.find((f: any) => f.name === 'project').values;
-  assert.deepEqual([projects.length, projects.find((p: any) => p.value === 'P-1002').count, all.names['P-1002'].client], [8, 23, 'Riverside School']);
+  assert.deepEqual([projects.length, projects.find((p: any) => p.value === 'P-1002').count, all.names['P-1002'].client], [8, 24, 'Riverside School']);
   // Inside one, everything is counted without the others, and there are no others to pick.
   const { total, facets, hits } = await search('q=&project=P-1002');
-  assert.deepEqual([total, new Set(hits.map((h: any) => h.record.project)).size, facets.map((f: any) => f.name)], [23, 1, ['type', 'has', 'year', 'size', 'person']]);
+  assert.deepEqual([total, new Set(hits.map((h: any) => h.record.project)).size, facets.map((f: any) => f.name)], [24, 1, ['type', 'has', 'year', 'size', 'person']]);
   assert.deepEqual(facets[0].values.find((v: any) => v.value === 'png'), { value: 'png', count: 5 });
   assert.equal((await search('q=skylight&project=P-1002')).total, 0);
   assert.deepEqual([(await search('q=&project=P-9999')).total, (await search('q=&project=P-9999')).names], [0, {}]);
@@ -355,7 +362,7 @@ test('a key for one project sees nothing of the others', async () => {
   const seen = async (query: string) => (await fetch(`${hers}/search?${query}`)).json() as Promise<any>;
   const all = await seen('q=');
   assert.equal(all.error, undefined);
-  assert.deepEqual([all.total, all.facets[0].values, (await seen('q=&project=P-1004')).total, (await seen('q=lighthouse')).projects], [23, [{ value: 'P-1002', count: 23 }], 0, []]);
+  assert.deepEqual([all.total, all.facets[0].values, (await seen('q=&project=P-1004')).total, (await seen('q=lighthouse')).projects], [24, [{ value: 'P-1002', count: 24 }], 0, []]);
 });
 
 test('a demo can be seen as other people, each with a key for their projects', async () => {

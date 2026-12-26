@@ -61,6 +61,8 @@ Eight projects have real files: **P-1000** to **P-1006**, and **P-0412**, which 
 | \`funding plan\` | slides from 2007, with a password |
 | \`ceiling planets\` | a Bambu Lab project with four plates and painted colors |
 | \`Rita Moss\` | everything from or about a person |
+| \`Dachfenster\`, \`tempête\` or \`gaviotas\` | a letter in German, an email in French, a list in Spanish |
+| \`星座\` or \`الملعب\` | a guide in Japanese, a letter in Arabic |
 
 **Narrow it down** with the other choices on the left: by type, year, size or person, or to files with attachments, a password or macros.
 
@@ -96,6 +98,7 @@ How does it find things that fast? *How search works*, at the top, explains it w
   },
 
   'P-1001': {
+    'Angebot Dachfenster.docx': ['2026-12-11', word('Angebot für das Dachfenster', 'Sehr geehrte Frau Novak,', 'vielen Dank für Ihre Anfrage. Wir liefern ein Dachfenster aus Eichenholz, 120 x 80 cm, das sich auch bei Regen öffnen lässt.', 'Es kostet 890 Euro, und der Einbau dauert zwei Tage. Die Rahmen müssen vorher trocken sein.', 'Mit freundlichen Grüßen', 'Jürgen Weiß, Fensterbau Weiß')],
     'Reading room question.eml': ['2026-12-14', lines('From: Ann Lee <ann@example.com>', 'To: Projects <projects@example.com>', 'Subject: P-1001: can the skylight open?', 'Date: Mon, 14 Dec 2026 09:12:00 +0000', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '',
       '<p>Hello,</p><p>The readers love the drawing. Two of them asked whether <b>the skylight above the reading room</b> can be opened in summer. Can it still be changed before the 24th?</p><p>And does a blind come with it, or do we need to order that too?</p><p>Thank you,<br>Ann Lee, City Library</p>')],
     'Shelves for the reading room.msg': ['2026-12-09', message('Ann Lee', 'ann@example.com', 'P-1001: shelves for the reading room', '2026-12-09', '<p>Hi,</p><p>We\'ll take <b>12 oak shelves</b> and 12 label holders. Please send the invoice to the library, not to me.</p><p>Is there room for the globe? Three people asked for it.</p><p>Ann</p>')],
@@ -122,6 +125,7 @@ How does it find things that fast? *How search works*, at the top, explains it w
   },
 
   'P-1002': {
+    'プラネタリウムの使い方.docx': ['2026-12-08', word('プラネタリウムの使い方', '部屋を暗くしてから、電源を入れてください。', 'レンズには触らないでください。指紋がつくと、星がぼやけます。', '冬の星座はボタン「三」で見ることができます。オリオン座は南の空に出ます。', '電球は熱くなります。交換する前に、十分間待ってください。')],
     'Class visit.eml': ['2026-11-18', email('Rita Moss <rita@example.com>', 'P-1002: a visit with 24 children', '2026-11-18', 'Dear builders,', '', 'My class can\'t wait for the star room. May we come and see how you make the planets, one morning in January?', '', 'Kind regards,', 'Rita Moss, Riverside School')],
     'Price for 30 star maps.msg': ['2026-11-20', message('Rita Moss', 'rita@example.com', 'P-1002: price for 30 star maps', '2026-11-20', '<p>Hello again,</p><p>When the star room opens, every child should get a <i>star map</i>. Is there a price for <b>30</b> of them, and for the telescope by the window?</p><p>Rita Moss</p>')],
     'Star room plan.dxf': ['2026-09-30', makeDxf({ model: walls([0, 0], [70, 0], [70, 50], [45, 50], [45, 65], [0, 65], [0, 0]) + shelf(4, 4, 24, 10, 'Projector') + shelf(40, 4, 26, 10, 'Cushions') + dxfText('Jupiter hangs here', 10, 40) + dxfText('Telescope', 50, 40) })],
@@ -148,6 +152,7 @@ How does it find things that fast? *How search works*, at the top, explains it w
   },
 
   'P-1003': {
+    'Le four est en mer.eml': ['2026-12-14', email('Chloé Dubois <chloe@example.com>', 'P-1003 : votre four est en mer', '2026-12-14', 'Bonjour,', '', 'Votre four a quitté Marseille mardi, mais une tempête a retardé le bateau.', 'Il arrivera au port avant Noël. Les deux pétrisseurs voyagent avec lui.', '', 'Avez-vous déjà mesuré la porte ? Le four pèse 640 kilos et ne passe pas par une fenêtre.', '', 'Cordialement,', 'Chloé Dubois')],
     'Where is the oven.eml': ['2026-12-12', email('Peter Hall <peter@example.com>', 'P-1003: where is my oven?', '2026-12-12', 'Hi,', '', 'The oven should have been here on Tuesday. The tracking page has said "on its way" for five days.', '', 'Can you ask them? I can\'t bake on a radiator.', 'Peter Hall')],
     'Oven delivery.msg': ['2026-11-10', message('Hearthly Ovens', 'sales@example.com', 'P-1003: your delivery', '2026-11-10', '<p>Good morning,</p><ul><li>1 deck oven, 640 kg</li><li>2 proofing cabinets</li></ul><p>They arrive on a Tuesday between 8 and 10. Please have four strong people ready.</p>')],
     'Counter.dxf': ['2026-10-07', makeDxf({ model: walls([0, 0], [80, 0], [80, 20], [30, 20], [30, 60], [0, 60], [0, 0]) + shelf(40, 4, 30, 12, 'Till') + dxfText('Bread', 4, 30) + dxfText('Cakes', 4, 50) })],
@@ -169,6 +174,7 @@ How does it find things that fast? *How search works*, at the top, explains it w
   },
 
   'P-1004': {
+    'Reparación de la lámpara.md': ['2026-11-24', '# Reparación de la lámpara\n\nLa lámpara del faro ya no gira cuando hace frío. El señor Ibáñez ha revisado el motor:\n\n- [x] Limpiar los engranajes\n- [x] Cambiar dos tornillos oxidados\n- [ ] Traer aceite nuevo la próxima semana\n\n**Ojo:** las gaviotas duermen en la escalera. No hay que despertarlas.\n'],
     'Storm damage.msg': ['2026-12-05', message('Zoë Lindström', 'zoe@example.com', 'P-1004: damage after the storm', '2026-12-05', '<p>Hello,</p><p>The storm took <b>eleven roof tiles</b> and the flag. The lantern is dry. Can somebody look at the roof before the next one comes?</p><p>Zoë Lindström</p>')],
     'Lantern room.dxf': ['2026-10-28', makeDxf({ model: walls(...Array.from({ length: 9 }, (_, i): [number, number] => [40 + 38 * Math.cos(i * Math.PI / 4), 40 + 38 * Math.sin(i * Math.PI / 4)])) + shelf(30, 30, 20, 20, 'Lamp') + dxfText('Door to the balcony', 22, 62) + dxfText('Telescope for visitors', 22, 12) })],
     'Lens cap.gcode': ['2026-09-22', cap()],
@@ -205,6 +211,7 @@ How does it find things that fast? *How search works*, at the top, explains it w
   },
 
   'P-1006': {
+    'رسالة من الجيران.txt': ['2026-12-10', lines('السلام عليكم،', '', 'شكرًا على الملعب الجديد. يلعب الأطفال هناك كل يوم بعد المدرسة.', 'هل يمكن وضع مقعد تحت الشجرة الكبيرة؟ الجدات يردن الجلوس في الظل.', '', 'مع أطيب التحيات،', 'ليلى حداد')],
     'Neighbors ask.eml': ['2026-12-17', email('Lena Fox <lena@example.com>', 'P-1006: what the neighbors ask', '2026-12-17', 'Hello,', '', 'Two neighbors asked about the noise, and one asked whether adults may use the slide.', '', 'I said yes to the slide.', 'Lena')],
     'Thank you.msg': ['2026-10-30', message('Søren Kjær', 'soren@example.com', 'P-1006: thank you!', '2026-10-30', '<p>The new swings are wonderful. My children are late for dinner every day.</p><p>Søren</p>')],
     'Broken swing.msg': ['2026-12-05', message('Søren Kjær', 'soren@example.com', 'P-1006: the chain of the swing', '2026-12-05', '<p>Hello,</p><p>The chain came loose after <b>one week</b>. Can it be repaired, or do we get a new one?</p><p>Søren</p>')],
