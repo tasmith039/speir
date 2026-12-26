@@ -80,9 +80,9 @@ test('a folder is saved without its hidden files, and found by its words', async
 test('a file can be added, found by a word in its name, looked at, saved and removed', async () => {
   const file = makeWord(paragraph('<b>forty</b> slates'));
   const { id } = await add({ name: '../../x/Roof-plan_2026.docx', date: '86400000' }, file);
-  const { hits: [hit] } = await search('q=plan&kind=document');
+  const { hits: [hit] } = await search('q=plan&type=docx');
   assert.deepEqual([hit.id, hit.record.file, hit.record.size, hit.record.date], [id, 'Roof-plan_2026.docx', file.length, '1970-01-02T00:00:00.000Z']);
-  assert.equal((await search('q=plan&kind=mail')).total, 0);
+  assert.equal((await search('q=plan&type=msg')).total, 0);
 
   const page = await get(`/files/${id}/page`);
   assert.match(page.headers.get('content-security-policy')!, /^sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:$/);
@@ -206,7 +206,7 @@ test('READ_ONLY shows files, but nobody can add or remove any', async () => {
 test('every file of the demo can be read, and a 3D file is kept once', async () => {
   const { hits } = await search('q=') as { hits: { id: string; record: { file: string; kind: string; show: string; note?: string } }[] };
   const shop = hits.filter((h) => readdirSync(join(dir, 'shop')).includes(h.record.file));
-  assert.equal(shop.length, 14);
+  assert.equal(shop.length, 15);
   for (const { id, record } of shop) {
     assert.deepEqual([record.show === 'none', record.note], [false, undefined], record.file);
     if (['drawing', 'model'].includes(record.show)) for (const sheet of record.show === 'model' ? [0, 1, 2] : [0]) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 200, record.file);
@@ -214,10 +214,12 @@ test('every file of the demo can be read, and a 3D file is kept once', async () 
   }
 });
 
-test('the animations that explain search', async () => {
-  for (const name of ['words', 'ranking', 'vectors']) assert.match(await (await get(`/explained/${name}.html`)).text(), /<html lang="en">/);
-  assert.equal((await get('/explained/../app.ts')).status, 404);
-  assert.equal((await get('/explained/other.html')).status, 404);
+test('files are counted and filtered by their type', async () => {
+  const { id } = await add({ name: 'README' }, 'a readme without a type');
+  const { types } = await search('q=');
+  for (const type of ['msg', 'eml', 'stl', '']) assert.ok(types.some((t: { value: string; count: number }) => t.value === type && t.count >= 1), `.${type}`);
+  assert.deepEqual((await search('q=&type=msg&type=vcf')).hits.map((h: any) => h.record.ending).sort(), ['msg', 'vcf']);
+  assert.ok((await search('q=&type=')).hits.some((h: any) => h.id === id));
 });
 
 test('addresses that aren\'t files', async () => {

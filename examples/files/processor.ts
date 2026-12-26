@@ -45,9 +45,9 @@ processor(async ({ data, ...rest }: Upload, { pipeline }) => {
   }
   if (!file) throw new Error('Send the name of the file in "file" and what\'s in it in "data", in base64, or where it is in "link"');
   // Sound, video and very large files come without what's in them.
-  if (!content) return { ...rest, html: undefined, file, name: apart(file), ...card(file, ['picture', 'sound', 'video'].includes(formatOf(file)?.kind ?? '') ? undefined : 'it\'s too large') };
+  if (!content) return { ...rest, html: undefined, file, name: apart(file), ending: endingOf(file), ...card(file, ['picture', 'sound', 'video'].includes(formatOf(file)?.kind ?? '') ? undefined : 'it\'s too large') };
   file = await nameFor(file, content);
-  const known = { ...rest, html: undefined, file, name: apart(file), size: size ?? content.length }; // HTML only comes from here, where it's cleaned.
+  const known = { ...rest, html: undefined, file, name: apart(file), ending: endingOf(file), size: size ?? content.length }; // HTML only comes from here, where it's cleaned.
   try { return { ...known, ...(await preview(file, content)) }; } catch (e) {
     if (!(e instanceof Unreadable)) throw e;
     console.warn(`${file}: ${e.message}`, e.cause ?? '');

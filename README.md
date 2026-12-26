@@ -35,7 +35,7 @@ await books.search({ text: 'drakness', where: { year: { gte: 1960 } }, sort: '-y
 
 ## Examples
 
-New to search? [examples/explained](examples/explained) has three animations of half a minute each: [how words are found](examples/explained/words.html), [what comes first](examples/explained/ranking.html) and [finding by meaning](examples/explained/vectors.html). Download one and open it in a browser, or see them in [the demo of examples/files](examples/files#show-it-to-others).
+New to search? [The demo of examples/files](examples/files#show-it-to-others) has three animations of half a minute each: how words are found, what comes first, and finding by meaning.
 
 `examples/run.py` loads 22 products and runs ten searches on them, from simple to complex. Each one is a file you can also send with `curl`. The times are from 5 million generated records with 256 MB of memory.
 

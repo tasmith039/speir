@@ -21,7 +21,7 @@ import type { Upload } from './processor.ts';
 import type { Preview } from './read.ts';
 import { escape } from './safe.ts';
 
-type Saved = Preview & Upload & { file: string; name: string };
+type Saved = Preview & Upload & { file: string; name: string; ending: string };
 
 const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY } = process.env;
 
@@ -30,7 +30,7 @@ const speir = new Speir(SPEIR_URL, { ...(SPEIR_KEY ? { apiKey: SPEIR_KEY } : { p
 
 // What goes in is a file or a link to one, and the processor makes a page of it. The HTML isn't in this list, so it's kept but not searched.
 const files = speir.index<Saved, Upload>('files-example', {
-  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', date: 'date', size: 'long', people: 'keyword',
+  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', ending: 'keyword', date: 'date', size: 'long', people: 'keyword',
   from: { properties: { name: 'text', email: 'keyword' } },
   to: { properties: { name: 'text', email: 'keyword' } },
   attachments: { properties: { name: 'text' } },
@@ -172,14 +172,11 @@ async function look(response: ServerResponse, id: string, record: Saved, sheet: 
   }).end(packed);
 }
 
-/** What the page needs to show drawings and 3D files. It only asks for them when there is one. */
+/** What the page needs to show drawings and 3D files, and to explain search. It only asks for them when somebody looks. */
 const SCRIPTS: Record<string, string> = {
-  '/viewer.js': 'viewer.js', '/three.module.js': 'node_modules/three/build/three.module.js', '/three.core.js': 'node_modules/three/build/three.core.js',
+  '/viewer.js': 'viewer.js', '/explain.js': 'explain.js', '/three.module.js': 'node_modules/three/build/three.module.js', '/three.core.js': 'node_modules/three/build/three.core.js',
   '/OrbitControls.js': 'node_modules/three/examples/jsm/controls/OrbitControls.js',
 };
-
-/** The animations that explain search, which are an example of their own. */
-const EXPLAINED = /^\/explained\/((?:words|ranking|vectors)\.html)$/;
 
 let office: { ready: Promise<boolean>; until: number } | undefined;
 const officeReady = () => {
@@ -197,21 +194,19 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, 'page.html')));
   } else if (request.method === 'GET' && SCRIPTS[url.pathname]) {
     response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'gzip', 'cache-control': 'max-age=3600' }).end(await promisify(gzip)(await readFile(join(import.meta.dirname, SCRIPTS[url.pathname]!))));
-  } else if (request.method === 'GET' && EXPLAINED.test(url.pathname)) {
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, '../explained', EXPLAINED.exec(url.pathname)![1]!)));
   } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!)) {
     json(403, { error: 'Files can\'t be added or removed here' });
   } else if (request.method === 'GET' && url.pathname === '/search') {
     const text = url.searchParams.get('q')?.trim();
-    const kind = url.searchParams.getAll('kind') as Saved['kind'][];
+    const ending = url.searchParams.getAll('type'); // Such as msg.
     const [page, exact] = await Promise.all([files.search({
       ...(text ? { text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true } : { sort: '-date' }),
-      ...(kind.length && { where: { kind } }),
-      counts: { kind: 20 },
-      select: ['file', 'kind', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link'], // Not the HTML and the text of every result.
+      ...(ending.length && { where: { ending } }),
+      counts: { ending: 50 },
+      select: ['file', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link'], // Not the HTML and the text of every result.
       size: 100,
     }), officeReady()]);
-    json(200, { total: page.total, kinds: page.counts.kind, exact, readOnly: !!READ_ONLY, hits: page.hits });
+    json(200, { total: page.total, types: page.counts.ending, exact, readOnly: !!READ_ONLY, hits: page.hits });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
     if (request.method === 'DELETE' && !fromHere(request)) return json(403, { error: 'Not from here' });
     const record = await files.get(id);

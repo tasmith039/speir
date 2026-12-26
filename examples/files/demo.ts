@@ -1,8 +1,11 @@
 // Makes the files of a small shop, to show this example with. They're the same every time, so saving them again changes nothing.
 //
 //     node demo.ts /tmp/shop && READ_ONLY=1 node app.ts /tmp/shop
+//     node demo.ts /tmp/shop --fresh      also removes everything this example has in Speir, such as an older demo
 import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Speir } from '../../node/src/index.ts'; // In your own app: from '@sneakykiwi/speir'
+import { thread } from './demo-thread.ts';
 import { dxfLine, dxfText, makeDxf, makeExcel, makeMessage, makePdf, makeSlides, makeWord, paragraph } from './sample.ts';
 
 const lines = (...all: string[]) => all.join('\r\n');
@@ -53,8 +56,9 @@ These are the files of a small shop that doesn't exist: mail, sheets, drawings, 
 | Try | It finds |
 | --- | --- |
 | \`wirless keybord\` | "wireless keyboard", in spite of the typos |
-| \`telescope\` | an email, the stock list, a 3D part, the floor plan and others |
-| \`tele\` | the same while you're still typing |
+| \`telescope\` | emails, the stock list, a 3D part, the floor plan and others |
+| \`cracked\` | a long email with replies inside replies, pictures and files |
+| \`tele\` | "telescope", while you're still typing |
 | \`Ann Lee\` | everything from or about a person |
 
 How does it find things that fast? *How search works*, at the top, explains it with three short animations.
@@ -87,8 +91,19 @@ How does it find things that fast? *How search works*, at the top, explains it w
   'Ann Lee.vcf': ['2026-12-14', lines('BEGIN:VCARD', 'VERSION:3.0', 'FN:Ann Lee', 'N:Lee;Ann;;;', 'EMAIL:ann@example.com', 'NOTE:Bought two telescopes for her nieces', 'END:VCARD')],
 };
 
-const folder = process.argv[2];
+FILES['RE Order 1047 the lens cap is cracked.eml'] = ['2026-12-23', await thread([
+  { name: 'Invoice 1047.pdf', type: 'application/pdf', data: pdf('Invoice 1047', '', 'To: zoe@example.com', 'Date: December 23, 2026', '', '1 x Lens cap, printed, orange     0.00', '', 'Total: 0.00', '', 'Replaces a part that came broken.') },
+  { name: 'Lens cap 68 mm.gcode', type: 'text/x-gcode', data: FILES['Lens cap.gcode']![1] },
+  { name: 'Packing list −20 °C.csv', type: 'text/csv; charset=utf-8', data: lines('Item,How many,Why', 'Lens cap,1,The orange one', 'Spare batteries,4,Cold empties them. Keep them in a pocket', 'Thin gloves,1,To turn the screws', 'Star Atlas,1,It works without a phone', 'Hot chocolate,2,') },
+])];
+
+const [folder, fresh] = process.argv.slice(2);
 if (!folder) throw new Error('Say where to put the files: node demo.ts folder');
+if (fresh === '--fresh') {
+  const speir = new Speir(process.env.SPEIR_URL, { password: process.env.SPEIR_PASSWORD });
+  await speir.ready();
+  await speir.index('files-example').drop();
+}
 await mkdir(folder, { recursive: true });
 for (const [name, [day, data]] of Object.entries(FILES)) {
   await writeFile(join(folder, name), data);

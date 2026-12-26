@@ -67,7 +67,7 @@ docker compose -f compose.yml -f demo.yml up --build
 
 Without Docker, `node demo.ts shop` makes the files, and `READ_ONLY=1 node app.ts shop` shows them. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
 
-*How search works*, at the top of the page, opens [three short animations](../explained): how words are found, what comes first, and how vector search finds things by their meaning.
+*How search works*, at the top of the page, shows three short animations: how words are found, what comes first, and how vector search finds things by their meaning. `/#words`, `/#ranking` and `/#vectors` open them directly.
 
 ## Links instead of files
 
@@ -101,6 +101,7 @@ originals/                    saves only that
 - **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts`, `pictures.ts`, `drawing.ts`, `model.ts` or `gcode.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
 - **`convert.ts`** asks LibreOffice for a PDF, one file at a time, and **`dwg.ts`** asks LibreDWG for a DXF.
+- **`explain.js`** has the animations of *How search works*.
 - **`viewer.js`** shows drawings and 3D files in the browser. They'd be too much to save in Speir, so the app asks the processor for them when somebody looks, and keeps them next to the original.
 
 After changing how something is read, add the files again. The id comes from the file or the link, so each one replaces its earlier self.

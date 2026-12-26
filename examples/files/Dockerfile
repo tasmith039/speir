@@ -16,7 +16,6 @@ COPY examples/files/package.json examples/files/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && mkdir /originals && chown node /originals
 COPY node/src /speir/node/src
 COPY examples/files ./
-COPY examples/explained ../explained
 USER node
 
 FROM plain

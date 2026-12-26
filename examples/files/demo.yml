@@ -6,6 +6,6 @@ services:
     healthcheck: { test: ["CMD", "node", "-e", "fetch('http://localhost:8080/').catch(() => process.exit(1))"], interval: 5s, timeout: 5s, retries: 12 }
   app:
     build: { target: plain }
-    command: sh -c "node demo.ts /tmp/shop && exec node app.ts /tmp/shop"
+    command: sh -c "node demo.ts /tmp/shop --fresh && exec node app.ts /tmp/shop"
     environment: { READ_ONLY: 1 }
     depends_on: { files: { condition: service_healthy } }
