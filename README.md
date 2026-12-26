@@ -245,6 +245,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - `_explain` and `explain` give the score of each part of a query, in other words than Elasticsearch's and without the statistics behind it. `_validate/query` words its explanation differently too.
 - `_update_by_query`, `_delete_by_query` and `_reindex` also see what was saved just before, without a `_refresh`. They can't read from another server or be slowed down. How a task that ran in the background went is forgotten when Speir stops.
 - Scripts: a class or a method that Speir doesn't have is an error that names it. So are `_fields`, `_termStats`, `explanation`, going through all of `params`, scripts about `geo_shape` and range fields, and the languages `expression` and Java. Runtime fields can't be of type `lookup`.
+- A script that returns the values of a field as they are inside a list or map (`return ['a': doc['tags']]`) gives each record its own. Elasticsearch gives them all those of the last record.
 - A script stops with an error after 30 seconds, at 64 MB (256 MB for what `scripted_metric` keeps), and when lists are more than 500 deep in each other. In Elasticsearch, one that needs too much can take the server down with it. When the `timeout` of a search ends during a script, that's an error too, not a part of the answer.
 - A script can't save a record with more than 127 lists and objects inside each other.
 - The slices of a scroll or a `pit` hold other records than Elasticsearch's, but together also all of them, once. `field` in a slice is an error.
