@@ -83,7 +83,7 @@ export class Speir {
   }
 
   async indexes(): Promise<{ name: string; records: number; bytes: number }[]> {
-    const { body } = await this.#http.send('GET', '/_cat/indices?format=json', undefined, true);
+    const { body } = await this.#http.send('GET', '/_cat/indices?format=json&bytes=b', undefined, true);
     return body.map((i: Record<string, string>) => ({ name: i.index, records: Number(i['docs.count']), bytes: Number(i['store.size']) }));
   }
 
