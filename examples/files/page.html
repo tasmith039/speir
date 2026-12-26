@@ -8,13 +8,14 @@
   :root { color-scheme: light dark; --line: light-dark(#ddd, #3a3a3a); --quiet: light-dark(#666, #a0a0a0); --chosen: light-dark(#e8effa, #26344a); --back: light-dark(#fff, #1b1b1b); --desk: light-dark(#f3f3f3, #111) }
   * { box-sizing: border-box }
   body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 210px minmax(240px, 330px) 1fr; font: 15px/1.4 system-ui, sans-serif; background: var(--back) }
-  header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line) }
-  input[type=search] { flex: 1; max-width: 520px; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line) }
+  input[type=search] { flex: 1 1 260px; max-width: 520px; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px }
   .add[aria-pressed=true] { background: var(--chosen) } .add { font: inherit; color: inherit; background: none; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; white-space: nowrap }
   .add:focus-within { outline: 2px solid Highlight }
   .add input { position: absolute; opacity: 0; width: 1px }
   dialog { border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(560px, 90vw) }
   dialog input { width: 100%; font: inherit; padding: 8px 12px; margin: 8px 0 14px; border: 1px solid var(--line); border-radius: 8px }
+  #project { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline } #project b { font-size: 19px } #project span { color: var(--quiet) } #project button { font: inherit; color: LinkText; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline }
   #said { color: var(--quiet); overflow-wrap: anywhere }
   #facets { grid-column: 1; grid-row: 2; overflow: auto; border-right: 1px solid var(--line); padding: 4px 8px 16px }
   #facets h2 { font-size: 13px; margin: 14px 8px 4px; color: var(--quiet); font-weight: 600 }
@@ -24,6 +25,7 @@
   #list { overflow: auto; border-right: 1px solid var(--line); grid-column: 2; grid-row: 2 }
   #list button { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; cursor: pointer }
   #list button[aria-current=true] { background: var(--chosen) }
+  #list .project { background: var(--desk) }
   #list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   #list span { color: var(--quiet); font-size: 13px }
   main { grid-column: 3; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
@@ -72,10 +74,11 @@
   /* Without room for three columns, a button shows the choices in place of the results. */
   @media (min-width: 1051px) { #narrow { display: none } }
   @media (max-width: 1050px) { body { grid-template: auto 1fr / minmax(240px, 340px) 1fr } #list, #facets { grid-column: 1 } main { grid-column: 2 } body:not(.narrowing) #facets, body.narrowing #list { display: none } }
-  @media (max-width: 700px) { body { grid-template: auto 38% 1fr / 1fr } #list, #facets { border-right: 0; border-bottom: 1px solid var(--line) } main { grid-column: 1; grid-row: 3 } header { flex-wrap: wrap }
+  @media (max-width: 700px) { body { grid-template: auto 38% 1fr / 1fr } #list, #facets { border-right: 0; border-bottom: 1px solid var(--line) } main { grid-column: 1; grid-row: 3 }
     body:has(.explain) { grid-template: auto 1fr / 1fr } body:has(.explain) :is(#list, #facets) { display: none } body:has(.explain) main { grid-row: 2 } }
 </style>
 <header>
+  <div id="project" hidden><b></b><span></span><button>All projects</button></div>
   <input type="search" id="q" placeholder="Search files" aria-label="Search files" autofocus>
   <label class="add" hidden>Add files<input type="file" id="files" multiple></label>
   <button class="add" id="linked" hidden>Add a link</button>
@@ -92,7 +95,7 @@
 <div id="facets" role="group" aria-label="Narrow down"></div>
 <nav id="list" aria-label="Files"></nav>
 <main>
-  <div id="about" hidden><h1></h1><p id="who"></p><p id="with"></p><p id="note"></p><p id="actions"></p></div>
+  <div id="about" hidden><h1></h1><p id="who"></p><p id="of"></p><p id="with"></p><p id="note"></p><p id="actions"></p></div>
   <div id="view"></div>
 </main>
 <script type="importmap">{ "imports": { "three": "/three.module.js" } }</script>
@@ -108,6 +111,9 @@ const people = (list) => list.map((p) => p.name).join(', ');
 const nameOf = (r) => (['mail', 'event', 'contact'].includes(r.kind) && r.title) || r.file;
 /** What's picked next to the results, such as `type=msg`. */
 const chosen = new URLSearchParams();
+/** The project in the address, such as /?project=P-1002. Then there's nothing but its files. */
+const inProject = () => new URLSearchParams(location.search).get('project') || undefined;
+let names = {}; // What the projects are called, by their id.
 const unfolded = new Set(); // The facets that show all their values.
 const NAMES = { small: 'Under 10 kB', medium: '10 to 100 kB', large: '100 kB to 1 MB', huge: 'Over 1 MB', attachments: 'Attachments', password: 'A password', macros: 'Macros', file: 'A file' };
 let latest = 0;
@@ -131,8 +137,8 @@ function narrow(facets, total) {
     if (!all.length || (all.length === 1 && !mine.length && name !== 'has')) return [];
     const shown = unfolded.has(name) || all.length <= several + 1 ? all : all.filter(({ value }, i) => i < several || mine.includes(value));
     const rows = shown.map(({ value, count }) => {
-      const b = make('button', { onclick: () => { if (chosen.has(name, value)) chosen.delete(name, value); else chosen.append(name, value); search(); } },
-        make('span', {}, name === 'type' ? typeOf(value) : NAMES[value] ?? value), make('span', {}, count === undefined ? '' : count.toLocaleString()));
+      const b = make('button', { onclick: () => { if (name === 'project') return visit(value); if (chosen.has(name, value)) chosen.delete(name, value); else chosen.append(name, value); search(); } },
+        make('span', {}, name === 'type' ? typeOf(value) : name === 'project' ? names[value]?.name ?? value : NAMES[value] ?? value), make('span', {}, count === undefined ? '' : count.toLocaleString()));
       b.dataset.choice = `${name}=${value}`;
       b.setAttribute('aria-pressed', mine.includes(value));
       return b;
@@ -151,13 +157,46 @@ const tried = {
   forget: () => { sessionStorage.removeItem('settings'); search(); },
 };
 
+/** Goes to a project, or to all of them. The way back is the browser's own button. */
+function visit(project) {
+  history.pushState(null, '', project ? `/?${new URLSearchParams({ project })}` : '/');
+  $('q').value = '';
+  arrive();
+}
+let where = inProject();
+function arrive() {
+  where = inProject();
+  for (const name of [...chosen.keys()]) chosen.delete(name);
+  current = last = undefined;
+  $('about').hidden = true;
+  view();
+  how();
+  return search();
+}
+const addressOf = () => location.pathname + location.search;
+
+/** What's known about the project, above everything else. */
+function heading(id, total) {
+  $('project').hidden = !id;
+  $('q').placeholder = id ? 'Search this project' : 'Search files';
+  document.title = id ? `${names[id]?.name ?? id} · Files` : 'Files';
+  if (!id) return;
+  const { name, client, city, status, lead } = names[id] ?? {};
+  $('project').querySelector('b').textContent = name ?? id;
+  $('project').querySelector('span').textContent = name ? [id, client, city, lead && `Run by ${lead}`, status].filter(Boolean).join(' · ') : total ? '' : 'There is no project with this number, or it has no files yet.';
+}
+
 async function search() {
   const mine = ++latest;
+  const project = inProject();
   const settings = tried.now();
   $('tried').hidden = !settings;
   try {
-    const { total, took, facets, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...chosen]), settings ? { method: 'POST', body: JSON.stringify({ settings }) } : {});
+    const { total, took, facets, projects, names: known, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...(project ? [['project', project]] : []), ...chosen]), settings ? { method: 'POST', body: JSON.stringify({ settings }) } : {});
     if (mine !== latest) return; // A newer search has been typed since.
+    names = known;
+    if (!$('q').value && !chosen.size) heading(project, total);
+    else heading(project, 1);
     canExact = exact;
     canChange = !readOnly;
     for (const e of [$('files').parentElement, $('linked')]) e.hidden = readOnly;
@@ -165,9 +204,10 @@ async function search() {
     const focus = document.activeElement?.dataset?.choice;
     narrow(facets, total);
     if (focus) $('facets').querySelector(`[data-choice="${CSS.escape(focus)}"]`)?.focus(); // They're new buttons, and people use the keyboard too.
-    $('list').replaceChildren(...hits.map(({ id, record, password }) => {
+    const found = projects.map(({ id, name, client }) => make('button', { className: 'project', onclick: () => visit(id) }, make('b', {}, name), make('span', {}, ['Project', id, client].filter(Boolean).join(' · '))));
+    $('list').replaceChildren(...found, ...hits.map(({ id, record, password }) => {
       if (password) record.password = password;
-      const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [typeOf(record.ending), record.from?.name, when(record.date)].filter(Boolean).join(' · ')));
+      const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [typeOf(record.ending), record.from?.name, when(record.date)].filter(Boolean).join(' · ')), ...(project || !record.project ? [] : [make('span', {}, names[record.project]?.name ?? record.project)]));
       row.dataset.id = id;
       if (id === current) row.setAttribute('aria-current', 'true');
       return row;
@@ -177,13 +217,14 @@ async function search() {
 }
 
 function open(id, record) {
-  if (location.hash) history.pushState(null, '', location.pathname);
+  if (location.hash) history.pushState(null, '', addressOf());
   for (const b of ['how', 'set']) $(b).setAttribute('aria-pressed', false);
   [current, last] = [id, record];
   document.querySelector('[aria-current]')?.removeAttribute('aria-current');
   document.querySelector(`[data-id="${id}"]`)?.setAttribute('aria-current', 'true');
   $('about').querySelector('h1').textContent = nameOf(record);
   $('who').textContent = [record.from && `From ${record.from.name}`, record.to?.length && `to ${people(record.to)}`, record.title && record.title !== nameOf(record) && record.title, nameOf(record) !== record.file && !record.from && record.file, when(record.date), size(record.size)].filter(Boolean).join(' · ');
+  $('of').replaceChildren(...(record.project && !inProject() ? ['Project: ', make('a', { href: `/?${new URLSearchParams({ project: record.project })}`, onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); visit(record.project); } }, `${names[record.project]?.name ?? ''} ${record.project}`.trim())] : []));
   $('with').textContent = record.attachments?.length ? 'Attached: ' + record.attachments.map((a) => a.name).join(', ') : record.facts ?? '';
   $('note').textContent = notes(record);
   const at = `/files/${id}`;
@@ -249,7 +290,7 @@ async function how() {
   if (settings) {
     const place = make('div', { className: 'settings' });
     view(place);
-    stop = settings(place, { ask, tried, nameOf, typeOf, leave, query: $('q').value || (canChange ? '' : 'telescope') }); // The demo has some.
+    stop = settings(place, { ask, tried, nameOf, typeOf, leave, query: $('q').value || (canChange ? '' : 'roof'), project: inProject() }); // The demo has some.
     return;
   }
   const parts = make('div', { className: 'parts' }, ...Object.entries(TITLES).map(([part, title]) => { const b = make('button', { onclick: () => { location.hash = part; } }, title); b.setAttribute('aria-pressed', part === name); return b; }));
@@ -257,7 +298,7 @@ async function how() {
   view(make('div', { className: 'explain' }, parts, animation));
   stop = explain(animation, name);
 }
-const leave = () => { history.pushState(null, '', location.pathname); how(); };
+const leave = () => { history.pushState(null, '', addressOf()); how(); };
 
 const notes = (record, macros = record.macros) => [record.made && 'Made up to fill the index, so there\'s no file behind it.', record.note && `${record.note}.`, macros && 'It has macros. They don\'t run here, but they can if you open the original in Office.'].filter(Boolean).join(' ');
 
@@ -345,7 +386,7 @@ async function add(all) {
   for (const [i, one] of all.entries()) {
     $('said').textContent = `Adding ${i + 1} of ${all.length}`;
     const [what, body] = typeof one === 'string' ? [{ link: one }] : [{ name: one.name, date: one.lastModified }, one];
-    try { last = (await ask('/files?' + new URLSearchParams(what), { method: 'POST', body })).id; } catch (e) { wrong.push(`${what.name ?? what.link}: ${e.message}`); }
+    try { last = (await ask('/files?' + new URLSearchParams({ ...what, ...(inProject() && { project: inProject() }) }), { method: 'POST', body })).id; } catch (e) { wrong.push(`${what.name ?? what.link}: ${e.message}`); }
   }
   if (all.length === 1 && last) { $('q').value = ''; for (const name of [...chosen.keys()]) chosen.delete(name); }
   const hits = await search();
@@ -362,6 +403,8 @@ $('how').onclick = () => { if ($('how').getAttribute('aria-pressed') === 'true')
 $('set').onclick = () => { if ($('set').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'settings'; };
 $('tried').onclick = () => { tried.forget(); how(); };
 window.onhashchange = how;
+window.onpopstate = () => { if (inProject() !== where) { $('q').value = ''; arrive(); } };
+$('project').querySelector('button').onclick = () => visit();
 $('linked').onclick = () => { $('link').value = ''; $('ask').showModal(); };
 $('cancel').onclick = () => $('ask').close();
 $('ask').onsubmit = () => add([$('link').value]);
@@ -369,7 +412,7 @@ document.ondragover = (e) => { e.preventDefault(); if (canChange) document.body.
 document.ondragleave = (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); };
 document.ondrop = (e) => { e.preventDefault(); document.body.classList.remove('over'); if (canChange) add([...e.dataTransfer.files]); };
 // The files of demo.ts come with one that says what to try.
-search().then((hits) => { const first = !canChange && !current && !location.hash && hits?.find((h) => h.record.file === 'Welcome.md'); if (first) open(first.id, first.record); });
+search().then((hits) => { const first = !canChange && !inProject() && !current && !location.hash && hits?.find((h) => h.record.file === 'Welcome.md'); if (first) open(first.id, first.record); });
 how();
 </script>
 </html>

@@ -7,13 +7,15 @@ export type Saved = Preview & Upload & {
   file: string;
   name: string;
   ending: string;
+  /** The id of the project it belongs to. */
+  project?: string;
   /** It's one of the records of demo-records.ts, which have no file. */
   made?: true;
 };
 
 /** The HTML isn't in this list, so it's kept but not searched. */
 export const FIELDS = {
-  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', ending: 'keyword', date: 'date', size: 'long', people: 'keyword', locked: 'boolean', macros: 'boolean', made: 'boolean',
+  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', ending: 'keyword', project: 'keyword', date: 'date', size: 'long', people: 'keyword', locked: 'boolean', macros: 'boolean', made: 'boolean',
   from: { properties: { name: 'text', email: 'keyword' } },
   to: { properties: { name: 'text', email: 'keyword' } },
   attachments: { properties: { name: 'text' } },

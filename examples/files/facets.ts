@@ -1,4 +1,4 @@
-// The ways to narrow down a search, next to the results: by type, year, size, person, and what a file has.
+// The ways to narrow down a search, next to the results: by project, type, year, size, person, and what a file has.
 import { type Index, Page, type Query, type Speir } from '../../node/src/index.ts';
 import type { Saved } from './record.ts';
 import { type FacetName, FACETS, type Settings } from './settings.ts';
@@ -25,6 +25,7 @@ const HAS: Record<string, Query> = {
 };
 
 export const KINDS: Record<FacetName, Kind> = {
+  project: { label: 'Project', count: { terms: { field: 'project', size: 20 } }, is: (value) => ({ term: { project: value } }) },
   type: { label: 'Type', count: { terms: { field: 'ending', size: 50 } }, is: (value) => ({ term: { ending: value } }) },
   has: { label: 'Has', count: { filters: { filters: HAS } }, is: (value) => (Object.hasOwn(HAS, value) ? HAS[value] : undefined), all: true },
   year: {
@@ -78,16 +79,18 @@ export async function searchWithFacets(speir: Speir, files: Index<Saved, any>, {
   const all = !query.length && !chosen.size;
   const kept = all ? everything.get(speir) : undefined;
   const fresh = kept && kept.until > Date.now() ? kept.counts : undefined;
+  // Inside a project, there are no others to pick.
+  const offered = settings.facets.filter(({ name }) => name !== 'project' || !chosen.has('project'));
   // What's kept is for everybody, whichever facets they see.
-  const wanted = alone || fresh ? [] : all ? [...FACETS] : settings.facets.map((f) => f.name);
-  const own = wanted.filter((name) => chosen.has(name) && !KINDS[name].all);
+  const shown = alone || fresh ? [] : all ? [...FACETS] : offered.map((f) => f.name);
+  const own = shown.filter((name) => chosen.has(name) && !KINDS[name].all);
   const [page, ...others] = await Promise.all([
-    send({ query: look(filterFor(chosen)), size, _source: select, ...(!query.length && { sort: [{ date: 'desc' }] }), aggs: Object.fromEntries(wanted.filter((name) => !own.includes(name)).map((name) => [name, KINDS[name].count])) }),
+    send({ query: look(filterFor(chosen)), size, _source: select, ...(!query.length && { sort: [{ date: 'desc' }] }), aggs: Object.fromEntries(shown.filter((name) => !own.includes(name)).map((name) => [name, KINDS[name].count])) }),
     ...own.map((name) => send({ query: look(filterFor(chosen, name)), size: 0, aggs: { [name]: KINDS[name].count } })),
   ]);
   const aggs = Object.assign({}, page.aggs, ...others.map((o) => o.aggs));
-  const counts = fresh ?? new Map(wanted.map((name) => [name, valuesOf(name, aggs[name])] as const));
+  const counts = fresh ?? new Map(shown.map((name) => [name, valuesOf(name, aggs[name])] as const));
   if (all && !alone && !fresh) everything.set(speir, { counts, until: Date.now() + 60_000 });
-  const facets = alone ? [] : settings.facets.map(({ name, values }): Facet => ({ name, label: KINDS[name].label, values: counts.get(name)!, several: values }));
+  const facets = alone ? [] : offered.map(({ name, values }): Facet => ({ name, label: KINDS[name].label, values: counts.get(name)!, several: values }));
   return { page, facets, took: Math.round(performance.now() - started) };
 }

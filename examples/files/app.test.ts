@@ -16,6 +16,7 @@ import { dxfLine, dxfText, makeDxf, makeExcel, makeLocked, lockOldSlides, makePd
 const dir = mkdtempSync(join(tmpdir(), 'speir-files-'));
 const running: ChildProcess[] = [];
 const ORIGINALS = join(dir, 'originals');
+const DEMO = join(dir, 'demo');
 const PDF = makePdf('from LibreOffice');
 let speir: Server;
 let at: string;
@@ -41,7 +42,7 @@ before(async () => {
       const file = form.get('files') as File;
       const inside = Buffer.from(await file.arrayBuffer());
       const lockedSlides = Buffer.from('dfc4d1f3', 'hex');
-      const locked = !form.get('password') && ['Contract weekend help.doc', 'Cash box 2011.xls'].some((name) => inside.equals(readFileSync(join(import.meta.dirname, 'demo-old', name))));
+      const locked = !form.get('password') && ['Contract carpenter.doc', 'Cash box 2011.xls'].some((name) => inside.equals(readFileSync(join(import.meta.dirname, 'demo-old', name))));
       return locked || inside.includes('damaged') || inside.includes(lockedSlides) ? response.writeHead(400).end('no') : response.setHeader('x-name', file.name).end(PDF);
     }
     if (request.headers.authorization !== 'Bearer share') return response.writeHead(200, { 'content-type': 'text/html' }).end('<form>Log in</form>');
@@ -196,8 +197,8 @@ test('a person with a key of their own can\'t see or open the files of others', 
 });
 
 test('READ_ONLY shows files, but nobody can add or remove any', async () => {
-  execFileSync(process.execPath, [join(import.meta.dirname, 'demo.ts'), join(dir, 'shop')]);
-  const only = await start('app.ts', { READ_ONLY: '1' }, join(dir, 'shop'));
+  execFileSync(process.execPath, [join(import.meta.dirname, 'demo.ts'), DEMO]);
+  const only = await start('app.ts', { READ_ONLY: '1' }, DEMO);
   const { total, readOnly, hits } = await (await fetch(`${only}/search?q=telescope`)).json() as any;
   assert.ok(readOnly && total >= 8, `${total} files`);
   for (const [path, method] of [['/files?name=x.txt', 'POST'], ['/files?link=https://example.com/', 'POST'], [`/files/${hits[0].id}`, 'DELETE']] as const) {
@@ -210,12 +211,13 @@ test('READ_ONLY shows files, but nobody can add or remove any', async () => {
 
 test('every file of the demo can be read, and a 3D file is kept once', async () => {
   const { facets } = await search('q=') as { facets: Facet[] };
-  const hits = (await Promise.all(facets.find((f) => f.name === 'type')!.values.map(({ value }) => search(`q=&type=${value}`)))).flatMap((r) => r.hits as { id: string; record: { file: string; kind: string; show: string; note?: string; locked?: true } }[]);
-  const shop = hits.filter((h) => readdirSync(join(dir, 'shop')).includes(h.record.file));
-  assert.equal(shop.length, 130);
-  for (const { id, record } of shop) {
+  const hits = (await Promise.all(facets.find((f) => f.name === 'type')!.values.map(({ value }) => search(`q=&type=${value}`)))).flatMap((r) => r.hits as { id: string; record: { file: string; project?: string; kind: string; show: string; note?: string; locked?: true } }[]);
+  const demo = hits.filter((h) => h.record.project);
+  assert.deepEqual(demo.map(({ record }) => `${record.project}/${record.file}`).sort(), readdirSync(DEMO).filter((p) => !p.startsWith('.')).flatMap((p) => readdirSync(join(DEMO, p)).map((f) => `${p}/${f}`)).sort());
+  assert.equal(demo.length, 139);
+  for (const { id, record } of demo) {
     if (record.locked) continue; // The test below opens them.
-    assert.deepEqual([record.show === 'none', record.note], [false, record.file === 'Window planets.3mf' ? 'Also in it: How to hang them.pdf' : undefined], record.file);
+    assert.deepEqual([record.show === 'none', record.note], [false, record.file === 'Ceiling planets.3mf' ? 'Also in it: How to hang them.pdf' : undefined], record.file);
     if (['drawing', 'model'].includes(record.show)) for (const sheet of record.show === 'model' ? [0, 1, 2] : [0]) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 200, record.file);
     if (record.show === 'model') assert.deepEqual(readdirSync(ORIGINALS).filter((f) => f.startsWith(`${id}.`)), [`${id}.look0`]);
   }
@@ -268,13 +270,13 @@ test('Excel\'s own password isn\'t asked for, and macros are mentioned', async (
 
 test('the page of a demo tells the passwords, and its made-up records have no file', async () => {
   const env = { INDEX: 'demo' };
-  const DEMO_PASSWORDS = join(dir, 'shop/.passwords.json');
+  const DEMO_PASSWORDS = join(DEMO, '.passwords.json');
   execFileSync(process.execPath, [join(import.meta.dirname, 'demo-records.ts'), '300'], { env: { ...process.env, ...common, ...env } });
-  const demo = await start('app.ts', { ...env, READ_ONLY: '1', DEMO_PASSWORDS }, join(dir, 'shop'));
+  const demo = await start('app.ts', { ...env, READ_ONLY: '1', DEMO_PASSWORDS }, DEMO);
   const find = async (query: string) => await (await fetch(`${demo}/search?${query}`)).json() as any;
   const all = await find('q=');
-  assert.deepEqual([all.total, all.hits[0].record.made], [430, undefined]); // Newest first, and those are the files.
-  assert.equal((await find('q=&has=file')).total, 130);
+  assert.deepEqual([all.total, all.hits[0].record.made], [439, undefined]); // Newest first, and those are the files.
+  assert.equal((await find('q=&has=file')).total, 139);
 
   const { hits: locked } = await find('q=&has=password');
   assert.equal(locked.length, 8);
@@ -287,7 +289,7 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
     assert.equal(macros, record.file.endsWith('m'));
   }
   assert.equal((await search('q=wages')).hits.some((h: any) => 'password' in h), false); // Only where the demo says so.
-  assert.deepEqual((await find('q=&has=macros')).hits.map((h: any) => h.record.file).sort(), ['Letter with a date.docm', 'Old order form with a macro.xls', 'Order form.xlsm', 'Price labels.docm', 'Stock count.xlsm', 'Window screen.pptm']);
+  assert.deepEqual((await find('q=&has=macros')).hits.map((h: any) => h.record.file).sort(), ['Letter with a date.docm', 'Old order form with a macro.xls', 'Order form.xlsm', 'Price labels.docm', 'Time sheet.xlsm', 'Window screen.pptm']);
 
   const made = await find('q=&type=csv&type=eml');
   for (const kind of ['sheet', 'mail']) {
@@ -297,13 +299,13 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
   }
 
   // Making the files again leaves the records, and the records are only made once.
-  execFileSync(process.execPath, [join(import.meta.dirname, 'demo.ts'), join(dir, 'shop'), '--fresh'], { env: { ...process.env, ...common, ...env } });
+  execFileSync(process.execPath, [join(import.meta.dirname, 'demo.ts'), DEMO, '--fresh'], { env: { ...process.env, ...common, ...env } });
   assert.equal((await find('q=')).total, 300);
   assert.match(String(execFileSync(process.execPath, [join(import.meta.dirname, 'demo-records.ts'), '300'], { env: { ...process.env, ...common, ...env } })), /All 300 records are there/);
 });
 
 test('UNLOCK_OLD_PPT opens old PowerPoint files with a password', async () => {
-  const slides = lockOldSlides(readFileSync(join(import.meta.dirname, 'demo-old/Shop tour 2012.ppt')), 'sésame');
+  const slides = lockOldSlides(readFileSync(join(import.meta.dirname, 'demo-old/Tour of the mill 2012.ppt')), 'sésame');
   await add({ name: 'Old plans.ppt' }, slides);
   const { hits: [{ id, record }] } = await search('q=old+plans');
   assert.deepEqual([record.locked, record.exact, record.note], [true, true, 'Only its name is searched, because it\'s protected with a password']);
@@ -318,10 +320,47 @@ test('UNLOCK_OLD_PPT opens old PowerPoint files with a password', async () => {
   assert.match(answer.docs[0]._source.note, /only PowerPoint can open one this old/);
 });
 
+test('a project has its own files, and its own place for new ones', async () => {
+  const [eml, all] = await Promise.all([search('q=cracked&project=P-1004'), search('q=')]);
+  assert.deepEqual([eml.total, eml.hits[0].record.project, eml.names['P-1004'].name], [1, 'P-1004', 'North Point Lighthouse']);
+  const projects = all.facets.find((f: any) => f.name === 'project').values;
+  assert.deepEqual([projects.length, projects.find((p: any) => p.value === 'P-1002').count, all.names['P-1002'].client], [8, 23, 'Riverside School']);
+  // Inside one, everything is counted without the others, and there are no others to pick.
+  const { total, facets, hits } = await search('q=&project=P-1002');
+  assert.deepEqual([total, new Set(hits.map((h: any) => h.record.project)).size, facets.map((f: any) => f.name)], [23, 1, ['type', 'has', 'year', 'size', 'person']]);
+  assert.deepEqual(facets[0].values.find((v: any) => v.value === 'png'), { value: 'png', count: 5 });
+  assert.equal((await search('q=skylight&project=P-1002')).total, 0);
+  assert.deepEqual([(await search('q=&project=P-9999')).total, (await search('q=&project=P-9999')).names], [0, {}]);
+
+  // They're found by their number, their name and who they're for, also while somebody is still typing.
+  const found = async (q: string) => (await search(`q=${encodeURIComponent(q)}`)).projects.map((p: any) => p.id);
+  assert.deepEqual([await found('P-1004'), await found('lighth'), await found('peter hall'), await found('riverside star'), await found('quetzal')], [['P-1004'], ['P-1004'], ['P-1003'], ['P-1002'], []]);
+  assert.deepEqual((await search('q=lighth&project=P-1004')).projects, []);
+
+  // The same file in two projects is there twice, and each of them can be removed.
+  const same = 'a pangolin in the attic';
+  const [none, one, two] = [await add({ name: 'pangolin.txt' }, same), await add({ name: 'pangolin.txt', project: 'P-1001' }, same), await add({ name: 'pangolin.txt', project: 'P-7' }, same)];
+  assert.equal(new Set([none.id, one.id, two.id]).size, 3);
+  assert.deepEqual([(await search('q=pangolin')).total, (await search('q=pangolin&project=P-1001')).hits.map((h: any) => h.id)], [3, [one.id]]);
+  assert.equal((await fetch(`${at}/files/${one.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(await (await get(`/files/${two.id}/original/x`)).text(), same);
+  assert.match((await add({ name: 'x.txt', project: '../x' }, 'x')).error!, /can't be the id of a project/);
+});
+
+test('a key for one project sees nothing of the others', async () => {
+  const files = new Speir(speir.address, { password: 'secret' }).index<{ project: string }>('files-example', { project: 'keyword' });
+  const { key } = await files.createKey({ name: 'Rita', where: { project: 'P-1002' } });
+  const hers = await start('app.ts', { SPEIR_KEY: key });
+  const seen = async (query: string) => (await fetch(`${hers}/search?${query}`)).json() as Promise<any>;
+  const all = await seen('q=');
+  assert.equal(all.error, undefined);
+  assert.deepEqual([all.total, all.facets[0].values, (await seen('q=&project=P-1004')).total, (await seen('q=lighthouse')).projects], [23, [{ value: 'P-1002', count: 23 }], 0, []]);
+});
+
 test('files are counted and filtered by their type', async () => {
   const { id } = await add({ name: 'README' }, 'a readme without a type');
   const { facets } = await search('q=') as { facets: Facet[] };
-  for (const type of ['msg', 'eml', 'stl', '']) assert.ok(facets[0]!.values.some((t) => t.value === type && t.count >= 1), `.${type}`);
+  for (const type of ['msg', 'eml', 'stl', '']) assert.ok(facets.find((f) => f.name === 'type')!.values.some((t) => t.value === type && t.count >= 1), `.${type}`);
   assert.deepEqual([...new Set((await search('q=&type=msg&type=vcf')).hits.map((h: any) => h.record.ending))].sort(), ['msg', 'vcf']);
   assert.ok((await search('q=&type=')).hits.some((h: any) => h.id === id));
 });
@@ -336,17 +375,17 @@ test('a search can be narrowed down, and what is picked does not change its own 
     const { total, facets } = await search(`q=quetzal${more}`) as { total: number; facets: Facet[] };
     return [total, Object.fromEntries(facets.map((f) => [f.name, f.values.map((v) => `${v.value} ${v.count}`).join(', ')]))] as const;
   };
-  assert.deepEqual(await find(''), [4, { type: 'eml 3, txt 1', has: 'file 4', year: '2022 1, 2021 1, 2020 2', size: 'small 3, medium 1', person: 'zelda@example.com 2, yorick@example.com 1' }]);
+  assert.deepEqual(await find(''), [4, { project: '', type: 'eml 3, txt 1', has: 'file 4', year: '2022 1, 2021 1, 2020 2', size: 'small 3, medium 1', person: 'zelda@example.com 2, yorick@example.com 1' }]);
   // Two years: any of them. The years keep their counts, and everything else counts only what's left.
-  assert.deepEqual(await find('&year=2021&year=2022'), [2, { type: 'eml 2', has: 'file 2', year: '2022 1, 2021 1, 2020 2', size: 'small 2', person: 'yorick@example.com 1, zelda@example.com 1' }]);
+  assert.deepEqual(await find('&year=2021&year=2022'), [2, { project: '', type: 'eml 2', has: 'file 2', year: '2022 1, 2021 1, 2020 2', size: 'small 2', person: 'yorick@example.com 1, zelda@example.com 1' }]);
   // Two facets: both of them, and each counts with the other.
-  assert.deepEqual(await find('&year=2020&type=eml'), [1, { type: 'eml 1, txt 1', has: 'file 1', year: '2022 1, 2021 1, 2020 1', size: 'small 1', person: 'zelda@example.com 1' }]);
+  assert.deepEqual(await find('&year=2020&type=eml'), [1, { project: '', type: 'eml 1, txt 1', has: 'file 1', year: '2022 1, 2021 1, 2020 1', size: 'small 1', person: 'zelda@example.com 1' }]);
   assert.equal((await find('&person=zelda@example.com&size=small'))[0], 2);
   assert.equal((await find('&size=medium'))[0], 1);
   assert.equal((await find('&has=file&has=password'))[0], 0); // Of these, all.
   for (const nonsense of ['year=soon', 'size=constructor', 'has=toString', 'type=no%22pe']) assert.equal((await find(`&${nonsense}`))[0], 0, nonsense);
   // What the front page counts is kept for a while, but not when something was added.
-  const files = async () => (await search('q=') as { facets: Facet[] }).facets[0]!.values.find((v) => v.value === 'eml')!.count;
+  const files = async () => (await search('q=') as { facets: Facet[] }).facets.find((f) => f.name === 'type')!.values.find((v) => v.value === 'eml')!.count;
   const before = await files();
   await add({ name: 'four.eml' }, mail('Zelda Quill', 'Mon, 02 Mar 2020 10:00:01 +0000'));
   assert.equal(await files(), before + 1);
@@ -357,7 +396,9 @@ const trying = async (query: string, change: Partial<Settings>, where = at) => (
 const names = ({ hits, error }: any): string[] => { assert.equal(error, undefined); return hits.map((h: any) => h.record.file); };
 
 test('the normal settings find what the library finds', async () => {
-  const index = new Speir(speir.address, { password: 'secret' }).index<any>('files-example');
+  const server = new Speir(speir.address, { password: 'secret' });
+  const index = server.index<any>('files-example');
+  await server.request('POST', '/files-example/_forcemerge?max_num_segments=1'); // Or it happens between two searches, and changes the scores.
   for (const text of ['slates', 'plan', 'quetzl', 'zelda quil', 'q', 'about & quetzal', 'yorick@example.com', 'eml', '&']) {
     const { hits, total } = await index.search({ text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true, size: 100 });
     const ours = await search(new URLSearchParams({ q: text }).toString());
@@ -412,7 +453,7 @@ test('words that mean the same find each other, at once', async () => {
 test('settings say which facets there are, in which order', async () => {
   const facets = [{ name: 'year' as const, values: 3 }, { name: 'type' as const, values: 12 }];
   for (const query of ['q=', 'q=gnomon', 'q=&year=2005', 'q=gnomon&size=small']) assert.deepEqual((await trying(query, { facets })).facets.map((f: any) => [f.name, f.label, f.several, f.values.length > 0]), [['year', 'Year', 3, true], ['type', 'Type', 12, true]], query);
-  assert.deepEqual((await search('q=')).facets.map((f: any) => f.name), ['type', 'has', 'year', 'size', 'person']); // Nobody else got those.
+  assert.deepEqual((await search('q=')).facets.map((f: any) => f.name), ['project', 'type', 'has', 'year', 'size', 'person']); // Nobody else got those.
   assert.deepEqual((await search('q=gnomon&alone')).facets, []);
   assert.equal((await trying('q=gnomon&type=pdf', { facets: [] })).total, 0); // What's picked still counts.
 });
@@ -422,7 +463,7 @@ test('settings that nobody can make are refused', async () => {
   for (const [change, why] of [
     [{ other: 1 }, /can't have "other"/], [{ newer: 'very' }, /one of off, little, lot/], [{ typos: 'yes' }, /true or false/], [{ match: undefined }, /must have "match"/],
     [{ weights: { ...w, text: 11 } }, /0 to 10/], [{ weights: { ...w, text: '1' } }, /0 to 10/], [{ weights: { ...w, 'text^9': 1 } }, /can't have/], [{ weights: Object.fromEntries(Object.keys(w).map((k) => [k, 0])) }, /more than 0/], [{ weights: [] }, /an object/],
-    [{ facets: [{ name: 'constructor', values: 3 }] }, /one of type/], [{ facets: [{ name: 'type', values: 21 }] }, /1 to 20/], [{ facets: [{ name: 'type', values: 3 }, { name: 'type', values: 3 }] }, /only be there once/], [{ facets: 'type' }, /a list/],
+    [{ facets: [{ name: 'constructor', values: 3 }] }, /one of project, type/], [{ facets: [{ name: 'type', values: 21 }] }, /1 to 20/], [{ facets: [{ name: 'type', values: 3 }, { name: 'type', values: 3 }] }, /only be there once/], [{ facets: 'type' }, /a list/],
     [{ synonyms: [['alone']] }, /"alone" is alone/], [{ synonyms: [['Same', 'same ']] }, /at least two/], [{ synonyms: [['a', '&']] }, /a letter or a number/], [{ synonyms: [['a', 'x'.repeat(61)]] }, /too long/], [{ synonyms: [['a', 3]] }, /must be text/], [{ synonyms: Array(201).fill(['a', 'b']) }, /200/],
   ] as [any, RegExp][]) assert.match((await trying('q=x', change)).error, why);
   for (const [body, why] of [['', /isn't JSON/], ['null', /an object/], ['{"settings":[]}', /an object/], [`{"settings":"${'x'.repeat(300_000)}"}`, /too much/]] as const) {
@@ -438,7 +479,7 @@ test('settings are saved for everybody by whoever has the password', async () =>
 
   // Without a password nobody can, and trying works anyway, also when nobody can add files.
   const shown = await start('app.ts', { ...env, READ_ONLY: '1' });
-  assert.deepEqual(await open(shown), { settings: DEFAULTS, defaults: DEFAULTS, version: 0, versions: [], canSave: false, facets: { type: 'Type', has: 'Has', year: 'Year', size: 'Size', person: 'Person' } });
+  assert.deepEqual(await open(shown), { settings: DEFAULTS, defaults: DEFAULTS, version: 0, versions: [], canSave: false, facets: { project: 'Project', type: 'Type', has: 'Has', year: 'Year', size: 'Size', person: 'Person' } });
   assert.deepEqual(await save(shown, undefined, 0, { newer: 'lot' }), [400, 'Settings can\'t be saved here']);
   assert.deepEqual(names(await trying('q=gnomon', {}, shown)), []);
 

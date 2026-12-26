@@ -14,7 +14,7 @@ const { PORT = '8080', HOST = '127.0.0.1', LINKS = '{}' } = process.env;
 const open = links(JSON.parse(LINKS));
 
 /** What to save: `file` is its name, `data` what's in it, in base64. Or `link` is where it is. */
-export interface Upload { file?: string; data?: string; link?: string; size?: number; date?: string }
+export interface Upload { file?: string; data?: string; link?: string; size?: number; date?: string; project?: string }
 
 // The file itself isn't kept. Whatever else was sent with it is.
 processor(async ({ data, ...rest }: Upload, { pipeline }) => {

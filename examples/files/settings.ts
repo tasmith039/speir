@@ -6,7 +6,7 @@ import { INDEX } from './record.ts';
 /** Where words are looked for, and the fields that are. The sender's address counts half as much as the name. */
 export const PLACES = { title: ['title'], name: ['name'], file: ['file'], from: ['from.name', 'from.email'], to: ['to.name'], attachments: ['attachments.name'], text: ['text'] } as const;
 export type Place = keyof typeof PLACES;
-export const FACETS = ['type', 'has', 'year', 'size', 'person'] as const;
+export const FACETS = ['project', 'type', 'has', 'year', 'size', 'person'] as const;
 export type FacetName = typeof FACETS[number];
 
 export interface Settings {

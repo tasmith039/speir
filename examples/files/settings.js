@@ -15,7 +15,7 @@ const linesOf = (synonyms) => synonyms.map((words) => words.join(', ')).join('\n
 const synonymsOf = (lines) => lines.split('\n').map((line) => line.split(',').map((w) => w.trim()).filter(Boolean)).filter((words) => words.length);
 
 /** `tried` keeps settings for this tab only, `nameOf` and `typeOf` say what to call a file, and `leave` goes back to the files. */
-export function settings(place, { ask, query, tried, nameOf, typeOf, leave }) {
+export function settings(place, { ask, query, project, tried, nameOf, typeOf, leave }) {
   let given; // What the server says: the settings that everybody has, and whether they can be changed.
   let mine;
   let [typing, latest, gone] = [undefined, 0, false];
@@ -141,7 +141,7 @@ export function settings(place, { ask, query, tried, nameOf, typeOf, leave }) {
     const id = ++latest;
     if (!box.value.trim()) { sum.textContent = 'Type something to see what it finds.'; before.replaceChildren(); after.replaceChildren(); return; }
     try {
-      const at = `/search?${new URLSearchParams({ q: box.value, alone: 1 })}`;
+      const at = `/search?${new URLSearchParams({ q: box.value, alone: 1, ...(project && { project }) })}`;
       const [now, then] = await Promise.all([ask(at), ask(at, { method: 'POST', body: JSON.stringify({ settings: mine }) })]);
       if (id !== latest || gone) return;
       column(before, 'Now', now);

@@ -322,15 +322,15 @@ test('the password comes off an old PowerPoint file, and off its pictures', () =
   // From RFC 6229 and the usual examples.
   assert.equal(rc4(Buffer.from('Key'))(Buffer.from('Plaintext')).toString('hex'), 'bbf316e8d940af0ad3');
   assert.equal(rc4(Buffer.from('0102030405', 'hex'))(Buffer.alloc(16)).toString('hex'), 'b2396305f03dc027ccc3524a0a1118a8');
-  const slides = readFileSync(new URL('demo-old/How the Moon moves.ppt', import.meta.url));
+  const slides = readFileSync(new URL('demo-old/How a water wheel works.ppt', import.meta.url));
   const PNG = Buffer.from('\x89PNG\r\n', 'latin1');
   for (const bits of [40, 56, 128]) {
     const file = lockOldSlides(slides, 'sésame', bits);
-    for (const secret of [PNG, Buffer.from('Once around', 'utf16le')]) assert.deepEqual([slides.includes(secret), file.includes(secret)], [true, false]);
+    for (const secret of [PNG, Buffer.from('pushes the paddles', 'utf16le')]) assert.deepEqual([slides.includes(secret), file.includes(secret)], [true, false]);
     assert.equal(unlockSlides(file, 'sesame'), undefined);
     const open = CFB.read(unlockSlides(file, 'sésame')!, { type: 'buffer' });
     const stream = (name: string) => Buffer.from(CFB.find(open, name)!.content as Uint8Array);
-    assert.ok(stream('/PowerPoint Document').includes(Buffer.from('Once around', 'utf16le')));
+    assert.ok(stream('/PowerPoint Document').includes(Buffer.from('pushes the paddles', 'utf16le')));
     assert.ok(stream('/Pictures').equals(Buffer.from(CFB.find(CFB.read(slides, { type: 'buffer' }), '/Pictures')!.content as Uint8Array)));
     assert.equal(stream('/Current User').readUInt32LE(12), 0xe391c05f);
   }

@@ -20,6 +20,7 @@ import { typeOf } from './kinds.ts';
 import type { Upload } from './processor.ts';
 import type { Preview } from './read.ts';
 import { changed, chosenIn, KINDS, searchWithFacets } from './facets.ts';
+import { isProject, type Known, named, type Project, projectsLike, saveProjects } from './projects.ts';
 import { FIELDS, INDEX, type Saved } from './record.ts';
 import { escape } from './safe.ts';
 import { checked, DEFAULTS, Saved as SavedSettings, Wrong } from './settings.ts';
@@ -55,8 +56,8 @@ const isId = (id: string) => /^[0-9a-f]{32}$/.test(id);
 const original = (id: string) => join(ORIGINALS, id);
 const open = links(JSON.parse(LINKS));
 
-/** Keeps the file, and returns what to send. */
-async function keep(file: string, date: Date, from: AsyncIterable<Uint8Array>, copy?: string): Promise<{ id: string; upload: Upload }> {
+/** Keeps the file, and returns what to send. The same file in two projects is two files, so that each can lose its own. */
+async function keep(file: string, date: Date, from: AsyncIterable<Uint8Array>, copy?: string, project?: string): Promise<{ id: string; upload: Upload }> {
   const hash = createHash('sha256');
   let size = 0;
   const part = original(`.${randomBytes(8).toString('hex')}`);
@@ -66,22 +67,31 @@ async function keep(file: string, date: Date, from: AsyncIterable<Uint8Array>, c
       for await (const chunk of from) { hash.update(chunk); size += chunk.length; }
       await copyFile(copy, part, constants.COPYFILE_FICLONE); // Where the disk can do it, the copy takes no room.
     } else await pipeline(from, measure, createWriteStream(part));
-    const id = hash.digest('hex').slice(0, 32);
+    const content = hash.digest('hex').slice(0, 32);
+    const id = project ? idOf(`${project}/${content}`) : content;
     await rename(part, original(id));
-    return { id, upload: { file, size, date: date.toISOString(), ...(readable(file, size) && { data: await readFile(original(id), 'base64') }) } };
+    return { id, upload: { file, size, date: date.toISOString(), ...(project && { project }), ...(readable(file, size) && { data: await readFile(original(id), 'base64') }) } };
   } finally { await rm(part, { force: true }); }
 }
 
-/** The files in a folder, or the links in a text file. Hidden files and folders are left out. */
+/**
+ * The files in a folder, or the links in a text file. Hidden files and folders are left out, except for `.projects.json`:
+ * that has the projects, as `{"P-1002": {"name": "…"}}`, and what's in the folder `P-1002` belongs to that one.
+ */
 async function* everythingIn(from: string): AsyncGenerator<{ id: string; upload: Upload }> {
   if ((await stat(from)).isFile()) {
     for (const link of (await readFile(from, 'utf8')).split('\n').map((l) => l.trim())) if (link) yield { id: idOf(link), upload: { link } };
     return;
   }
+  const projects: Record<string, Project> = JSON.parse(await readFile(join(from, '.projects.json'), 'utf8').catch((e) => { if (e.code !== 'ENOENT') throw e; return '{}'; }));
+  const wrong = Object.keys(projects).find((id) => !isProject(id));
+  if (wrong !== undefined) throw new Error(`"${wrong}" can't be the id of a project. It takes letters, numbers, dots and dashes`);
+  if (Object.keys(projects).length) await saveProjects(speir, Object.entries(projects).map(([id, project]): Known => ({ id, ...project })));
   for (const f of await readdir(from, { recursive: true, withFileTypes: true })) {
     const path = join(f.parentPath, f.name);
-    if (!f.isFile() || relative(from, path).split(/[/\\]/).some((p) => p.startsWith('.'))) continue;
-    yield keep(f.name, (await stat(path)).mtime, createReadStream(path), path);
+    const folders = relative(from, path).split(/[/\\]/);
+    if (!f.isFile() || folders.some((p) => p.startsWith('.'))) continue;
+    yield keep(f.name, (await stat(path)).mtime, createReadStream(path), path, folders.length > 1 && Object.hasOwn(projects, folders[0]!) ? folders[0] : undefined);
   }
 }
 
@@ -240,13 +250,16 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     // With POST, somebody tries settings of their own.
     const own = request.method === 'POST' ? checked((await jsonOf(request)).settings) : settings.now;
     const text = url.searchParams.get('q')?.replace(/^\s+/, '');
-    const [{ page, facets, took }, exact] = await Promise.all([searchWithFacets(speir, files, {
-      text, chosen: chosenIn(url.searchParams), settings: own, alone: url.searchParams.has('alone'),
-      select: ['file', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link', 'locked', 'macros', 'made'], // Not the HTML and the text of every result.
+    const chosen = chosenIn(url.searchParams);
+    const alone = url.searchParams.has('alone');
+    const [{ page, facets, took }, exact, projects] = await Promise.all([searchWithFacets(speir, files, {
+      text, chosen, settings: own, alone,
+      select: ['file', 'project', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link', 'locked', 'macros', 'made'], // Not the HTML and the text of every result.
       size: 100,
-    }), officeReady()]);
+    }), officeReady(), text && !alone && !chosen.has('project') ? projectsLike(speir, text) : []]);
+    const names = await named(speir, [...chosen.get('project') ?? [], ...page.hits.flatMap((h) => h.record.project ?? []), ...facets.find((f) => f.name === 'project')?.values.map((v) => v.value) ?? []]);
     json(200, {
-      total: page.total, took, facets, exact, readOnly: !!READ_ONLY,
+      total: page.total, took, facets, projects, names, exact, readOnly: !!READ_ONLY,
       hits: page.hits.map((h) => (h.record.locked && passwords.has(h.record.file) ? { ...h, password: passwords.get(h.record.file) } : h)),
     });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
@@ -274,7 +287,9 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!fromHere(request)) return json(403, { error: 'Not from here' });
     const link = url.searchParams.get('link');
     const name = (url.searchParams.get('name') ?? '').replace(/^.*[/\\]/s, '').slice(-200) || 'unnamed';
-    const saved = link ? { id: idOf(link), upload: { link } } : await keep(name, new Date(Number(url.searchParams.get('date')) || Date.now()), request);
+    const project = url.searchParams.get('project') || undefined;
+    if (project && !isProject(project)) throw new Problem('That can\'t be the id of a project');
+    const saved = link ? { id: idOf(project ? `${project}/${link}` : link), upload: { link, ...(project && { project }) } } : await keep(name, new Date(Number(url.searchParams.get('date')) || Date.now()), request, undefined, project);
     try { await files.put(saved.id, saved.upload, { refresh: true }); } catch (e) {
       if (!link && !(await files.has(saved.id).catch(() => true))) await rm(original(saved.id), { force: true });
       throw e;

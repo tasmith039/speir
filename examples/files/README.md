@@ -63,17 +63,31 @@ For LibreOffice, run `docker run -p 127.0.0.1:3001:3000 gotenberg/gotenberg:8.40
 
 ## Show it to others
 
-`demo.yml` starts it with 130 files of a small shop that doesn't exist, about five of each type: mail, sheets, slides, a floor plan, a telescope in 3D, some with a password or macros, and Word, Excel and PowerPoint files from before 2007. Nobody can add or remove any, so you can put it on the internet:
+`demo.yml` starts it with 139 files of a small building company that doesn't exist. They belong to eight projects, such as a library, a lighthouse and a footbridge, and there are about five of each type: mail, sheets, slides, floor plans, a telescope in 3D, some with a password or macros, and Word, Excel and PowerPoint files from before 2007. Nobody can add or remove any, so you can put it on the internet:
 
 ```bash
 docker compose -f compose.yml -f demo.yml up --build
 ```
 
-To see how fast it is with many more, start it with `RECORDS=3000000`. That adds 3 million made-up records without files, once, which takes some minutes and about 1.5 GB of disk. *A file*, under *Has*, leaves them out.
+To see how fast it is with many more, start it with `RECORDS=3000000`. That adds 3 million made-up records of 3,000 more projects, without files, once, which takes some minutes and about 1.5 GB of disk. *A file*, under *Has*, leaves them out.
 
-Without Docker, `node demo.ts shop` makes the files, `READ_ONLY=1 DEMO_PASSWORDS=shop/.passwords.json node app.ts shop` shows them, with the passwords of the ones that have one, and `node demo-records.ts 3000000` adds the records. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
+Without Docker, `node demo.ts demo` makes the files, `READ_ONLY=1 DEMO_PASSWORDS=demo/.passwords.json node app.ts demo` shows them, with the passwords of the ones that have one, and `node demo-records.ts 3000000` adds the records. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
 
 *How search works*, at the top of the page, shows three short animations: how words are found, what comes first, and how vector search finds things by their meaning. `/#words`, `/#ranking` and `/#vectors` open them directly.
+
+## Sort files by project
+
+Every file can belong to a project. Its id is in the address, so `/?project=P-1002` shows only that one: its files, its counts, and a search that finds nothing else. What you add there belongs to it. Without a project in the address you see everything, and a search for a project's number, name, client or city finds the project itself too.
+
+To give a folder's files their projects, make a folder for each, named by its id, and list them in `.projects.json` next to those:
+
+```json
+{ "P-1002": { "name": "Riverside School star room", "client": "Riverside School", "city": "Riverside", "lead": "Omar Reyes", "status": "Under way" } }
+```
+
+Only `name` is needed. When projects are kept in another program, save them from there with `saveProjects` in `projects.ts`, and send `project` along with each file.
+
+**The address isn't a lock.** Whoever can open the page can change it, and see another project. To let people see only some, give them [a key of their own](#give-people-only-their-own-files) with `where: { project: 'P-1002' }`.
 
 ## Change how it searches
 
@@ -120,7 +134,8 @@ originals/                    saves only that
 - **`app.ts`** is the web app. It keeps the files in a folder, because Speir doesn't, and asks Speir for the record before it shows any of a file.
 - **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts`, `pictures.ts`, `drawing.ts`, `model.ts` or `gcode.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
-- **`facets.ts`** counts what's next to the results: types, years, sizes, people, and what has attachments, a password or macros. What you pick in one of them doesn't change its own counts, so you can still pick another.
+- **`facets.ts`** counts what's next to the results: projects, types, years, sizes, people, and what has attachments, a password or macros. What you pick in one of them doesn't change its own counts, so you can still pick another.
+- **`projects.ts`** keeps what the projects are called, and finds them.
 - **`settings.ts`** checks and saves the settings, **`words.ts`** makes the query from them, and **`settings.js`** is their page.
 - **`unlocked.ts`** keeps what's in files with a password for the tab that opened them.
 - **`locked.ts`** opens files with a password, and looks for macros. **`old-ppt.ts`** does the first for PowerPoint files from before 2007.
@@ -139,7 +154,7 @@ const { key } = await files.createKey({ name: 'Ann', where: { people: 'ann@examp
 const hers = new Speir(SPEIR_URL, { apiKey: key });
 ```
 
-Every address asks that one first, so the other files don't exist for Ann: not in the search, not as a page, a PDF, a drawing or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, such as `team`, and add it to the fields of the index. The processor keeps what it doesn't know.
+Every address asks that one first, so the other files don't exist for Ann: not in the search, not as a page, a PDF, a drawing or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, as `project` is, and add it to the fields of the index. The processor keeps what it doesn't know.
 
 `SPEIR_KEY=… node app.ts` runs the whole app with such a key.
 
