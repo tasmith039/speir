@@ -81,7 +81,7 @@ Without Docker, `node demo.ts demo` makes the files, `READ_ONLY=1 DEMO_PASSWORDS
 
 Every file can belong to a project. Its id is in the address, so `/?project=P-1002` shows only that one: its files, its counts, and a search that finds nothing else. What you add there belongs to it. Without a project in the address you see everything, and a search for a project's number, name, client or city finds the project itself too.
 
-The search, and what's picked under *Type*, *Has*, *Year*, *Size* and *Person*, are in the address as well, such as `/?q=roof&type=msg&type=eml&year=2026`. So you can send somebody a link to what you found.
+The search, and what's picked under *Type*, *Language*, *Has*, *Year*, *Size* and *Person*, are in the address as well, such as `/?q=roof&type=msg&type=eml&year=2026`. So you can send somebody a link to what you found.
 
 To give a folder's files their projects, make a folder for each, named by its id, and list them in `.projects.json` next to those:
 
@@ -138,7 +138,8 @@ originals/                    saves only that
 - **`app.ts`** is the web app. It keeps the files in a folder, because Speir doesn't, and asks Speir for the record before it shows any of a file.
 - **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts`, `pictures.ts`, `drawing.ts`, `model.ts` or `gcode.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
-- **`facets.ts`** counts what's next to the results: projects, types, years, sizes, people, and what has attachments, a password or macros. What you pick in one of them doesn't change its own counts, so you can still pick another.
+- **`facets.ts`** counts what's next to the results: projects, types, languages, years, sizes, people, and what has attachments, a password or macros. What you pick in one of them doesn't change its own counts, so you can still pick another.
+- **`language.ts`** tells the language of a file from its letters and its small words, such as "the" or "und". It knows 22, and says nothing about a file with too little text, such as a parts list. Files that you added with an older version of this example have no language until they're added again.
 - **`projects.ts`** keeps what the projects are called, and finds them.
 - **`people.ts`** makes a key for somebody's projects, and has the people a demo can be seen as.
 - **`settings.ts`** checks and saves the settings, **`words.ts`** makes the query from them, and **`settings.js`** is their page.

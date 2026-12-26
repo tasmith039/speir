@@ -229,6 +229,10 @@ test('the files of the demo in other languages are found by their words', async 
     const { hits } = await search(`q=${encodeURIComponent(word)}`) as { hits: { id: string; record: { file: string } }[] };
     assert.equal(hits[0]?.record.file.normalize('NFC'), file.normalize('NFC'), word);
   }
+  // And picked by it. What's picked doesn't change the counts of the others.
+  const { total, hits, facets } = await search('q=&project=P-1003&language=fr') as { total: number; hits: { record: { file: string } }[]; facets: Facet[] };
+  const values = facets.find((f) => f.name === 'language')!.values;
+  assert.deepEqual([total, hits[0]!.record.file, values.map((v) => v.value), values[0]!.count > 5], [1, 'Le four est en mer.eml', ['en', 'fr'], true]);
 });
 
 test('a file with a password is shown to whoever knows it, and nothing in it is saved', async () => {
@@ -285,6 +289,9 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
   const all = await find('q=');
   assert.deepEqual([all.total, all.hits[0].record.made], [444, undefined]); // Newest first, and those are the files.
   assert.equal((await find('q=&has=file')).total, 144);
+  // The made-up ones are in English, also those from before files had a language.
+  const [english, files] = [await find('q=&language=en'), await find('q=&language=en&has=file')];
+  assert.deepEqual([english.total - files.total, english.facets.find((f: any) => f.name === 'language').values[0]], [300, { value: 'en', count: english.total }]);
 
   const { hits: locked } = await find('q=&has=password');
   assert.equal(locked.length, 8);
@@ -335,7 +342,7 @@ test('a project has its own files, and its own place for new ones', async () => 
   assert.deepEqual([projects.length, projects.find((p: any) => p.value === 'P-1002').count, all.names['P-1002'].client], [8, 24, 'Riverside School']);
   // Inside one, everything is counted without the others, and there are no others to pick.
   const { total, facets, hits } = await search('q=&project=P-1002');
-  assert.deepEqual([total, new Set(hits.map((h: any) => h.record.project)).size, facets.map((f: any) => f.name)], [24, 1, ['type', 'has', 'year', 'size', 'person']]);
+  assert.deepEqual([total, new Set(hits.map((h: any) => h.record.project)).size, facets.map((f: any) => f.name)], [24, 1, ['type', 'language', 'has', 'year', 'size', 'person']]);
   assert.deepEqual(facets[0].values.find((v: any) => v.value === 'png'), { value: 'png', count: 5 });
   assert.equal((await search('q=skylight&project=P-1002')).total, 0);
   assert.deepEqual([(await search('q=&project=P-9999')).total, (await search('q=&project=P-9999')).names], [0, {}]);
@@ -444,15 +451,15 @@ test('a search can be narrowed down, and what is picked does not change its own 
     const { total, facets } = await search(`q=quetzal${more}`) as { total: number; facets: Facet[] };
     return [total, Object.fromEntries(facets.map((f) => [f.name, f.values.map((v) => `${v.value} ${v.count}`).join(', ')]))] as const;
   };
-  assert.deepEqual(await find(''), [4, { project: '', type: 'eml 3, txt 1', has: 'file 4', year: '2022 1, 2021 1, 2020 2', size: 'small 3, medium 1', person: 'zelda@example.com 2, yorick@example.com 1' }]);
+  assert.deepEqual(await find(''), [4, { project: '', type: 'eml 3, txt 1', language: '', has: 'file 4', year: '2022 1, 2021 1, 2020 2', size: 'small 3, medium 1', person: 'zelda@example.com 2, yorick@example.com 1' }]);
   // Two years: any of them. The years keep their counts, and everything else counts only what's left.
-  assert.deepEqual(await find('&year=2021&year=2022'), [2, { project: '', type: 'eml 2', has: 'file 2', year: '2022 1, 2021 1, 2020 2', size: 'small 2', person: 'yorick@example.com 1, zelda@example.com 1' }]);
+  assert.deepEqual(await find('&year=2021&year=2022'), [2, { project: '', type: 'eml 2', language: '', has: 'file 2', year: '2022 1, 2021 1, 2020 2', size: 'small 2', person: 'yorick@example.com 1, zelda@example.com 1' }]);
   // Two facets: both of them, and each counts with the other.
-  assert.deepEqual(await find('&year=2020&type=eml'), [1, { project: '', type: 'eml 1, txt 1', has: 'file 1', year: '2022 1, 2021 1, 2020 1', size: 'small 1', person: 'zelda@example.com 1' }]);
+  assert.deepEqual(await find('&year=2020&type=eml'), [1, { project: '', type: 'eml 1, txt 1', language: '', has: 'file 1', year: '2022 1, 2021 1, 2020 1', size: 'small 1', person: 'zelda@example.com 1' }]);
   assert.equal((await find('&person=zelda@example.com&size=small'))[0], 2);
   assert.equal((await find('&size=medium'))[0], 1);
   assert.equal((await find('&has=file&has=password'))[0], 0); // Of these, all.
-  for (const nonsense of ['year=soon', 'size=constructor', 'has=toString', 'type=no%22pe']) assert.equal((await find(`&${nonsense}`))[0], 0, nonsense);
+  for (const nonsense of ['year=soon', 'size=constructor', 'has=toString', 'language=xx', 'language=toString', 'type=no%22pe']) assert.equal((await find(`&${nonsense}`))[0], 0, nonsense);
   // What the front page counts is kept for a while, but not when something was added.
   const files = async () => (await search('q=') as { facets: Facet[] }).facets.find((f) => f.name === 'type')!.values.find((v) => v.value === 'eml')!.count;
   const before = await files();
@@ -522,7 +529,7 @@ test('words that mean the same find each other, at once', async () => {
 test('settings say which facets there are, in which order', async () => {
   const facets = [{ name: 'year' as const, values: 3 }, { name: 'type' as const, values: 12 }];
   for (const query of ['q=', 'q=gnomon', 'q=&year=2005', 'q=gnomon&size=small']) assert.deepEqual((await trying(query, { facets })).facets.map((f: any) => [f.name, f.label, f.several, f.values.length > 0]), [['year', 'Year', 3, true], ['type', 'Type', 12, true]], query);
-  assert.deepEqual((await search('q=')).facets.map((f: any) => f.name), ['project', 'type', 'has', 'year', 'size', 'person']); // Nobody else got those.
+  assert.deepEqual((await search('q=')).facets.map((f: any) => f.name), ['project', 'type', 'language', 'has', 'year', 'size', 'person']); // Nobody else got those.
   assert.deepEqual((await search('q=gnomon&alone')).facets, []);
   assert.equal((await trying('q=gnomon&type=pdf', { facets: [] })).total, 0); // What's picked still counts.
 });
@@ -559,7 +566,7 @@ test('settings are saved for everybody by whoever has the password', async () =>
 
   // Without a password nobody can, and trying works anyway, also when nobody can add files.
   const shown = await start('app.ts', { ...env, READ_ONLY: '1' });
-  assert.deepEqual(await open(shown), { settings: DEFAULTS, defaults: DEFAULTS, version: 0, versions: [], canSave: false, facets: { project: 'Project', type: 'Type', has: 'Has', year: 'Year', size: 'Size', person: 'Person' } });
+  assert.deepEqual(await open(shown), { settings: DEFAULTS, defaults: DEFAULTS, version: 0, versions: [], canSave: false, facets: { project: 'Project', type: 'Type', language: 'Language', has: 'Has', year: 'Year', size: 'Size', person: 'Person' } });
   assert.deepEqual(await save(shown, undefined, 0, { newer: 'lot' }), [400, 'Settings can\'t be saved here']);
   assert.deepEqual(names(await trying('q=gnomon', {}, shown)), []);
 

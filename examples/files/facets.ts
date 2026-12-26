@@ -1,5 +1,6 @@
-// The ways to narrow down a search, next to the results: by project, type, year, size, person, and what a file has.
+// The ways to narrow down a search, next to the results: by project, type, language, year, size, person, and what a file has.
 import { type Index, Page, type Query, type Speir } from '../../node/src/index.ts';
+import { LANGUAGES } from './language.ts';
 import type { Saved } from './record.ts';
 import { type FacetName, FACETS, type Settings } from './settings.ts';
 import { queryFor } from './words.ts';
@@ -24,9 +25,13 @@ const HAS: Record<string, Query> = {
   macros: { term: { macros: true } },
 };
 
+/** The records of demo-records.ts are all in English, and most of them were made before there was a language. */
+const SPOKEN: Record<string, Query> = Object.fromEntries(LANGUAGES.map((l) => [l, l === 'en' ? { bool: { should: [{ term: { language: l } }, { term: { made: true } }] } } : { term: { language: l } }]));
+
 export const KINDS: Record<FacetName, Kind> = {
   project: { label: 'Project', count: { terms: { field: 'project', size: 20 } }, is: (value) => ({ term: { project: value } }) },
   type: { label: 'Type', count: { terms: { field: 'ending', size: 50 } }, is: (value) => ({ term: { ending: value } }) },
+  language: { label: 'Language', count: { filters: { filters: SPOKEN } }, is: (value) => (Object.hasOwn(SPOKEN, value) ? SPOKEN[value] : undefined) },
   has: { label: 'Has', count: { filters: { filters: HAS } }, is: (value) => (Object.hasOwn(HAS, value) ? HAS[value] : undefined), all: true },
   year: {
     label: 'Year', count: { date_histogram: { field: 'date', calendar_interval: 'year', min_doc_count: 1, order: { _key: 'desc' } } },
@@ -53,7 +58,7 @@ const filterFor = (chosen: Chosen, except?: FacetName): Query[] => [...chosen].f
 
 /** Speir gives a list, or an object with the names as keys. */
 const valuesOf = (name: string, { buckets }: { buckets: Record<string, any>[] | Record<string, any> }) =>
-  (Array.isArray(buckets) ? buckets.map((b) => ({ value: name === 'year' ? String(b.key_as_string).slice(0, 4) : String(b.key), count: b.doc_count as number })) : Object.keys(HAS).map((value) => ({ value, count: buckets[value].doc_count as number })))
+  (Array.isArray(buckets) ? buckets.map((b) => ({ value: name === 'year' ? String(b.key_as_string).slice(0, 4) : String(b.key), count: b.doc_count as number })) : Object.keys(name === 'has' ? HAS : SPOKEN).map((value) => ({ value, count: buckets[value].doc_count as number })).sort((a, b) => (name === 'has' ? 0 : b.count - a.count)))
     .filter(({ count }) => count);
 
 /** Counting everything takes longest, and it's what the page starts with. So it's kept for a minute, or until something changes. */
