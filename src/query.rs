@@ -257,7 +257,7 @@ fn values_in(v: &Value, path: &[&str], out: &mut Vec<Value>) {
     }
 }
 /// A mistake in a query that isn't the one of the request. It doesn't say then that it couldn't be made.
-pub fn bare(e: EsError) -> EsError { match e.reason.strip_prefix("failed to create query: ") { Some(why) if e.kind == "query_shard_exception" => EsError { index: e.index.clone(), ..EsError::bad(why) }, _ => e } }
+pub fn bare(e: EsError) -> EsError { match e.reason.strip_prefix("failed to create query: ") { Some(why) if e.kind == "query_shard_exception" => EsError { index: e.index.clone(), ..EsError::bad(why).alone() }, _ => e } }
 pub fn cant(why: String) -> EsError { EsError::new(400, "query_shard_exception", format!("failed to create query: {why}")) }
 
 pub fn too_many() -> EsError { EsError::new(400, "too_many_clauses", format!("maxClauseCount is set to {MAX_CLAUSES}")) }
@@ -487,7 +487,7 @@ impl<'a> Ctx<'a> {
                 let pattern = text(o.get("value").unwrap_or(&Value::Null), name)?;
                 match name { "regexp" => self.short(&pattern, "regex", "Regexp Query request")?, "prefix" => self.short(&pattern, "prefix", "Prefix Query request")?, _ => {} }
                 let Some(f) = self.lookup(&field, name)? else { return Ok(if name == "regexp" { none() } else { never() }) };
-                let pattern = if name == "regexp" { pattern } else { self.normal(&f, &pattern) };
+                let pattern = self.normal(&f, &pattern);
                 Ok(boosted(self.like(&f, name, &pattern, any_case)?, boost(&o)?))
             }
             "fuzzy" => {
@@ -646,12 +646,13 @@ impl<'a> Ctx<'a> {
     fn raw_term(&self, field: &str, v: &str) -> Res<Q> {
         Ok(Box::new(TermQuery::new(Term::from_field_text(self.searcher.schema().get_field(field)?, v), IndexRecordOption::Basic)))
     }
-    pub fn scored(&self, f: &FieldDef, shared: Option<u64>, q: Q) -> Res<Q> {
+    pub fn scored(&self, f: &FieldDef, shared: Option<u64>, q: Q) -> Res<Q> { Ok(Box::new(Scored { q: q.into(), stats: FieldStats { docs: self.docs_with(f)?, shared } })) }
+    /// How many records have the field.
+    fn docs_with(&self, f: &FieldDef) -> Res<u64> {
         let names = self.searcher.schema().get_field(mapping::FIELDS)?;
         let count = |name: &str| self.searcher.doc_freq(&Term::from_field_text(names, name));
         let path = f.parent.as_ref().filter(|_| f.key.is_some()).unwrap_or(&f.path);
-        let docs = count(path)?.saturating_sub(count(&mapping::wordless(path))?).max(1);
-        Ok(Box::new(Scored { q: q.into(), stats: FieldStats { docs, shared } }))
+        Ok(count(path)?.saturating_sub(count(&mapping::wordless(path))?).max(1))
     }
     pub fn word(&self, f: &FieldDef, w: &str) -> Res<Q> { self.same(f, &[w.into()]) }
     /// Any of these words, as if they were the same one.
@@ -762,8 +763,17 @@ impl<'a> Ctx<'a> {
         self.mark(f, || Find::Words(term.value().as_str().map(str::to_string).into_iter().collect()));
         if self.outside(f) { return Ok(none()) }
         let q: Q = if let Type::Text { .. } = f.ty { self.counted(f, vec![term])? } else { Box::new(TermQuery::new(term, IndexRecordOption::Basic)) };
-        // Numbers and dates score 1; words, keywords and booleans by how rare they are.
-        Ok(if !f.unranked() && (matches!(f.kind(), Kind::Text | Kind::Keyword) || f.ty == Type::Bool) { self.scored(f, None, q)? } else { constant(q, 1.0) })
+        // How rare it is, and nothing else: a record that has both values isn't longer for it.
+        if f.ty == Type::Bool && !f.unranked() {
+            let field = self.place_of(f)?;
+            let having = |b: i64| self.searcher.doc_freq(&Term::from_field_i64(field, b));
+            let docs = self.docs_with(f)?;
+            let (no, yes) = (having(0)?, having(1)?);
+            let n = if self.mapping.convert(&f.asked(), v).ok().flatten().is_some_and(|t| matches!(t, Typed::Int(0))) { no } else { yes };
+            return Ok(constant(q, Bm25::of(docs, no + yes, [n.min(docs)]).score(1.0, 1)));
+        }
+        // Numbers and dates score 1; words and keywords by how rare they are.
+        Ok(if !f.unranked() && matches!(f.kind(), Kind::Text | Kind::Keyword) { self.scored(f, None, q)? } else { constant(q, 1.0) })
     }
 
     /// The first and last word of an address or a network, such as `10.0.0.0/8`.
@@ -924,7 +934,8 @@ impl<'a> Ctx<'a> {
         if let Some(h) = hits {
             // What's to be shown goes by the query as it is for records, as all of it counts.
             let highlight = h.get("highlight").filter(|h| !h.is_null()).map(|h| {
-                let c = self.inside(&path, true);
+                let c = self.inside(&path, false);
+                c.filter.set(false);
                 c.marks.replace(Some(vec![]));
                 c.query(query)?;
                 let found = c.marks.take().unwrap_or_default();
@@ -1124,7 +1135,7 @@ impl<'a> Ctx<'a> {
                 let list = |key: &str| -> Res<Vec<(Q, Test)>> {
                     match o.get(key) { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.object_test(q, times)).collect(), Some(one) => Ok(vec![self.object_test(one, times)?]) }
                 };
-                let (mut required, should, not) = (list("must")?, list("should")?, self.filtering(|| self.unmarked(|| list("must_not")))?);
+                let (mut required, should, not) = (list("must")?, list("should")?, self.alone(|| self.filtering(|| self.unmarked(|| list("must_not"))))?);
                 required.extend(self.filtering(|| list("filter"))?.into_iter().map(|(q, t)| (q, Test::Worth(Box::new(t), 0.0))));
                 if required.is_empty() && should.is_empty() && not.is_empty() { return Ok((all(), worth(Test::Always, o)?)) }
                 let min = at_least(o, should.len(), !required.is_empty())?;

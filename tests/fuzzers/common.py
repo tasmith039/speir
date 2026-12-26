@@ -9,9 +9,9 @@ starts itself, with the same records in both. Prints every difference.
 
 Differences that are known: the README's "Where it differs", ties between completions, and scores' last digits.
 """
-import json,random,sys,math,pathlib,urllib.request,urllib.error
+import json,os,random,sys,math,pathlib,urllib.request,urllib.error
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent))
-ES='http://localhost:9200'
+ES=os.environ.get('ES','http://localhost:9200') # Another one, to run several of these at once.
 def call(h,m,p,b=None,ct='application/json'):
     d=b.encode() if isinstance(b,str) else json.dumps(b).encode() if b is not None else None
     r=urllib.request.Request(h+p,data=d,method=m,headers={'content-type':ct})

@@ -1215,7 +1215,28 @@ for more in ({}, {'missing': 0}, {'missing': 9}):
     for path in ('zeros-1', 'zeros-2', 'zeros-1,zeros-2'):
         case(f'zeros: {path} {more}', 'POST', f'/{path}/_search', {'size': 0, 'aggs': {'n': {'cardinality': {'field': 'n', **more}}, 'g': {'terms': {'field': 'g'}, 'aggs': {'n': {'cardinality': {'field': 'n', **more}}}}}}, lambda r: r['aggregations'])
 
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near rides rides-2 dates asked asked-2 asked-3 asked-4 asked-5 asked-6 sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type piped piped-2 piped-3 combos zeros-1 zeros-2 drops drops-2'.split()
+# ---- kinds of fields, compared with Elasticsearch by tests/fuzzers/kinds.py -----------------------------------------
+case('kinds: make', 'PUT', '/kinds', {'settings': one_shard, 'mappings': {'properties': {'i': {'type': 'integer'}, 'b': {'type': 'boolean'}, 'low': {'type': 'keyword', 'normalizer': 'lowercase'}, 'k': {'type': 'keyword'}, 'm': {'type': 'match_only_text'}, 'fd': {'type': 'text', 'fielddata': True},
+    'made': {'type': 'keyword', 'normalizer': 'lowercase', 'script': "for (def k : doc['k']) { emit(k) }"}, 'a': {'type': 'nested', 'properties': {'t': {'type': 'text'}, 'n': {'type': 'integer'}, 'o': {'type': 'nested', 'properties': {'n': {'type': 'integer'}}}}}}}}, ok)
+case('kinds: fill', 'POST', '/kinds/_bulk?refresh=true', lines(*[x for i, (b, w) in enumerate([(True, 'Red fox'), ([True, False], 'the red box'), (False, 'Foxes run'), ([False, False], 'box red red'), (None, 'Zed'), ([True, True], 'apple')])
+    for x in ({'index': {'_id': str(i)}}, {**({} if b is None else {'b': b}), 'low': w, 'i': i, 'k': w.split(), 'm': w, 'fd': w, 'a': [{'t': w, 'n': i, 'o': [{'n': i}, {'n': i + 1}]}, {'t': 'red', 'n': i + 1}]})]), ok)
+def kind(name, body): case(f'kinds: {name}', 'POST', '/kinds/_search', {'size': 20, '_source': False, **body}, whole)
+for v in (True, False): kind(f'a boolean with several values, {v}', {'query': {'term': {'b': v}}})
+for name, q in {'regexp': {'regexp': {'low': 'RED.*'}}, 'query_string, a start': {'query_string': {'query': 'RED*', 'default_field': 'low', 'analyzer': 'standard'}}, 'query_string, a pattern': {'query_string': {'query': 'R?D*', 'default_field': 'low', 'analyzer': 'whitespace'}},
+                'query_string, regexp': {'query_string': {'query': '/Red.*/', 'default_field': 'low'}}, 'simple_query_string, a start': {'simple_query_string': {'query': 'RED*', 'fields': ['low'], 'analyzer': 'standard'}}}.items(): kind(name, {'query': q, 'sort': ['i']})
+kind('span on match_only_text', {'query': {'span_term': {'m': 'red'}}}); kind('fielddata in docvalue_fields', {'docvalue_fields': ['fd'], 'sort': ['i']})
+for name, q in {'range': {'range': {'made': {'gte': 'foxes'}}}, 'prefix': {'prefix': {'made': 'Re'}}, 'terms': {'terms': {'made': ['RED', 'zed']}}}.items(): kind(f'highlight of what a script gives, {name}', {'query': q, 'sort': ['i'], 'highlight': {'fields': {'made': {}}}})
+kind('must_not in nested, with inner_hits', {'query': {'nested': {'path': 'a', 'query': {'bool': {'must': [{'match': {'a.t': 'red'}}], 'must_not': [{'nested': {'path': 'a.o', 'query': {'term': {'a.o.n': 1}}, 'inner_hits': {}}}]}}, 'inner_hits': {'name': 'x'}}}})
+kind('highlight of optional words in nested', {'query': {'nested': {'path': 'a', 'query': {'bool': {'filter': [{'range': {'a.n': {'gte': 2}}}], 'should': [{'match': {'a.t': 'red fox'}}]}}, 'inner_hits': {'highlight': {'fields': {'a.t': {}}}, 'sort': ['a.n']}}}, 'sort': ['i']})
+
+# ---- a field that is a keyword in one index and a number in the other -----------------------------------------------
+for name, type, g in (('mixed-1', 'keyword', ['u', 'v', '1']), ('mixed-2', 'long', [1, 1, 2])):
+    case(f'mixed: make {name}', 'PUT', f'/{name}', {'mappings': {'properties': {'g': {'type': type}, 'n': {'type': 'integer'}}}}, ok)
+    case(f'mixed: fill {name}', 'POST', f'/{name}/_bulk?refresh=true', lines(*[x for i, v in enumerate(g) for x in ({'index': {'_id': str(i)}}, {'g': v, 'n': i + (10 if type == 'long' else 0)})]), ok)
+for low, high in ((0, 5), (10, 15), (0, 15)): case(f'mixed: cardinality from {low} to {high}', 'POST', '/mixed-1,mixed-2/_search', {'size': 0, 'query': {'range': {'n': {'gte': low, 'lte': high}}}, 'aggs': {'x': {'cardinality': {'field': 'g'}}}}, aggs)
+for name, a in {'filter': {'filter': {'term': {'g': 'u'}}}, 'filters': {'filters': {'filters': {'a': {'term': {'g': 'v'}}}}}}.items(): case(f'mixed: {name} that one index can\'t do', 'POST', '/mixed-1,mixed-2/_search', {'size': 0, 'aggs': {'x': a}}, lambda r: [r['aggregations'], r['_shards']['failed'], [f['index'] for f in r['_shards']['failures']]])
+
+INDEXES = 'kinds mixed-1 mixed-2 example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near rides rides-2 dates asked asked-2 asked-3 asked-4 asked-5 asked-6 sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type piped piped-2 piped-3 combos zeros-1 zeros-2 drops drops-2'.split()
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')

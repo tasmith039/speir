@@ -72,6 +72,7 @@ describe('records', () => {
       for (const act of [() => books.get(id), () => books.put(id, BOOKS[0]!), () => books.delete(id), () => books.update(id, {}), () => books.deleteMany([id])]) await assert.rejects(act, (e) => e instanceof TypeError || e instanceof BulkError, String(id));
     }
     assert.throws(() => speir.index('..'), TypeError);
+    await books.refresh();
     assert.equal(await books.count(), 6);
   });
 });

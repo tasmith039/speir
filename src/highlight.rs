@@ -456,7 +456,8 @@ impl Text {
                     for x in tokens(a, v) { if at(x.offset_from) - from > most { break } last = x.position as i64 + 1; t.tokens.push(Token { position: position + x.position as i64, start: at(x.offset_from), end: at(x.offset_to), word: x.text }) }
                     position += last + 100;
                 }
-                None => { t.tokens.push(Token { word: v.clone(), position, start: from, end: t.units.len() }); position += 1 }
+                // What a script gave is shown as it gave it, and found as the field has it.
+                None => { t.tokens.push(Token { word: match &f.ty { Type::Keyword { normalizer: Some(n), .. } if f.filled.is_some() => m.analyzers.normalize(n, v), _ => v.clone() }, position, start: from, end: t.units.len() }); position += 1 }
             }
         }
         Ok(t)

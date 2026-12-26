@@ -13,12 +13,12 @@ Elasticsearch has a public set of REST tests: requests, each with the answer to 
 | Records | 390 | 211 | 137 | 42 |
 | Indexes, fields and aliases | 480 | 255 | 198 | 27 |
 | Analyzers, languages and synonyms | 226 | 163 | 57 | 6 |
-| Scripts and search templates | 613 | 344 | 188 | 81 |
+| Scripts and search templates | 613 | 344 | 195 | 74 |
 | Processors | 200 | 150 | 50 | 0 |
 | Vectors | 469 | 411 | 56 | 2 |
-| **All** | **3,671** | **2,466 (67%)** | **1,024** | **181** |
+| **All** | **3,671** | **2,466 (67%)** | **1,031** | **174** |
 
-**67% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 381 of them are refused for the storage mode they make their index with, which is for logs and metrics. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 2,005 of 2,025 and refuses the other 20, five of which Elasticsearch refuses too. (This page used to count 2,669 tests. The ones about scripts, runtime fields, processors, and changing in bulk have been added since.)
+**67% is not what most apps would notice.** These tests go for the corners, and one thing Speir doesn't have fails the whole test. For example, 381 of them are refused for the storage mode they make their index with, which is for logs and metrics. Speir's own comparison has the requests that ordinary apps send, and there it gives Elasticsearch's answer to 2,030 of 2,050 and refuses the other 20, five of which Elasticsearch refuses too. (This page used to count 2,669 tests. The ones about scripts, runtime fields, processors, and changing in bulk have been added since.)
 
 The last column is differences that are known. In about half of them there is an error, as there should be, but worded another way: most of them are scripts that fail, for which the tests look for a line from Elasticsearch's log. 16 want a search to give up on a script after a second and say what it found until then. 8 want a record not to be found with the wrong `routing` in an index of several shards, of which Speir has one. A few close or delete indexes by a pattern, which Elasticsearch only allows with a setting that the tests turn on. 3 want an index to be made with synonyms it can't use, and then not to work. 2 count a record that was replaced as if it were still there. Most of the others are the words of an `explain`, the number of shards and numbers about the server. That rule stays, whatever gets added: **the same answer as Elasticsearch, or an error that says what's missing.**
 

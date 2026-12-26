@@ -38,7 +38,7 @@ pub type Fields = Vec<(Arc<FieldDef>, f32)>;
 
 /// What to do with a piece of text in each field.
 /// `fields` is a mistake when it's to be every field and one can't be searched. That only matters once one is needed.
-struct How { fields: Res<Fields>, lenient: bool, kind: String, tie: f32, opts: Opts<'static>, and: bool, fuzzy: Opts<'static>, suffix: Option<String>, quoted: Opts<'static>, slop: u64, phrase_tie: f32, analyze: bool, leading: bool }
+struct How { fields: Res<Fields>, lenient: bool, kind: String, tie: f32, opts: Opts<'static>, and: bool, fuzzy: Opts<'static>, suffix: Option<String>, quoted: Opts<'static>, slop: u64, phrase_tie: f32, analyze: bool, leading: bool, simple: bool }
 
 impl How { fn fields(&self) -> Res<&Fields> { self.fields.as_ref().map_err(Clone::clone) } }
 
@@ -126,6 +126,8 @@ impl Ctx<'_> {
     fn letters(&self, h: &How, f: &FieldDef, s: &str) -> String {
         match &f.ty { Type::Text { search_analyzer, .. } => self.mapping.analyzers.letters(h.opts.get("analyzer").and_then(Value::as_str).unwrap_or(search_analyzer), s), _ => match h.opts.get("analyzer").and_then(Value::as_str) { Some(a) => self.normal(f, &self.mapping.analyzers.letters(a, s)), None => self.normal(f, s) } }
     }
+    /// The same for a start or a pattern. In [query_string], an analyzer doesn't change those of a field that isn't text.
+    fn part_letters(&self, h: &How, f: &FieldDef, s: &str) -> String { if h.simple || matches!(f.ty, Type::Text { .. }) { self.letters(h, f, s) } else { self.normal(f, s) } }
     fn start_in(&self, h: &How, fields: &Fields, start: &str) -> Res<Option<Q>> {
         if fields.is_empty() { return Ok(Some(none())) }
         let mut out = vec![];
@@ -139,7 +141,7 @@ impl Ctx<'_> {
                 let mut parts = rest.iter().map(|w| Ok((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.word(f, &w.text))?))).collect::<Res<Vec<_>>>()?;
                 parts.push((if h.and { Occur::Must } else { Occur::Should }, self.sure(|| self.like(f, "prefix", &last.text, false))?));
                 lenient(Tree::Each(parts).build(self, None), h.lenient)?
-            } else { lenient(self.like(f, "prefix", &self.letters(h, f, start), false), h.lenient)? })))?;
+            } else { lenient(self.like(f, "prefix", &self.part_letters(h, f, start), false), h.lenient)? })))?;
             let (Some(q), marks) = q else { continue };
             self.put(|| self.together(&q, marks));
             out.push(boosted(q, *boost));
@@ -176,7 +178,7 @@ impl Ctx<'_> {
         let tie = o.get("tie_breaker").map_or(Ok(if ["most_fields", "bool_prefix"].contains(&kind) { 1.0 } else { 0.0 }), |t| t.as_f64().map(|t| t as f32).ok_or_else(|| EsError::parse("[tie_breaker] must be a number")))?;
         let lenient = flag(o, "lenient", every)?;
         if lenient { opts.insert("lenient".into(), json!(true)); }
-        Ok(How { fields, lenient, kind: kind.into(), tie, opts, and, fuzzy: fz, suffix: o.get("quote_field_suffix").and_then(Value::as_str).map(str::to_string), quoted, slop, phrase_tie: if o.contains_key("tie_breaker") { tie } else { 0.0 }, analyze: flag(o, "analyze_wildcard", false)?, leading: flag(o, "allow_leading_wildcard", true)? })
+        Ok(How { simple: query == "simple_query_string", fields, lenient, kind: kind.into(), tie, opts, and, fuzzy: fz, suffix: o.get("quote_field_suffix").and_then(Value::as_str).map(str::to_string), quoted, slop, phrase_tie: if o.contains_key("tie_breaker") { tie } else { 0.0 }, analyze: flag(o, "analyze_wildcard", false)?, leading: flag(o, "allow_leading_wildcard", true)? })
     }
 
     pub fn query_string(&self, body: &Value) -> Res<Q> {
@@ -425,7 +427,10 @@ impl Classic<'_, '_> {
                     Token::Regexp(s) => self.ctx.leaf(|| self.each(field, |c, h, fields| {
                         let mut out = vec![];
                         c.short(&s, "regex", "[query_string]")?;
-                        for (f, b) in fields { out.push(boosted(c.part(|| lenient(c.like(f, "regexp", &s, false), h.lenient))?, *b)) }
+                        for (f, b) in fields {
+                            let s = match h.opts.get("analyzer").and_then(Value::as_str) { Some(a) => c.mapping.analyzers.letters(a, &s), None => c.normal(f, &s) };
+                            out.push(boosted(c.part(|| lenient(c.like(f, "regexp", &s, false), h.lenient))?, *b))
+                        }
                         Ok(first_or(out, h.tie))
                     }))?,
                     Token::Word(s) | Token::Number(s) => { let s = self.plain(&s)?; match &near { Some(n) => self.ctx.leaf(|| self.each(field, |c, h, f| c.fuzzy_in(h, f, &s, Some(n.as_str()).filter(|n| !n.is_empty()))))?, None => self.field_text(field, &s)? } }
@@ -489,7 +494,7 @@ impl Classic<'_, '_> {
             for (f, b) in fields {
                 // Only the letters between the wildcards are changed.
                 let (mut done, mut part, mut chars) = (String::new(), String::new(), pattern.chars());
-                let flush = |part: &mut String, done: &mut String| { if !part.is_empty() { done.push_str(&c.letters(h, f, part)); part.clear() } };
+                let flush = |part: &mut String, done: &mut String| { if !part.is_empty() { done.push_str(&c.part_letters(h, f, part)); part.clear() } };
                 while let Some(ch) = chars.next() {
                     match ch { '*' | '?' => { flush(&mut part, &mut done); done.push(ch) } '\\' => { flush(&mut part, &mut done); done.push(ch); done.extend(chars.next()) } ch => part.push(ch) }
                 }

@@ -205,8 +205,8 @@ pub fn combinations<K: Combo>(each: impl Fn(&mut dyn FnMut(&[u64])), f: &mut dyn
 /// How many different values there are.
 pub fn different(parts: &[Part]) -> Res<u64> {
     // In one file no word is there twice, so they don't have to be read.
-    let files = parts.iter().flat_map(|p| p.cols.iter().zip(p.docs)).filter(|(c, d)| d.len() > 0 && !matches!(&*c.col, Col::Empty | Col::Spans(_))).count();
-    if files == 1 {
+    let mut files = parts.iter().flat_map(|p| p.cols.iter().zip(p.docs)).filter(|(c, d)| d.len() > 0 && !matches!(&*c.col, Col::Empty | Col::Spans(_)));
+    if let (Some((Vals { col, .. }, _)), None) = (files.next(), files.next()) && matches!(&**col, Col::Text(_)) {
         let (streams, others) = words(parts, Often::Each);
         if !streams.is_empty() && others.is_empty() { return Ok(streams.iter().map(|s| s.often.some() as u64).sum()) }
     }

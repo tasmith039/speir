@@ -174,7 +174,7 @@ impl Fetch {
                     else if no_formats(&f) { return Err(EsError::bad(format!("Field [{name}] of type [{}] does not support custom formats", f.type_name())).alone()) }
                     else if f.ty != Type::Unsigned { Decimal::parse(&s.name)?; }
                 }
-                if f.made.is_none() && !(f.ty == Type::Binary && f.doc_values) && (f.nested.is_none() || within.is_some()) { f.values()?; }
+                if f.made.is_none() && !(f.ty == Type::Binary && f.doc_values) && f.words_slot().is_none() && (f.nested.is_none() || within.is_some()) { f.values()?; }
             }
         }
         Ok(())
@@ -410,6 +410,12 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
         found.sort_unstable();
         found.dedup();
         return Ok(found.into_iter().map(|r| span.shown(r, formats)).collect())
+    }
+    // A text has its different words.
+    if f.words_slot().is_some() {
+        let a = m.analyzers.for_storing(f.analyzer())?;
+        let texts: Vec<String> = all.into_iter().filter_map(crate::mapping::plain_text).collect();
+        return Ok(texts.iter().flat_map(|t| a.words(t).list.into_iter().map(|w| w.text.into_owned())).collect::<BTreeSet<_>>().into_iter().map(Value::String).collect())
     }
     if let Type::Flattened { .. } = f.ty { let mut leaves = vec![]; for v in &all { leaves_of(v, &mut leaves) } all = leaves }
     if f.ty == Type::Binary {

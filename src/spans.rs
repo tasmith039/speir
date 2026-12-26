@@ -355,7 +355,7 @@ impl Ctx<'_> {
     /// A text field. Only those know where in the text a word is.
     fn in_text(&self, name: &str, what: &str) -> Res<Option<Arc<FieldDef>>> {
         let Some(f) = self.lookup(name, "span_term")? else { return Ok(None) };
-        if !matches!(f.ty, Type::Text { .. }) { return Err(cant(format!("{what} query requires position data, but field {} was indexed without position data", f.path))) }
+        if !matches!(f.ty, Type::Text { plain: false, .. }) { return Err(cant(format!("{what} query requires position data, but field {} was indexed without position data", f.path))) }
         Ok(Some(f))
     }
 
