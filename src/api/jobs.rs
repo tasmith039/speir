@@ -32,7 +32,11 @@ struct Job {
     most: Option<u64>,
     slice: Option<(u64, u64)>,
     slices: u64,
+    /// How many records to do in a second.
+    rate: f64,
     proceed: bool,
+    /// Whether a script is told what versions the records have.
+    versions: bool,
     refresh: bool,
     pipeline: Option<String>,
     /// What it says about a script that changes each of them.
@@ -47,7 +51,26 @@ struct Changed { index: Option<String>, routed: bool, versioned: bool, delete: b
 enum Routing { Keep, Discard, Is(String) }
 
 #[derive(Clone, Default)]
-struct Counts { total: u64, updated: u64, created: u64, deleted: u64, batches: u64, conflicts: u64, noops: u64 }
+struct Counts { total: u64, updated: u64, created: u64, deleted: u64, batches: u64, conflicts: u64, noops: u64, throttled: Duration }
+
+/// How many records a second a job may do, and until when it waits because of that.
+struct Pace { rate: f64, wait: Option<Wait> }
+#[derive(Clone, Copy)]
+struct Wait { until: Instant, all: Duration }
+/// The longest wait between two batches.
+const LONGEST_WAIT: Duration = Duration::from_secs(3600);
+/// A time as Elasticsearch writes it for people, such as `1.9s`: in the largest unit there's a whole one of, with at most one decimal.
+fn time(d: Duration) -> String {
+    let s = d.as_secs_f64();
+    let Some((unit, name)) = [(86_400.0, "d"), (3600.0, "h"), (60.0, "m"), (1.0, "s"), (1e-3, "ms"), (1e-6, "micros"), (1e-9, "nanos")].into_iter().find(|(u, _)| s >= *u) else { return "0s".into() };
+    format!("{}{name}", (s / unit * 10.0).floor() / 10.0)
+}
+impl Pace { fn shown(&self) -> f64 { if self.rate.is_finite() { self.rate } else { -1.0 } } }
+/// `requests_per_second`, as a number that can be infinite.
+fn rate(p: &Params) -> Res<Option<f64>> {
+    let Some(r) = p.get("requests_per_second") else { return Ok(None) };
+    match r.parse::<f32>() { Ok(-1.0) => Ok(Some(f64::INFINITY)), Ok(n) if n > 0.0 => Ok(Some(f64::from(n))), _ => Err(EsError::bad("[requests_per_second] must be a float greater than 0. Use -1 to disable throttling.")) }
+}
 
 #[derive(Default)]
 pub struct Tasks { next: AtomicU64, all: Mutex<BTreeMap<u64, Arc<Task>>> }
@@ -59,6 +82,9 @@ struct Task {
     since: i64,
     started: Instant,
     cancelled: AtomicBool,
+    pace: Mutex<Pace>,
+    /// Wakes a job that waits.
+    sooner: Condvar,
     /// For each slice, if there are any.
     counts: Mutex<Vec<Counts>>,
     done: Mutex<Option<(Value, Duration)>>,
@@ -69,11 +95,40 @@ impl Task {
     fn done(&self) -> MutexGuard<'_, Option<(Value, Duration)>> { self.done.lock().unwrap_or_else(|e| e.into_inner()) }
     fn count(&self, slice: usize, f: impl FnOnce(&mut Counts)) { f(&mut self.counts.lock().unwrap_or_else(|e| e.into_inner())[slice]) }
     fn written(&self, slice: usize) -> u64 { let mut n = 0; self.count(slice, |c| n = c.updated + c.created + c.deleted); n }
+    fn pace(&self) -> MutexGuard<'_, Pace> { self.pace.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// Wait until it's time for the next batch, after one of `n` records that began then.
+    fn rest(&self, slice: usize, began: Instant, n: usize) {
+        let mut pace = self.pace();
+        let due = Duration::try_from_secs_f64(n as f64 / pace.rate).unwrap_or(LONGEST_WAIT).saturating_sub(began.elapsed()).min(LONGEST_WAIT);
+        if due.is_zero() { return }
+        pace.wait = Some(Wait { until: Instant::now() + due, all: due });
+        let all = loop {
+            let Some(w) = pace.wait else { break Duration::ZERO };
+            let left = w.until.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.stopped() { break w.all }
+            pace = self.sooner.wait_timeout(pace, left).unwrap_or_else(|e| e.into_inner()).0;
+        };
+        pace.wait = None;
+        drop(pace);
+        self.count(slice, |c| c.throttled += all);
+    }
+    /// Another pace. One that waits now goes on sooner when that's faster, but not later when it's slower.
+    fn set_pace(&self, rate: f64) {
+        let mut pace = self.pace();
+        if rate > pace.rate && let Some(w) = pace.wait {
+            let left = w.until.saturating_duration_since(Instant::now()).mul_f64(pace.rate / rate);
+            pace.wait = Some(Wait { until: Instant::now() + left, all: left });
+        }
+        pace.rate = rate;
+        self.sooner.notify_all();
+    }
     fn stopped(&self) -> bool { self.cancelled.load(Ordering::Relaxed) }
 
     /// `human` is how Elasticsearch writes the results that it keeps.
     fn counted(&self, human: bool) -> Value {
+        let (rate, until) = { let p = self.pace(); (p.shown(), p.wait.map_or(Duration::ZERO, |w| w.until.saturating_duration_since(Instant::now()))) };
         let counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+        let several = counts.len() as f64;
         let one = |n: Option<usize>, c: &Counts| {
             let mut v = json!({});
             if let Some(n) = n { v["slice_id"] = json!(n) }
@@ -81,16 +136,17 @@ impl Task {
             if self.kind != Kind::Delete || human { v["updated"] = json!(c.updated) }
             if self.kind == Kind::Reindex || human { v["created"] = json!(c.created) }
             for (k, x) in [("deleted", json!(c.deleted)), ("batches", json!(c.batches)), ("version_conflicts", json!(c.conflicts)), ("noops", json!(c.noops)), ("retries", json!({"bulk": 0, "search": 0}))] { v[k] = x }
-            if human { v["throttled"] = json!("0s") }
-            (v["throttled_millis"], v["requests_per_second"]) = (json!(0), json!(-1.0));
+            if human { v["throttled"] = json!(time(c.throttled)) }
+            (v["throttled_millis"], v["requests_per_second"]) = (json!(c.throttled.as_millis() as u64), crate::fields::single(if n.is_some() && rate > 0.0 { rate / several } else { rate } as f32));
             if self.stopped() { v["canceled"] = json!("by user request") }
-            if human { v["throttled_until"] = json!("0s") }
-            v["throttled_until_millis"] = json!(0);
+            let until = if self.done().is_some() { Duration::ZERO } else { until };
+            if human { v["throttled_until"] = json!(time(until)) }
+            v["throttled_until_millis"] = json!(until.as_millis() as u64);
             v
         };
         if let [c] = counts.as_slice() { return one(None, c) }
         let sum = |f: fn(&Counts) -> u64| counts.iter().map(f).sum();
-        let mut v = one(None, &Counts { total: sum(|c| c.total), updated: sum(|c| c.updated), created: sum(|c| c.created), deleted: sum(|c| c.deleted), batches: sum(|c| c.batches), conflicts: sum(|c| c.conflicts), noops: sum(|c| c.noops) });
+        let mut v = one(None, &Counts { total: sum(|c| c.total), updated: sum(|c| c.updated), created: sum(|c| c.created), deleted: sum(|c| c.deleted), batches: sum(|c| c.batches), conflicts: sum(|c| c.conflicts), noops: sum(|c| c.noops), throttled: counts.iter().map(|c| c.throttled).sum() });
         v["slices"] = counts.iter().enumerate().map(|(n, c)| one(Some(n), c)).collect();
         v
     }
@@ -114,7 +170,7 @@ impl Tasks {
         let finished: Vec<u64> = all.values().filter(|t| t.done().is_some()).map(|t| t.id).collect();
         for id in finished.iter().take((finished.len() + 1).saturating_sub(REMEMBERED)) { all.remove(id); }
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let task = Arc::new(Task { id, kind: job.kind, about, owner: who.key().map(str::to_string), since: chrono::Utc::now().timestamp_millis(), started: Instant::now(), cancelled: AtomicBool::new(false), counts: Mutex::new(counts), done: Mutex::new(None), finished: Condvar::new() });
+        let task = Arc::new(Task { id, kind: job.kind, about, owner: who.key().map(str::to_string), since: chrono::Utc::now().timestamp_millis(), started: Instant::now(), cancelled: AtomicBool::new(false), pace: Mutex::new(Pace { rate: job.rate, wait: None }), sooner: Condvar::new(), counts: Mutex::new(counts), done: Mutex::new(None), finished: Condvar::new() });
         all.insert(id, task.clone());
         Ok(task)
     }
@@ -162,8 +218,8 @@ impl Engine {
     /// Let a script change a record that was read, and see what it's to be then. Nothing when there's nothing to do.
     fn rewritten(&self, job: &Job, by: &Changer, mut h: Value) -> Res<Option<(Value, Changed)>> {
         let text = |k: &str| h[k].as_str().map(str::to_string);
-        // What it's told about versions is only of use when they're copied.
-        let version = if job.to.as_ref().is_some_and(|d| d.version.is_some()) { h["_version"].as_i64().unwrap_or(-1) } else { -1 };
+        // What it's told about versions is only of use when they're copied, or asked for.
+        let version = if job.versions || job.to.as_ref().is_some_and(|d| d.version.is_some()) { h["_version"].as_i64().unwrap_or(-1) } else { -1 };
         let before = Record { index: text("_index").unwrap_or_default(), id: text("_id"), version: Some(version), routing: text("_routing"), op: Some("index".into()), source: h["_source"].take() };
         let internal = || EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: internal versioning can not be used for optimistic concurrency control. Please use `if_seq_no` and `if_primary_term` instead;");
         let r = by.change(&before)?;
@@ -205,12 +261,14 @@ impl Engine {
         if p.get("sort").is_some() { let mut b = json!({}); p.search(&mut b)?; read["sort"] = b["sort"].take() }
         read["_source"] = if update { with_vectors(None) } else { json!(false) };
         let batch = match p.number("scroll_size")? { Some(n) => Some(n), None => whole(o.get("size"), "size")? };
-        let mut job = Job { kind: if update { Kind::Update } else { Kind::Delete }, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: p.get("pipeline").map(str::to_string), script: updates::of_many(o.get("script"), false)?, to: None };
+        let mut job = Job { kind: if update { Kind::Update } else { Kind::Delete }, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, rate: f64::INFINITY, proceed: false, versions: false, refresh: false, pipeline: p.get("pipeline").map(str::to_string), script: updates::of_many(o.get("script"), false)?, to: None };
         job.common(p, o, batch, o.get("slice"))?;
         // Reading as well, because the query and the numbers in the answer say something about the records.
         let of = self.reach(i, Options::new(p)?, &|n| who.to(n, Need::Write).and_then(|_| who.to(n, Need::Read)))?;
         for v in &of { v.ix.refresh()? }
         job.from = frozen(of)?;
+        job.from.iter().try_for_each(|f| f.takes_batch(job.batch))?;
+        job.versions = p.flag("version")?;
         self.look_up(who, &mut job.read)?;
         self.makes_sense(&job.from, &job.read)?;
         self.run(who, job, format!("{} [{i}]", if update { "update-by-query" } else { "delete-by-query" }), p)
@@ -246,7 +304,7 @@ impl Engine {
         for k in ["query", "sort", "_source"] { if let Some(v) = source.get(k).filter(|v| !v.is_null()) { read[k] = v.clone() } }
         if read["_source"] == json!(false) { return Err(EsError::bad("_source:false is not supported in this context")) }
         read["_source"] = with_vectors(source.get("_source"));
-        let mut job = Job { kind: Kind::Reindex, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, proceed: false, refresh: false, pipeline: text("pipeline")?.map(str::to_string), script: updates::of_many(o.get("script"), true)?, to: None };
+        let mut job = Job { kind: Kind::Reindex, from: vec![], read, sorted: false, batch: 0, most: None, slice: None, slices: 1, rate: f64::INFINITY, proceed: false, versions: false, refresh: false, pipeline: text("pipeline")?.map(str::to_string), script: updates::of_many(o.get("script"), true)?, to: None };
         job.common(p, &o, whole(source.get("size"), "size")?, source.get("slice"))?;
         let of = self.views(who, &names.join(","), Need::Read, Options::new(p)?)?;
         // The index that it goes to, if there is one already.
@@ -254,6 +312,7 @@ impl Engine {
         if let Some(to) = there.filter(|to| of.iter().any(|v| v.ix.name == *to)) { invalid(&[format!("reindex cannot write into an index its reading from [{to}]")])? }
         for v in &of { v.ix.refresh()? }
         job.from = frozen(of)?;
+        job.from.iter().try_for_each(|f| f.takes_batch(job.batch))?;
         self.look_up(who, &mut job.read)?;
         self.makes_sense(&job.from, &job.read)?;
         who.to(&to, Need::Write)?;
@@ -298,7 +357,7 @@ impl Engine {
             let mut page = job.batch;
             while left > 0 && failures.is_empty() && !task.stopped() {
                 let whole = left.min(page as u64) as usize;
-                let (mut room, mut bytes, mut hits, before) = (whole, 0, vec![], task.written(n));
+                let (mut room, mut bytes, mut hits, before, began) = (whole, 0, vec![], task.written(n), Instant::now());
                 while room > 0 {
                     let more = reader.next(&job.from, if job.sorted { room } else { room.min(READ) })?;
                     if more.is_empty() { break }
@@ -312,6 +371,7 @@ impl Engine {
                 task.count(n, |c| c.batches += 1);
                 left -= task.written(n) - before;
                 page = if page == whole { job.batch } else { page - whole };
+                if left > 0 && failures.is_empty() { task.rest(n, began, whole - room) }
             }
         }
         if job.refresh {
@@ -427,6 +487,15 @@ impl Engine {
         if let Err(e) = w.finish(false) { failed(&Value::Null, e) }
     }
 
+    /// Have a job that's running go faster or slower.
+    pub(super) fn rethrottle(&self, id: &str, r: &Request, p: &Params, path: &str) -> Res<Response> {
+        p.check(path, &["requests_per_second"])?;
+        let rate = rate(p)?.ok_or_else(|| EsError::bad("requests_per_second is a required parameter"))?;
+        let task = self.tasks.get(&r.who, id)?;
+        task.set_pace(rate);
+        Response::ok(self.tasks.list(|t| t.id == task.id))
+    }
+
     pub(super) fn task(&self, m: &str, rest: &[&str], r: &Request, p: &Params, path: &str) -> Res<Response> {
         match (m, rest) {
             ("GET", []) => {
@@ -451,6 +520,8 @@ impl Engine {
                 let task = self.tasks.get(&r.who, id)?;
                 if task.done().is_some() { return Err(EsError::new(404, "resource_not_found_exception", format!("task [{id}] is not running"))) }
                 task.cancelled.store(true, Ordering::Relaxed);
+                drop(task.pace());
+                task.sooner.notify_all();
                 if p.flag("wait_for_completion")? { drop(task.finished.wait_timeout_while(task.done(), Duration::from_secs(60), |d| d.is_none())) }
                 Response::ok(self.tasks.list(|t| t.id == task.id))
             }
@@ -464,10 +535,9 @@ impl Job {
     fn common(&mut self, p: &Params, o: &Map<String, Value>, batch: Option<u64>, slice: Option<&Value>) -> Res<()> {
         self.batch = batch.unwrap_or(BATCH as u64) as usize;
         if self.batch == 0 { invalid(&["[size] cannot be [0] in a scroll context".into()])? }
-        if self.batch > search::MAX_WINDOW { return Err(too_large(self.batch)) }
         self.refresh = p.refresh()?;
         self.proceed = match p.get("conflicts").or(o.get("conflicts").map(|c| c.as_str().unwrap_or_default())) { None | Some("abort") => false, Some("proceed") => true, Some(x) => return Err(EsError::bad(format!("conflicts may only be \"proceed\" or \"abort\" but was [{x}]"))) };
-        if p.get("requests_per_second").is_some_and(|r| r.parse() != Ok(-1.0)) { return Err(EsError::unsupported("[requests_per_second]; it reads and writes as fast as it can, one batch at a time")) }
+        self.rate = rate(p)?.unwrap_or(f64::INFINITY);
         self.slices = match p.get("slices") { None | Some("auto") => 1, Some(n) => n.parse::<u64>().ok().filter(|n| *n > 0).ok_or_else(|| EsError::bad(format!("[slices] must be a positive integer or the string \"auto\", but was [{n}]")))? };
         if self.slices > 1024 { return Err(EsError::bad(format!("The number of slices [{}] is too large. It must be less than [1024]. This limit can be set by changing the [index.max_slices_per_scroll] index level setting.", self.slices))) }
         self.slice = slice.filter(|s| !s.is_null()).map(contexts::slice).transpose()?;

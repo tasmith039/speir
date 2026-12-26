@@ -3,7 +3,6 @@ use super::*;
 use crate::vectors::each_vector;
 
 /// How many objects can be asked for, together with those that are skipped.
-const MOST: usize = 100;
 
 pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Condition>, count: Option<String>, from: usize, size: usize, sort: Vec<SortField>, track_scores: bool, show: Show }
 
@@ -17,7 +16,8 @@ impl Inner {
         let yes = |k: &str| o.get(k).map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse(format!("[inner_hits] {k} must be true or false"))));
         let name = o.get("name").map_or(Some(path), Value::as_str).ok_or_else(|| EsError::parse("[inner_hits] name must be text"))?.to_string();
         let (from, size) = (number("from", 0)?, number("size", 3)?);
-        if from.saturating_add(size) > MOST { return Err(EsError::bad(format!("Inner result window is too large, the inner hit definition's [{name}]'s from + size must be less than or equal to: [{MOST}] but was [{}].", from.saturating_add(size)))) }
+        let most = m.limit("max_inner_result_window");
+        if from.saturating_add(size) > most { return Err(EsError::bad(format!("Inner result window is too large, the inner hit definition's [{name}]'s from + size must be less than or equal to: [{most}] but was [{}]. This limit can be set by changing the [index.max_inner_result_window] index level setting.", from.saturating_add(size)))) }
         if yes("seq_no_primary_term")? { return Err(EsError::bad("nested documents are not assigned sequence numbers")) }
         yes("ignore_unmapped")?;
         if o.get("sort").is_some_and(Value::is_string) { return Err(EsError::parse("[inner_hits] sort must be a list or an object")) }

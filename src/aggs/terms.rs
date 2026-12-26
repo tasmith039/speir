@@ -236,7 +236,7 @@ impl Agg<'_> {
             if several && n < min { return Ok(()) }
             (different, records) = (different + 1, records + n);
             // It's no use to go on when all of them would be in the answer.
-            if size > MAX_BUCKETS && different > MAX_BUCKETS && min <= 1 { self.over.count_buckets(different)? }
+            if size > most_buckets() && different > most_buckets() && min <= 1 { self.over.count_buckets(different)? }
             let c = Candidate { key: key.clone(), n, by: vec![] };
             if !numbered { first.add(c); return Ok(()) }
             waiting.push(c);
@@ -253,7 +253,7 @@ impl Agg<'_> {
         others += all.iter().skip(size).map(|t| t.n).sum::<u64>();
         all.truncate(size);
         // With something inside, bucket() counts each one, but this many wouldn't get that far.
-        if self.subs.is_none() || all.len() > MAX_BUCKETS { self.over.count_buckets(all.len())? }
+        if self.subs.is_none() || all.len() > most_buckets() { self.over.count_buckets(all.len())? }
         Ok((all, others, unsure))
     }
 
@@ -398,7 +398,7 @@ impl Agg<'_> {
         let (cols, shown, only) = (self.columns(&w)?, self.shown(&w, Lead::FirstMapped)?, self.only(&w, family)?);
         let mut all: Vec<(u64, One)> = vec![];
         each_counted(&[Part { cols: &cols, docs: self.docs, counts: true }], family, Often::Each, &mut |one, n| {
-            if n <= most && only.wants(one, family) { all.push((n, one.clone())); if all.len() > MAX_BUCKETS { self.over.count_buckets(all.len())? } }
+            if n <= most && only.wants(one, family) { all.push((n, one.clone())); if all.len() > most_buckets() { self.over.count_buckets(all.len())? } }
             Ok(())
         })?;
         all.sort();

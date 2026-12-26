@@ -29,7 +29,6 @@ pub const METADATA: [&str; 11] = [ID, SOURCE, VERSION, SEQ, ROUTING, IGNORED, FI
 /// What `meta.json` and the schema look like. Indexes with an earlier number are rebuilt when they're opened.
 pub const FORMAT: u64 = 3;
 /// The same limit as Elasticsearch, against records that use data as field names.
-const MAX_FIELDS: usize = 1000;
 const MAX_KEYWORD_BYTES: usize = 32_766;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -597,8 +596,9 @@ impl Mapping {
         for def in found.fields.values() { for to in &def.copy_to { if found.aliases.contains_key(to) { return Err(EsError::mapping(format!("Cannot copy to a field alias [{to}]."))) } } }
         let made = runtime::fields(&merged["runtime"], (&self.json["runtime"], &self.made))?;
         let total = found.fields.len() + found.aliases.len() + made.len();
-        if total > MAX_FIELDS && total > self.fields.len() + self.aliases.len() + self.made.len() {
-            return Err(EsError::bad(format!("Limit of total fields [{MAX_FIELDS}] has been exceeded while adding new fields; set \"dynamic\": false on objects whose keys are data, or map them as [flattened]")));
+        let most = self.limit("mapping.total_fields.limit");
+        if total > most && total > self.fields.len() + self.aliases.len() + self.made.len() {
+            return Err(EsError::bad(format!("Limit of total fields [{most}] has been exceeded while adding new fields; set \"dynamic\": false on objects whose keys are data, or map them as [flattened]")));
         }
         let templates = merged["dynamic_templates"].as_array().into_iter().flatten().map(Template::parse).collect::<Res<_>>()?;
         (self.json, self.slots, self.aliases, self.templates, self.made) = (merged, slots, found.aliases, Arc::new(templates), made);
@@ -615,6 +615,8 @@ impl Mapping {
     fn collect(&self, node: &Value, path: &str, nested: Option<&str>, found: &mut Found) -> Res<()> {
         for (name, def) in node["properties"].as_object().into_iter().flatten() {
             let full = if path.is_empty() { name.clone() } else { format!("{path}.{name}") };
+            let longest = self.limit("mapping.field_name_length.limit");
+            if name.encode_utf16().count() > longest { return Err(EsError::mapping(format!("Field name [{name}] is longer than the limit of [{longest}] characters"))) }
             match def["type"].as_str() {
                 Some("nested") => {
                     if nested.is_some() { return Err(EsError::mapping(format!("Speir doesn't support a nested field inside another, as [{full}] is"))) }
@@ -635,7 +637,7 @@ impl Mapping {
     }
     fn field_def(&self, path: &str, def: &Value, nested: Option<&str>) -> Res<FieldDef> {
         let name = def["type"].as_str().unwrap_or_default();
-        let ignore_above = def["ignore_above"].as_u64().map_or(usize::MAX, |n| n as usize);
+        let ignore_above = def["ignore_above"].as_u64().map_or_else(|| self.limit("mapping.ignore_above"), |n| n as usize);
         let ty = match name {
             "text" => {
                 let given = def["analyzer"].as_str().filter(|a| *a != "default");
@@ -815,10 +817,27 @@ struct Found { fields: BTreeMap<String, FieldDef>, aliases: BTreeMap<String, Str
 fn is_nested(json: &Value, path: &str) -> bool { path.split('.').fold(json, |node, part| &node["properties"][part])["type"] == "nested" }
 
 /// Settings that only change how fast or how safe Elasticsearch is, and what Speir does is one of the choices.
-const HARMLESS_SETTINGS: [&str; 12] = ["number_of_shards", "number_of_replicas", "refresh_interval", "codec", "auto_expand_replicas", "number_of_routing_shards", "translog.*", "merge.*", "soft_deletes.*", "unassigned.*", "store.*", "priority"];
+const HARMLESS_SETTINGS: [&str; 17] = ["number_of_shards", "number_of_replicas", "refresh_interval", "codec", "auto_expand_replicas", "number_of_routing_shards", "translog.*", "merge.*", "soft_deletes.*", "unassigned.*", "store.*", "priority", "routing.*", "search.idle.after", "search.slowlog.*", "indexing.slowlog.*", "max_refresh_listeners"];
+
+/// Limits that an index can have a number of its own for: what they are otherwise, if there's one then, and the least they can be.
+const LIMITS: [(&str, Option<usize>, usize); 18] = [
+    ("max_result_window", Some(10_000), 1), ("max_inner_result_window", Some(100), 1), ("max_rescore_window", Some(10_000), 1), ("max_docvalue_fields_search", Some(100), 0), ("max_script_fields", Some(32), 0),
+    ("max_terms_count", Some(65_536), 1), ("max_regex_length", Some(1000), 1), ("max_slices_per_scroll", Some(1024), 1), ("highlight.max_analyzed_offset", Some(1_000_000), 1), ("highlight.max_number_of_fragments", Some(10_000), 1),
+    ("analyze.max_token_count", Some(10_000), 1), ("analyze.max_char_count", None, 1), ("mapping.total_fields.limit", Some(1000), 1), ("mapping.nested_objects.limit", Some(10_000), 0), ("mapping.array_objects.limit", None, 1),
+    ("mapping.field_name_length.limit", None, 1), ("mapping.ignore_above", None, 0), ("mapping.nested_fields.limit", Some(100), 0),
+];
+impl Mapping {
+    /// What one of the `LIMITS` is in this index.
+    pub fn limit(&self, name: &str) -> usize {
+        let own = |k: &str| self.settings[k].as_str().and_then(|s| s.parse().ok());
+        // Unless it has its own, this one is as large as the other.
+        own(name).or_else(|| own("max_result_window").filter(|_| name == "max_rescore_window")).or_else(|| LIMITS.iter().find(|l| l.0 == name)?.1).unwrap_or(usize::MAX)
+    }
+    pub fn is_on(&self, setting: &str) -> bool { self.settings[setting] == "true" }
+}
 
 /// Settings of an existing index that can be changed.
-pub fn can_change(k: &str) -> bool { ["refresh_interval", "number_of_replicas", "default_pipeline", "final_pipeline", "auto_expand_replicas", "translog.*", "merge.*", "unassigned.*", "priority"].iter().any(|h| crate::search::glob(h, k)) }
+pub fn can_change(k: &str) -> bool { ["refresh_interval", "number_of_replicas", "default_pipeline", "final_pipeline", "auto_expand_replicas", "translog.*", "merge.*", "unassigned.*", "priority", "routing.*", "search.idle.after", "search.slowlog.*", "indexing.slowlog.*", "max_refresh_listeners", "hidden", "blocks.*", "mapping.field_name_length.ignore_dynamic_beyond_limit"].iter().any(|h| crate::search::glob(h, k)) || k != "mapping.ignore_above" && LIMITS.iter().any(|l| l.0 == k) }
 
 /// Settings by their full names, but [analysis] as an object.
 pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
@@ -843,7 +862,15 @@ pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
             }
             "max_ngram_diff" | "max_shingle_diff" => { let s = text(&v); if !v.is_null() && s.as_str().and_then(|s| s.parse::<u32>().ok()).is_none() { return Err(EsError::bad(format!("Failed to parse value [{v}] for setting [index.{k}]"))) } out.insert(k.into(), s); }
             "default_pipeline" | "final_pipeline" if v.is_string() || v.is_null() => { out.insert(k.into(), v); }
-            "mapping.ignore_malformed" | "mapping.coerce" | "mapping.exclude_source_vectors" => { if !v.is_null() { flag(&v, k)?; } out.insert(k.into(), text(&v)); }
+            _ if let Some((_, _, least)) = LIMITS.iter().find(|l| l.0 == k) => {
+                let s = text(&v);
+                let cant = |why: String| Err(EsError::bad(format!("Failed to parse value [{}] for setting [index.{k}]{why}", s.as_str().unwrap_or_default())));
+                match s.as_str().map(str::parse::<i64>) { Some(Err(_)) => return cant(String::new())?, Some(Ok(n)) if n < *least as i64 => return cant(format!(" must be >= {least}"))?, Some(Ok(n)) if n > i64::from(i32::MAX) && !k.starts_with("mapping.") => return cant(format!(" must be <= {}", i32::MAX))?, _ => {} }
+                out.insert(k.into(), s);
+            }
+            // Nothing is blocked, so those that aren't true change nothing.
+            "blocks.read_only" | "blocks.read_only_allow_delete" | "blocks.read" | "blocks.write" | "blocks.metadata" if v.is_null() || !flag(&v, k)? => { out.insert(k.into(), text(&v)); }
+            "mapping.ignore_malformed" | "mapping.coerce" | "mapping.exclude_source_vectors" | "hidden" | "mapping.field_name_length.ignore_dynamic_beyond_limit" => { if !v.is_null() { flag(&v, k)?; } out.insert(k.into(), text(&v)); }
             "soft_deletes.enabled" if text(&v) != "true" => return Err(EsError::bad("Creating indices with soft-deletes disabled is no longer supported. Please do not specify a value for setting [index.soft_deletes.enabled].")),
             // Accepted because every Elasticsearch app sends them; there is always one shard and no replica.
             _ if HARMLESS_SETTINGS.iter().any(|h| crate::search::glob(h, k)) => { out.insert(k.into(), v); }

@@ -39,8 +39,6 @@ pub use source::SourceFilter;
 pub use inner::object_alone;
 pub use top::{Counted, each_score, top_by, top_hits};
 
-pub const MAX_WINDOW: usize = 10_000;
-
 /// Matching records per segment, in order.
 pub type Matches = Vec<Docs>;
 
@@ -992,13 +990,30 @@ fn one_of_each(hits: &mut Vec<Hit>, most: usize) {
     hits.truncate(most);
 }
 
+/// Whether there may be so many hits.
+fn in_window(most: usize, from: usize, size: usize) -> Res<()> {
+    let n = from.saturating_add(size);
+    if n > most { return Err(EsError::bad(format!("Result window is too large, from + size must be less than or equal to: [{most}] but was [{n}]. See the scroll api for a more efficient way to request large data sets. This limit can be set by changing the [index.max_result_window] index level setting.")).alone()) }
+    Ok(())
+}
+impl Frozen {
+    fn reaches(&self, from: usize, size: usize) -> Res<()> { in_window(self.mapping.limit("max_result_window"), from, size) }
+    /// Whether a scroll may have pages of this size.
+    pub fn takes_batch(&self, n: usize) -> Res<()> {
+        let most = self.mapping.limit("max_result_window");
+        if n > most { return Err(EsError::bad(format!("Batch size is too large, size must be less than or equal to: [{most}] but was [{n}]. Scroll batch sizes cost as much memory as result windows so they are controlled by the [index.max_result_window] index level setting."))) }
+        Ok(())
+    }
+}
+
 /// The hits and the rest of what a search answers, all from the same moment.
 fn run(at: &[Frozen], body: &Value, page: &mut Page) -> Res<Value> {
     let o = body.as_object().ok_or_else(|| EsError::parse("the search body must be a JSON object"))?;
     if let Some(k) = o.keys().find(|k| ![&KEYS[..], &Show::KEYS, &Fetch::KEYS].iter().any(|l| l.contains(&k.as_str()))) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in a search"))) }
-    let number = |k: &str, d: usize| -> Res<usize> { o.get(k).map_or(Ok(d), |v| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as usize).ok_or_else(|| EsError::bad(format!("[{k}] parameter must be a whole number that isn't negative, but was {v}")))) };
+    let number = |k: &str, d: usize| -> Res<usize> { o.get(k).map_or(Ok(d), |v| if let Some(n) = v.as_i64().or_else(|| v.as_str()?.parse().ok()).filter(|n| *n < 0) { Err(EsError::bad(format!("[{k}] parameter cannot be negative but was [{n}]"))) } else { v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as usize).ok_or_else(|| EsError::bad(format!("[{k}] parameter must be a whole number that isn't negative, but was {v}"))) }) };
     let (from, size) = (number("from", 0)?, number("size", 10)?);
-    if from.saturating_add(size) > MAX_WINDOW { return Err(EsError::bad(format!("Result window is too large, from + size must be less than or equal to: [{MAX_WINDOW}] but was [{}]. Use [search_after] to page further.", from.saturating_add(size))).alone()) }
+    // Without a retriever, mistakes in the query come first.
+    if o.contains_key("retriever") && at.iter().all(|f| f.reaches(from, size).is_err()) { at.first().map_or(Ok(()), |f| f.reaches(from, size))? }
     let given = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
     // Suggestions alone don't search for anything.
     let only_suggest = given("suggest") && !given("query") && !given("knn") && !given("aggs") && !given("aggregations");
@@ -1040,6 +1055,7 @@ fn go<'a>(at: &'a [Frozen], asked: &Asked<'a>, page: &mut Page) -> Res<Ran<'a>> 
         if skipped[n] { match Part::new(f, n, asked, page) { Err(e) if !e.is_alone() => return Err(e), _ => continue } }
         let one = || -> Res<(Part, Matches)> {
             let mut part = Part::new(f, n, asked, page)?;
+            f.reaches(from, size)?;
             if part.in_order(asked, page) { return Ok((part, vec![])) }
             let found = part.find()?;
             Ok((part, found))
@@ -1264,7 +1280,8 @@ fn rescores(v: Option<&Value>, ctx: &Ctx) -> Res<Vec<Rescore>> {
         if let Some(k) = o.keys().find(|k| !["window_size", "query", "script"].contains(&k.as_str())) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in [rescore]; it has [query] and [script]"))) }
         if o.contains_key("query") && o.contains_key("script") { return Err(EsError::new(400, "parsing_exception", "Can't have more than one rescore type in a [rescore] object")) }
         let window = o.get("window_size").map_or(Ok(10), |w| w.as_u64().or_else(|| w.as_str()?.parse().ok()).ok_or_else(|| EsError::parse("[window_size] must be a whole number")))? as usize;
-        if window > MAX_WINDOW { return Err(EsError::bad(format!("Rescore window [{window}] is too large. It must be less than [{MAX_WINDOW}]. This prevents allocating massive heaps for storing the results to be rescored."))) }
+        let most = ctx.mapping.limit("max_rescore_window");
+        if window > most { return Err(EsError::bad(format!("Rescore window [{window}] is too large. It must be less than [{most}]. This prevents allocating massive heaps for storing the results to be rescored. This limit can be set by changing the [index.max_rescore_window] index level setting."))) }
         if let Some(s) = o.get("script") { return Ok(Rescore { window, by: Again::Script(ctx.rescoring(s)?) }) }
         let q = o.get("query").and_then(Value::as_object).ok_or_else(|| EsError::parse("missing rescore type"))?;
         if let Some(k) = q.keys().find(|k| !["rescore_query", "query_weight", "rescore_query_weight", "score_mode"].contains(&k.as_str())) { return Err(EsError::parse(format!("[query] unknown field [{k}]"))) }

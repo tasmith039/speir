@@ -142,6 +142,9 @@ impl Fetch {
 
     /// Mistakes that would come up with any record. `within`: the nested field whose objects are the hits.
     pub fn check(&self, m: &Mapping, within: Option<&str>) -> Res<()> {
+        let few = |what: &str, n: usize, most: &str| { let max = m.limit(most); if n > max { Err(EsError::bad(format!("Trying to retrieve too many {what}. Must be less than or equal to: [{max}] but was [{n}]. This limit can be set by changing the [index.{most}] index level setting."))) } else { Ok(()) } };
+        few("docvalue_fields", self.columns.iter().map(|w| m.matching(&w.pattern).len()).sum(), "max_docvalue_fields_search")?;
+        few("script_fields", self.scripts.len(), "max_script_fields")?;
         for w in &self.fields {
             if let Some(n) = [SEQ, FIELDS, SOURCE, "_tier", "_nested_path", "_doc_count", "_feature"].iter().find(|n| **n == w.pattern) { return Err(EsError::bad(format!("error fetching [{n}]: Cannot fetch values for internal field [{n}]."))) }
             for (name, f) in m.matching(&w.pattern) {

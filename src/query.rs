@@ -24,7 +24,7 @@ use crate::spans::{self, SPANS};
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder, SINK_STATE};
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Bound;
 use std::sync::Arc;
 use crate::zones::Zone;
@@ -176,6 +176,52 @@ const ELSEWHERE: [&str; 11] = ["combined_fields", "common", "has_child", "has_pa
 /// The text of a word.
 fn word_of(t: &Term) -> String { t.value().as_str().unwrap_or_default().to_string() }
 /// A query that can't work on this index, though there's nothing wrong with how it's written.
+/// Put the values that [terms] queries want from a field of another record in their place. `find` gets that record, by its index, id
+/// and routing. When there isn't one, or it has none, there's nothing to match.
+pub fn look_up_terms(v: &mut Value, found: &mut HashMap<String, Value>, find: &dyn Fn(&str, &str, Option<&str>) -> Res<Option<Value>>) -> Res<()> {
+    match v {
+        Value::Array(a) => a.iter_mut().try_for_each(|v| look_up_terms(v, found, find)),
+        Value::Object(o) => {
+            for (k, v) in o {
+                // Those are the records and the values of someone else's.
+                if ["script", "params", "doc", "docs"].contains(&k.as_str()) { continue }
+                if k != "terms" || !v.is_object() { look_up_terms(v, found, find)?; continue }
+                // An aggregation has objects too, such as [order], but none that say where a record is.
+                for (_, l) in v.as_object_mut().into_iter().flatten().filter(|(_, l)| l.get("index").is_some() || l.get("path").is_some() && l.get("id").is_some()) {
+                    let known = l.to_string();
+                    if let Some(there) = found.get(&known) { *l = there.clone(); continue }
+                    let wanted = l.as_object().into_iter().flatten();
+                    let mut has: HashMap<&str, String> = HashMap::new();
+                    for (k, v) in wanted {
+                        if !["index", "id", "path", "routing"].contains(&k.as_str()) { return Err(EsError::new(400, "parsing_exception", format!("[terms] query does not support [{k}] within lookup element"))) }
+                        if v.is_null() && k == "routing" { continue }
+                        has.insert(k, mapping::plain_text(v).ok_or_else(|| EsError::new(400, "parsing_exception", format!("[terms] query does not support [{k}] within lookup element")))?);
+                    }
+                    let need = |k: &str| has.get(k).ok_or_else(|| EsError::bad(format!("[terms] query lookup element requires specifying the {k}.")));
+                    let (index, id, path) = (need("index")?, need("id")?, need("path")?);
+                    let mut values = vec![];
+                    if let Some(record) = find(index, id, has.get("routing").map(String::as_str))? { values_in(&record, &path.split('.').collect::<Vec<_>>(), &mut values) }
+                    let values = Value::Array(values);
+                    found.insert(known, values.clone());
+                    *l = values;
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+/// What a record has at a path, whose parts can be together in one name.
+fn values_in(v: &Value, path: &[&str], out: &mut Vec<Value>) {
+    match v {
+        Value::Null => {}
+        Value::Array(a) => a.iter().for_each(|v| values_in(v, path, out)),
+        Value::Object(o) if !path.is_empty() => if let Some((v, n)) = (1..=path.len()).find_map(|n| Some((o.get(&path[..n].join(".")).filter(|v| !v.is_null())?, n))) { values_in(v, &path[n..], out) },
+        v => out.push(v.clone()),
+    }
+}
+/// A mistake in a query that isn't the one of the request. It doesn't say then that it couldn't be made.
+pub fn bare(e: EsError) -> EsError { match e.reason.strip_prefix("failed to create query: ") { Some(why) if e.kind == "query_shard_exception" => EsError { index: e.index.clone(), ..EsError::bad(why) }, _ => e } }
 pub fn cant(why: String) -> EsError { EsError::new(400, "query_shard_exception", format!("failed to create query: {why}")) }
 
 pub fn too_many() -> EsError { EsError::new(400, "too_many_clauses", format!("maxClauseCount is set to {MAX_CLAUSES}")) }
@@ -362,6 +408,8 @@ impl<'a> Ctx<'a> {
                 check(o, name, &["values"])?;
                 let field = self.searcher.schema().get_field(mapping::ID)?;
                 let ids = o.get("values").and_then(Value::as_array).ok_or_else(|| EsError::parse("[ids] query needs [values]"))?;
+                let most = self.mapping.limit("max_result_window");
+                if ids.len() > most { return Err(cant(format!("Too many ids specified, allowed max result window is [{most}]"))) }
                 if ids.is_empty() { return Ok(never()) }
                 Ok(constant(Box::new(TermSetQuery::new(ids.iter().map(|v| Ok(Term::from_field_text(field, &text(v, name)?))).collect::<Res<Vec<_>>>()?)), boost(o)?))
             }
@@ -401,6 +449,7 @@ impl<'a> Ctx<'a> {
                 check_like(&o, name)?;
                 let any_case = any_case(&o)?;
                 let pattern = text(o.get("value").unwrap_or(&Value::Null), name)?;
+                match name { "regexp" => self.short(&pattern, "regex", "Regexp Query request")?, "prefix" => self.short(&pattern, "prefix", "Prefix Query request")?, _ => {} }
                 let Some(f) = self.lookup(&field, name)? else { return Ok(if name == "regexp" { none() } else { never() }) };
                 let pattern = if name == "regexp" { pattern } else { self.normal(&f, &pattern) };
                 Ok(boosted(self.like(&f, name, &pattern, any_case)?, boost(&o)?))
@@ -633,12 +682,22 @@ impl<'a> Ctx<'a> {
         Ok((Term::from_field_text(field, &ip::word(low)), Term::from_field_text(field, &ip::word(high))))
     }
 
+    /// Whether a pattern isn't too long to look for.
+    pub fn short(&self, pattern: &str, what: &str, place: &str) -> Res<()> {
+        let (n, most) = (pattern.encode_utf16().count(), self.mapping.limit("max_regex_length"));
+        if n > most { return Err(cant(format!("The length of {what} [{n}] used in the {place} has exceeded the allowed maximum of [{most}]. This maximum can be set by changing the [index.max_regex_length] index level setting."))) }
+        Ok(())
+    }
     fn terms(&self, body: &Value) -> Res<Q> {
         let o = object(body, "terms")?;
         let mut fields = o.iter().filter(|(k, _)| !["boost", "_name"].contains(&k.as_str()));
         let (Some((name, values)), None) = (fields.next(), fields.next()) else { return Err(EsError::parse("[terms] query needs exactly one field")) };
-        let values = values.as_array().ok_or_else(|| EsError::parse("[terms] query needs an array of values; Speir doesn't support looking them up in another record"))?;
+        // Where they were to be looked up, they have been: see `look_up_terms`.
+        if values.is_object() { return Err(EsError::unsupported("looking up the values of [terms] in another record here")) }
+        let values = values.as_array().ok_or_else(|| EsError::parse("[terms] query does not support a value that isn't a list"))?;
         if values.is_empty() { return Ok(never()) }
+        let most = self.mapping.limit("max_terms_count");
+        if values.len() > most { return Err(cant(format!("The number of terms [{}] used in the Terms Query request has exceeded the allowed maximum of [{most}]. This maximum can be set by changing the [index.max_terms_count] index level setting.", values.len()))) }
         let Some(f) = self.lookup(name, "terms")? else { return Ok(never()) };
         if f.made.is_some() {
             let is: Vec<Is> = values.iter().map(|v| self.meant(&f, v)).collect::<Res<Vec<_>>>()?.into_iter().flatten().collect();

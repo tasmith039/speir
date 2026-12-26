@@ -8,7 +8,8 @@
 
 The tests belong to Elastic and aren't part of this repository. They're downloaded to target/ the first time (20 MB).
 """
-import argparse, collections, json, pathlib, re, subprocess, sys, urllib.parse
+import argparse, collections, json, pathlib, re, subprocess, sys, threading, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 import yaml
 from server import NDJSON, Server
 
@@ -94,6 +95,7 @@ class Player:
         if name == 'raw': return self.server.client(args['method'], '/' + args['path'].lstrip('/'), args.get('body'))
         if name not in self.apis: raise Skip(f'an API without a description: {name}')
         args = dict(args or {}); body = args.pop('body', None); ignore = args.pop('ignore', None)
+        if name.startswith('cat.'): args.pop('method', None)
         paths = [p for p in self.apis[name]['url']['paths'] if all(args.get(part) not in (None, '') for part in p.get('parts', {}))]
         if not paths: raise Skip('a request without what its address needs')
         path = max(paths, key=lambda p: len(p.get('parts', {}))); text = lambda v: ','.join(map(text, v)) if isinstance(v, list) else str(v).lower() if isinstance(v, bool) else str(v)
@@ -155,8 +157,10 @@ class Player:
         return answer
 
     def clean(self):
-        for row in self.server.client('GET', '/_cat/indices?format=json')[1]: self.server.client('DELETE', '/' + urllib.parse.quote(row['index']))
+        if any(self.server.client('GET', '/_cluster/settings')[1].values()): self.server.client('PUT', '/_cluster/settings', json.dumps({k: {'*': None} for k in ('persistent', 'transient')}))
+        for row in self.server.client('GET', '/_cat/indices?format=json&expand_wildcards=all')[1]: self.server.client('DELETE', '/' + urllib.parse.quote(row['index']))
         for kind in ('index', 'component'): [self.server.client('DELETE', f"/_{kind}_template/{urllib.parse.quote(row['name'], '')}") for row in self.server.client('GET', f'/_{kind}_template')[1][f'{kind}_templates']]
+        for name in self.server.client('GET', '/_template')[1]: self.server.client('DELETE', f"/_template/{urllib.parse.quote(name, '')}")
         for row in self.server.client('GET', '/_synonyms?size=1000')[1]['results']: self.server.client('DELETE', '/_synonyms/' + urllib.parse.quote(row['synonyms_set'], ''))
 
 CHECKS = {
@@ -183,20 +187,25 @@ def tests(only):
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('only', nargs='*'); a.add_argument('--why', action='store_true'); a.add_argument('--differs', action='store_true'); a.add_argument('--json'); a = a.parse_args()
-    download(); results = []
-    with Server() as server:
-        player = Player(server)
-        for area, name, file in tests(a.only):
-            parts = {}
-            for doc in documents(file): parts |= doc or {}
-            setup, teardown = parts.pop('setup', None) or [], parts.pop('teardown', None) or []
-            for title, steps in parts.items():
-                try: player.play([*setup, *(steps or [])]); how, why = DONE, ''
-                except Refused as e: how, why = REFUSED, str(e)
-                except Skip as e: how, why = SKIPPED, str(e)
-                except Wrong as e: how, why = WRONG, str(e)
-                results.append({'area': area, 'test': f'{name}: {title}', 'result': how, 'why': why}); player.clean()
+    a.add_argument('only', nargs='*'); a.add_argument('--why', action='store_true'); a.add_argument('--differs', action='store_true'); a.add_argument('--json'); a.add_argument('--jobs', type=int, default=6); a = a.parse_args()
+    download(); local, servers, lock = threading.local(), [], threading.Lock()
+    def play(item):
+        """The results of one file, on the Speir that this thread has for itself."""
+        if not hasattr(local, 'player'):
+            with lock: servers.append(server := Server())
+            local.player = Player(server.start())
+        (area, name, file), player, parts, results = item, local.player, {}, []
+        for doc in documents(file): parts |= doc or {}
+        setup, teardown = parts.pop('setup', None) or [], parts.pop('teardown', None) or []
+        for title, steps in parts.items():
+            try: player.play([*setup, *(steps or [])]); how, why = DONE, ''
+            except Refused as e: how, why = REFUSED, str(e)
+            except Skip as e: how, why = SKIPPED, str(e)
+            except Wrong as e: how, why = WRONG, str(e)
+            results.append({'area': area, 'test': f'{name}: {title}', 'result': how, 'why': why}); player.clean()
+        return results
+    with ThreadPoolExecutor(a.jobs) as pool: results = [r for rows in pool.map(play, tests(a.only)) for r in rows]
+    for server in servers: server.clean()
     if a.json: pathlib.Path(a.json).write_text(json.dumps(results, indent=1))
     if a.why: [print(f'{n:5} {why}') for why, n in collections.Counter(r['why'] for r in results if r['result'] == REFUSED).most_common()]
     if a.differs: [print(f"{r['test']}\n      {r['why']}") for r in results if r['result'] == WRONG]

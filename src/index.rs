@@ -102,10 +102,17 @@ struct State {
     /// Set when the log can't be written. Refuses writes until a restart replays what was acknowledged.
     failed: Option<String>,
     deleted: bool,
+    /// The versions of records that were deleted in the last minute: whatever is saved in their place goes on from there.
+    gone: HashMap<String, (u64, Instant)>,
     /// Reading the log back after a crash. Until that's finished a commit keeps the log and its number, because
     /// another crash has to start over from it.
     replaying: bool,
 }
+
+/// How long the version of a deleted record is remembered, as in Elasticsearch, and of how many at most.
+const GONE: Duration = Duration::from_secs(60);
+const MOST_GONE: usize = 100_000;
+impl State { fn gone_as(&mut self, id: &str, version: u64) { if self.gone.len() < MOST_GONE || self.gone.contains_key(id) { self.gone.insert(id.into(), (version, Instant::now())); } } }
 
 /// One write, as it's in the log.
 struct Op<'a> { id: &'a str, version: u64, seq: u64, routing: Option<&'a str>, replaces: bool }
@@ -202,7 +209,7 @@ impl Index {
         let core = Core::open(&dir, data, &mapping)?;
         let payload = core.tantivy.load_metas()?.payload.unwrap_or_else(|| "0:0".into());
         let (generation, next_seq) = payload.split_once(':').and_then(|(g, s)| Some((g.parse().ok()?, s.parse().ok()?))).ok_or_else(|| EsError::internal(format!("[{name}] has an unreadable commit marker {payload:?}")))?;
-        let state = State { writer: None, wal: None, generation, next_seq, pending: HashMap::new(), pending_bytes: 0, dirty: false, last_write: Instant::now(), failed: None, deleted: false, replaying: false };
+        let state = State { writer: None, wal: None, generation, next_seq, pending: HashMap::new(), pending_bytes: 0, dirty: false, last_write: Instant::now(), failed: None, deleted: false, gone: HashMap::new(), replaying: false };
         let index = Index { name: name.into(), uuid: meta["uuid"].as_str().unwrap_or_default().into(), dir, core: RwLock::new(Arc::new(core)), mapping: RwLock::new(Arc::new(mapping)), closed: AtomicBool::new(meta["closed"] == true), state: Mutex::new(state), objects: Mutex::default(), known_as: RwLock::default() };
         if rebuild {
             eprintln!("[{name}] was written by an earlier version of Speir, so it's being rebuilt");
@@ -395,6 +402,7 @@ impl Index {
             doc.add_u64(self.field(mapping::SEQ), seq);
             writer.add_document(doc)?;
         }
+        if source.is_some() { state.gone.remove(id); } else { state.gone_as(id, version) }
         state.pending_bytes += id.len() + source.as_ref().map_or(0, |s| s.len()) + 64;
         state.pending.insert(id.into(), Pending { version, seq, routing: routing.map(str::to_string), source });
         state.dirty = true;
@@ -472,6 +480,7 @@ impl Index {
     pub fn tick(&self) -> Res<()> {
         let Ok(mut state) = self.state.try_lock() else { return Ok(()) };
         if state.deleted || state.failed.is_some() { return Ok(()) }
+        state.gone.retain(|_, (_, at)| at.elapsed() < GONE);
         self.commit(&mut state)?;
         if state.writer.is_some() && state.last_write.elapsed() > WRITER_IDLE {
             state.writer.take().unwrap().wait_merging_threads()?;
@@ -642,6 +651,18 @@ impl Write_<'_> {
         }
     }
 
+    /// The version of a record that was deleted a moment ago.
+    fn was(&self, id: &str) -> Option<u64> { self.state.gone.get(id).filter(|(_, at)| at.elapsed() < GONE).map(|(v, _)| *v) }
+    /// The version that a write gives a record, if it may.
+    fn next_version(&self, id: &str, how: &How, now: Option<u64>) -> Res<u64> {
+        let now = now.or_else(|| self.was(id));
+        let Some((new, same)) = how.version else { return Ok(now.map_or(1, |v| v + 1)) };
+        match now {
+            Some(v) if new < v || !same && new == v => Err(conflict(&self.index.name, format!("[{id}]: version conflict, current version [{v}] is higher {} the one provided [{new}]", if same { "than" } else { "or equal to" }))),
+            _ => Ok(new),
+        }
+    }
+
     fn log(&mut self, op: &Op, source: Option<&str>) -> Res<()> {
         let result = (|| {
             if self.state.wal.is_none() {
@@ -703,10 +724,7 @@ impl Write_<'_> {
         if let (Some((v, _)), OpType::Create) = (old, op) {
             return Err(conflict(&self.index.name, format!("[{id}]: version conflict, document already exists (current version [{v}])")));
         }
-        if let (Some((new, same)), Some((v, _))) = (how.version, old) && !(new > v || same && new == v) {
-            return Err(conflict(&self.index.name, format!("[{id}]: version conflict, current version [{v}] is higher {} the one provided [{new}]", if same { "than" } else { "or equal to" })));
-        }
-        let version = how.version.map_or_else(|| old.map_or(1, |(v, _)| v + 1), |(v, _)| v);
+        let version = self.next_version(id, &how, old.map(|(v, _)| v))?;
         let seq = self.write(id, version, how.routing, Some(source), old.is_some())?;
         Ok(Written { id: id.into(), version, seq, result: if old.is_some() { "updated" } else { "created" } })
     }
@@ -715,9 +733,15 @@ impl Write_<'_> {
         check_id(id)?;
         let old = self.existing(id)?;
         self.check(id, &how, old)?;
-        let Some((v, _)) = old else { return Ok(Written { id: id.into(), version: 1, seq: self.state.next_seq.saturating_sub(1), result: "not_found" }) };
-        let seq = self.write(id, v + 1, None, None, true)?;
-        Ok(Written { id: id.into(), version: v + 1, seq, result: "deleted" })
+        let version = self.next_version(id, &how, old.map(|(v, _)| v))?;
+        if old.is_none() {
+            // As in Elasticsearch, this counts as a write.
+            self.state.gone_as(id, version);
+            self.state.next_seq += 1;
+            return Ok(Written { id: id.into(), version, seq: self.state.next_seq - 1, result: "not_found" })
+        }
+        let seq = self.write(id, version, None, None, true)?;
+        Ok(Written { id: id.into(), version, seq, result: "deleted" })
     }
 
     /// `_update`: merge `doc` into the record, keeping every field it doesn't mention, or let a script change it.

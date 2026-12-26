@@ -36,7 +36,7 @@ def free_port():
 class Server:
     """`with Server() as s: s.client('GET', '/')`"""
     def __init__(self, binary=None, env=None):
-        self.binary = binary or ROOT / 'target/release/speir'
+        self.binary = binary or os.environ.get('SPEIR_BINARY') or ROOT / 'target/release/speir'
         self.dir, self.port, self.env = tempfile.mkdtemp(prefix='speir-test-'), free_port(), env or {}
         self.client, self.process = Client(self.port), None
         atexit.register(self.clean)

@@ -21,7 +21,7 @@ impl Mapping {
         let Some(obj) = source.as_object() else { return Err(EsError::doc("the record must be a JSON object")) };
         if obj.contains_key("_doc_count") { return Err(EsError::unsupported("[_doc_count] in a record")) }
         if let Some(k) = obj.keys().find(|k| METADATA.contains(&k.as_str())) { return Err(EsError::doc(format!("Field [{k}] is a metadata field and cannot be added inside a document. Use the index API request parameters."))) }
-        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), words: Default::default(), object: None, counts: Default::default(), ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
+        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), words: Default::default(), object: None, counts: Default::default(), in_lists: 0, ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
         p.object(obj, "", &self.json, dynamic_of(&self.json, Dynamic::True)?)?;
         for (path, values) in &p.texts {
             let def = self.own(path).expect("texts are of mapped fields");
@@ -66,6 +66,8 @@ struct Parser<'a> {
     /// The nested object being read: its field and number. And how many there were of each.
     object: Option<(String, i64)>,
     counts: BTreeMap<String, i64>,
+    /// How many objects there were in lists.
+    in_lists: usize,
     /// Fields with a value that was left out.
     ignored: BTreeSet<String>,
     id: &'a str,
@@ -104,6 +106,12 @@ impl Parser<'_> {
         if made && !value.is_object() && !value.is_array() { return Ok(()) }
         if let Some(def) = self.m.own(&full) { match def.ty { Type::Completion { .. } => return self.leaf(def, value), Type::Point { height } => return self.points(def, value, height), Type::Vector(space) => return self.vector(def, space, value), _ => {} } }
         if let Value::Array(items) = value && child.is_null() && !made && dynamic == Dynamic::True && self.is_vector(&full, items) { let n = numbers(items).count(); return self.add(&full, json!({"type": "dense_vector", "dims": n})) }
+        if let Value::Array(items) = value {
+            self.in_lists += items.iter().filter(|v| v.is_object()).count();
+            let most = self.m.limit("mapping.array_objects.limit");
+            if self.before.is_none() && self.in_lists > most { return Err(EsError::doc(format!("The total number of objects across all arrays has exceeded the allowed limit of [{most}]. This limit can be set by changing the [index.mapping.array_objects.limit] index level setting."))) }
+        }
+        if child.is_null() && !made && dynamic != Dynamic::False && self.m.is_on("mapping.field_name_length.ignore_dynamic_beyond_limit") && key.encode_utf16().count() > self.m.limit("mapping.field_name_length.limit") { self.ignored.insert(full); return Ok(()) }
         if let Value::Array(items) = value { return items.iter().try_for_each(|v| self.member(key, v, path, node, dynamic)) }
         let m = self.m;
         if let Some(def) = m.own(&full) {
@@ -136,6 +144,8 @@ impl Parser<'_> {
                 }
                 let dynamic = dynamic_of(child, dynamic)?;
                 if child["type"] == "nested" {
+                    let most = self.m.limit("mapping.nested_objects.limit") as i64;
+                    if self.before.is_none() && self.counts.values().sum::<i64>() >= most { return Err(EsError::doc(format!("The number of nested documents has exceeded the allowed limit of [{most}]. This limit can be set by changing the [index.mapping.nested_objects.limit] index level setting."))) }
                     let n = self.counts.entry(full.clone()).or_insert(0);
                     self.object = Some((full.clone(), *n));
                     *n += 1;

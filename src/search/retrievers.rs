@@ -54,7 +54,7 @@ pub(super) fn ready(at: &mut [Frozen], o: &Map<String, Value>, page: &Page) -> R
     out.shift_remove("retriever");
     // What it says itself goes before what's around it.
     out.extend(plan.body);
-    let Some(list) = plan.list else { return Ok(Ready { o: out, wide: None, most: MAX_WINDOW }) };
+    let Some(list) = plan.list else { return Ok(Ready { o: out, wide: None, most: usize::MAX }) };
     if page.kind == Paging::Scroll { return Err(invalid(format!("cannot specify [scroll] and [{}]", plan.name))) }
     if let Some(size) = o.get("size").and_then(Value::as_u64).filter(|n| *n as usize > list.window) { return Err(invalid(format!("[{}] requires [{}: {}] be greater than or equal to [size: {size}]", plan.name, if plan.name == "rescorer" { "window_size" } else { "rank_window_size" }, list.window))) }
     if o.get("explain").is_some_and(|v| v == true) { return Err(EsError::unsupported(format!("[explain] together with [{}]", plan.name))) }
@@ -247,7 +247,7 @@ fn stand_for(at: &mut [Frozen], ranks: &Ranks) -> Value {
 
 /// The best records for a retriever, as many as there may be in a list.
 fn rank(at: &[Frozen], of: &Plan, most: usize) -> Res<Ranks> {
-    if most > MAX_WINDOW { return Err(EsError::bad(format!("Result window is too large, from + size must be less than or equal to: [{MAX_WINDOW}] but was [{most}]"))) }
+    at.iter().try_for_each(|f| f.reaches(0, most))?;
     if most == 0 { return Ok(vec![]) }
     let at: Vec<Frozen> = at.iter().map(|f| Frozen { boost: if of.list.is_some() { 1.0 } else { f.boost }, ..f.clone() }).collect();
     if of.body.get("terminate_after").is_some_and(|v| *v != 0) { return Err(EsError::unsupported("[terminate_after]")) }

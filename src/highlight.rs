@@ -20,9 +20,6 @@ use tantivy::query::{Occur, Query};
 use tantivy::{DocAddress, Searcher};
 use tantivy_fst::{Automaton, Regex};
 
-/// The longest text that's analyzed again, unless the request has a limit of its own.
-const LONGEST: usize = 1_000_000;
-
 #[derive(Clone, Debug)]
 struct How { size: usize, most: usize, before: String, after: String, by_score: bool, same_field: bool, no_match: usize, by_word: bool, html: bool, limit: Option<usize> }
 struct Asked { pattern: String, how: How, marks: usize }
@@ -52,7 +49,7 @@ impl How {
                 "fragment_size" => self.size = whole(v, k)?.max(0) as usize,
                 "number_of_fragments" => self.most = usize::try_from(whole(v, k)?).map_err(|_| EsError::bad("[number_of_fragments] must not be negative"))?,
                 "no_match_size" => self.no_match = whole(v, k)?.max(0) as usize,
-                "max_analyzed_offset" => self.limit = match whole(v, k)? { -1 => None, n if n > 0 => Some(n as usize), _ => return Err(EsError::bad("[max_analyzed_offset] must be a positive integer, or -1")) },
+                "max_analyzed_offset" => self.limit = match whole(v, k)? { -1 => Some(usize::MAX), n if n > 0 => Some(n as usize), _ => return Err(EsError::bad("[max_analyzed_offset] must be a positive integer, or -1")) },
                 "order" => self.by_score = text(v, what)?.eq_ignore_ascii_case("score"),
                 "require_field_match" => self.same_field = yes(v, k)?,
                 "boundary_scanner" => self.by_word = match text(v, what)?.to_lowercase().as_str() { "word" => true, "sentence" => false, "chars" => return Err(EsError::bad("Invalid boundary scanner type: chars")), other => return Err(EsError::bad(format!("[{what}] failed to parse field [boundary_scanner]: there is no [{other}]"))) },
@@ -80,7 +77,7 @@ impl Highlight {
             ctx.marks.replace(Some(vec![]));
             let q = ctx.query(q);
             let found = ctx.marks.take().unwrap_or_default();
-            q?;
+            q.map_err(crate::query::bare)?;
             marks.push(found);
             Ok(Some(marks.len() - 1))
         };
@@ -102,6 +99,8 @@ impl Highlight {
         let mut seen: HashMap<String, (&str, String)> = HashMap::new();
         for a in &asked {
             for (name, f) in mapping.matching(&a.pattern) {
+                let most = mapping.limit("highlight.max_number_of_fragments");
+                if a.how.most > most { return Err(EsError::bad(format!("The number of fragments requested for highlighting field [{name}] is [{}] but the maximum allowed is [{most}]. This maximum can be set by changing the [index.highlight.max_number_of_fragments] index level setting.", a.how.most))) }
                 let how = format!("{:?} {}", a.how, a.marks);
                 match seen.get(&f.path) { Some((other, h)) if *h != how => return Err(EsError::unsupported(format!("different [highlight] options for [{other}] and [{name}], which are the same field"))), Some(_) => {} None => { seen.insert(f.path.clone(), (&a.pattern, how)); } }
             }
@@ -475,8 +474,10 @@ impl Ready<'_> {
                 if !any && a.how.no_match == 0 { continue }
                 let values = if f.made.is_some() { crate::fields::made_text(&f, made, self.at[i])? } else { m.texts(&f, source)? };
                 if values.is_empty() { continue }
-                let mut t = Text::read(m, &f, &values, a.how.limit.unwrap_or(usize::MAX))?;
-                a.how.check(t.units.len(), &name, index)?;
+                let limit = a.how.limit.map(|l| if l == usize::MAX { m.limit("highlight.max_analyzed_offset") } else { l });
+                let mut t = Text::read(m, &f, &values, limit.unwrap_or(usize::MAX))?;
+                // With the places of its words stored, nothing has to be analyzed.
+                if f.made.is_some() || m.definition(&f.path)["index_options"] != "offsets" { a.how.check(t.units.len(), m.limit("highlight.max_analyzed_offset"), &name, index)? }
                 let mut matches = vec![];
                 if any && !by_word {
                     // Lucene only looks at words the query asks for. What must not be there isn't one of those.
@@ -494,7 +495,7 @@ impl Ready<'_> {
                     for x in &mut matches { if x.often == 0 { x.often = counts[&x.key] } }
                 }
                 // The limit is on the words of each value, and then on where in all of them something starts.
-                if let Some(l) = a.how.limit { matches.retain(|x| x.start <= l) }
+                if let Some(l) = limit { matches.retain(|x| x.start <= l) }
                 let fragments = a.how.fragments(&t, matches);
                 if !fragments.is_empty() { out.insert(name, json!(fragments)); }
             }
@@ -506,8 +507,8 @@ impl Ready<'_> {
 struct Passage { start: usize, end: usize, matches: Vec<Match>, score: f32 }
 
 impl How {
-    fn check(&self, length: usize, name: &str, index: &str) -> Res<()> {
-        if length > LONGEST && self.limit.is_none_or(|l| l > LONGEST) { return Err(EsError::bad(format!("The length [{length}] of field [{name}] in doc[0]/index[{index}] exceeds the [index.highlight.max_analyzed_offset] limit [{LONGEST}]. To avoid this error, set the query parameter [max_analyzed_offset] to a value less than index setting [{LONGEST}] and this will tolerate long field values by truncating them."))) }
+    fn check(&self, length: usize, most: usize, name: &str, index: &str) -> Res<()> {
+        if length > most && self.limit.is_none_or(|l| l > most && l < usize::MAX) { return Err(EsError::bad(format!("The length [{length}] of field [{name}] in doc[0]/index[{index}] exceeds the [index.highlight.max_analyzed_offset] limit [{most}]. To avoid this error, set the query parameter [max_analyzed_offset] to a value less than index setting [{most}] and this will tolerate long field values by truncating them."))) }
         Ok(())
     }
     fn fragments(&self, t: &Text, matches: Vec<Match>) -> Vec<String> {

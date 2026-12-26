@@ -11,7 +11,6 @@ use tantivy::{DocAddress, Searcher};
 
 /// A field that a script works out. `lenient`: it's left out where the script fails.
 pub struct Worked { name: String, script: Script, lenient: bool }
-const MOST: usize = 32;
 
 /// The ones in a request, or in a part of it that has hits.
 pub fn parse(o: &Map<String, Value>) -> Res<Vec<Worked>> {
@@ -25,7 +24,6 @@ pub fn parse(o: &Map<String, Value>) -> Res<Vec<Worked>> {
     }).collect::<Res<Vec<_>>>()?;
     // Without hits nobody looks at what's in them.
     if o.get("size").is_some_and(|s| s == 0 || s == "0") { return Ok(vec![]) }
-    if read.len() > MOST { return Err(EsError::bad(format!("Trying to retrieve too many script_fields. Must be less than or equal to: [{MOST}] but was [{}]. This limit can be set by changing the [index.max_script_fields] index level setting.", read.len()))) }
     read.into_iter().map(|(name, script, lenient)| Ok(Worked { name: name.clone(), script: Script::parse(script, Context::Field)?, lenient })).collect()
 }
 

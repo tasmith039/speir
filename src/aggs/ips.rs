@@ -94,7 +94,7 @@ impl Agg<'_> {
         let mask = |a: u128| if v6 { a & !u128::MAX.checked_shr(bits as u32).unwrap_or(0) } else { u128::from(a as u32 & !u32::MAX.checked_shr(bits as u32).unwrap_or(0)) };
         let mut buckets = vec![];
         let groups = self.by_address(&w, |a| vec![mask(a)])?;
-        if groups.len() > MAX_BUCKETS { self.over.count_buckets(groups.len())? }
+        if groups.len() > most_buckets() { self.over.count_buckets(groups.len())? }
         for (a, docs) in groups {
             if len(&docs) < least as u64 { continue }
             let mut key = if v6 { ip::show(a) } else { Ipv4Addr::from(a as u32).to_string() };

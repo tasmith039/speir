@@ -353,14 +353,14 @@ case('doc: _delete_by_query', 'POST', f'{I}/_delete_by_query?refresh=true', {'qu
 finds('deleted ones are gone', {'match': {'name': 'desk'}})
 case('doc: DELETE', 'DELETE', f'{I}/_doc/1', None, written)
 case('doc: DELETE again', 'DELETE', f'{I}/_doc/1', None, lambda r: r['result'])
-# Elasticsearch remembers a deleted record's version for a minute; Speir starts again at 1.
+# The version of a deleted record is remembered for a minute.
 case('doc: PUT after DELETE', 'PUT', f'{I}/_doc/1', {'n': 1}, lambda r: r['result'])
 case('doc: odd id', 'PUT', f'{I}/_doc/a%2Fb%20c%C3%A9', {'n': 1}, written)
 shown('odd id', 'a%2Fb%20c%C3%A9')
 case('doc: _update_by_query', 'POST', f'{I}/_update_by_query?refresh=true', {'query': {'match': {'name': 'chair'}}}, whole)
 case('doc: _update_by_query, version', 'GET', f'{I}/_doc/17', None, lambda r: [r['_version'], r['_source']])
 case('doc: _update_by_query with a script', 'POST', f'{I}/_update_by_query', {'script': 'ctx._source.n = 1', 'query': {'term': {'n': -1}}})
-case('doc: _update_by_query, throttled', 'POST', f'{I}/_update_by_query?requests_per_second=5', {'query': {'term': {'n': -1}}}, supported=False)
+case('doc: _update_by_query, throttled', 'POST', f'{I}/_update_by_query?requests_per_second=5', {'query': {'term': {'n': -1}}})
 case('doc: _delete_by_query without a query', 'POST', f'{I}/_delete_by_query', {})
 case('doc: arrays of objects', 'PUT', f'{I}/_doc/30?refresh=true', {'items': [{'sku': 'a', 'qty': 1}, {'sku': 'b', 'qty': 9}]}, written)
 finds('arrays of objects are flattened', {'bool': {'must': [{'term': {'items.sku.keyword': 'a'}}, {'term': {'items.qty': 9}}]}})

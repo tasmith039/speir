@@ -87,7 +87,7 @@ impl Agg<'_> {
         let work = self.over.each(|c| {
             let docs = &self.docs[spans.next().expect("one for each index").clone()];
             let among: Arc<dyn Query> = Arc::new(Among(Arc::new(c.searcher.segment_readers().iter().map(|r| r.segment_id()).zip(docs.iter().cloned()).collect())));
-            queries.iter().map(|q| Ok((c.searcher, c.query(q)?, docs, among.clone()))).collect::<Res<Vec<_>>>()
+            queries.iter().map(|q| Ok((c.searcher, c.query(q).map_err(crate::query::bare)?, docs, among.clone()))).collect::<Res<Vec<_>>>()
         })?;
         let found = parallel(work.into_iter().flatten().collect(), len(self.docs) > 20_000, |(searcher, q, docs, among)| matches_among(searcher, q, docs, &among, keep));
         let mut out: Vec<(u64, Matches)> = vec![(0, vec![]); queries.len()];
@@ -300,7 +300,7 @@ impl Agg<'_> {
                         let (first, until) = (key(from), key(to));
                         let mut at = last.map_or(Some(first), |l| if l >= first { (even.next)(l) } else { Some(first) });
                         while let Some(k) = at.filter(|k| *k <= until) {
-                            if groups.len() > MAX_BUCKETS { self.over.count_buckets(groups.len())? }
+                            if groups.len() > most_buckets() { self.over.count_buckets(groups.len())? }
                             let n = numbered.of(k as u64);
                             if n == groups.len() { groups.push(nothing_like(self.docs)) }
                             groups[n][s].push(d);
@@ -313,12 +313,12 @@ impl Agg<'_> {
             }
             col.each_f64(docs, |d, v| {
                 let k = key(v);
-                if groups.len() > MAX_BUCKETS || !inside(k) { return }
+                if groups.len() > most_buckets() || !inside(k) { return }
                 let n = numbered.of(k as u64);
                 if n == groups.len() { groups.push(nothing_like(self.docs)) }
                 groups[n][s].push(d)
             });
-            if groups.len() > MAX_BUCKETS { self.over.count_buckets(groups.len())? }
+            if groups.len() > most_buckets() { self.over.count_buckets(groups.len())? }
         }
         Ok(numbered.values.iter().map(|k| *k as i64).zip(groups).collect())
     }
@@ -432,7 +432,7 @@ impl Agg<'_> {
         self.check(&["field", "buckets", "minimum_interval", "format", "missing", "time_zone", "value_type", "script"])?;
         const STEPS: [(Unit, i64, &str, &[usize]); 6] = [(Unit::Second, 1000, "s", &[1, 5, 10, 30]), (Unit::Minute, 60_000, "m", &[1, 5, 10, 30]), (Unit::Hour, 3_600_000, "h", &[1, 3, 12]), (Unit::Day, 86_400_000, "d", &[1, 7]), (Unit::Month, 2_629_746_000, "M", &[1, 3]), (Unit::Year, 31_556_952_000, "y", &[1, 5, 10, 20, 50, 100])];
         let target = self.whole_number("buckets", 1)?.unwrap_or(10);
-        if target > MAX_BUCKETS / 100 { return Err(EsError::bad(format!("buckets must be less than {}", MAX_BUCKETS / 100))) }
+        if target > most_buckets() / 100 { return Err(EsError::bad(format!("buckets must be less than {}", most_buckets() / 100))) }
         let least = match self.body.get("minimum_interval") { None | Some(Value::Null) => 0, Some(m) => STEPS.iter().position(|s| m.as_str() == Some(unit_name(s.0))).ok_or_else(|| EsError::parse("minimum_interval must be one of [year, month, day, hour, minute, second]"))? };
         let w = self.number_fields(self.body)?;
         let shown = self.shown(&w, Lead::FirstMapped)?;

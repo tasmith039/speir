@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
 pub mod backup;
+pub mod cluster;
 mod ingest;
 mod jobs;
 mod names;
@@ -45,6 +46,7 @@ pub struct Engine {
     root: PathBuf,
     names: RwLock<Arc<Names>>,
     templates: RwLock<templates::Templates>,
+    cluster: RwLock<cluster::Settings>,
     /// Locked by whatever changes which indexes, aliases, templates and synonym sets there are.
     creating: Mutex<()>,
     /// The aliases as they are on disk.
@@ -98,7 +100,7 @@ impl Params {
     fn forced(&self) -> bool { matches!(self.get("refresh"), Some("" | "true")) }
     fn flag(&self, k: &str) -> Res<bool> { match self.get(k) { None | Some("false") => Ok(false), Some("" | "true") => Ok(true), Some(v) => Err(EsError::bad(format!("Failed to parse value [{v}] as only [true] or [false] are allowed."))) } }
     fn list(&self, k: &str) -> Vec<&str> { self.get(k).into_iter().flat_map(|v| v.split(',')).filter(|v| !v.is_empty()).collect() }
-    fn number(&self, k: &str) -> Res<Option<u64>> { if let Some(v) = self.get(k).filter(|v| v.parse::<i64>().is_ok_and(|n| n < 0)) { return Err(EsError::bad(format!("[{k}] parameter cannot be negative, found [{v}]"))) } self.get(k).map(|v| v.parse().map_err(|_| EsError::bad(format!("Failed to parse int parameter [{k}] with value [{v}]")))).transpose() }
+    fn number(&self, k: &str) -> Res<Option<u64>> { if let Some(v) = self.get(k).filter(|v| v.parse::<i64>().is_ok_and(|n| n < 0)) { return Err(if k == "from" { EsError::bad(format!("[from] parameter cannot be negative but was [{v}]")) } else {EsError::bad(format!("[{k}] parameter cannot be negative, found [{v}]")) }) } self.get(k).map(|v| v.parse().map_err(|_| EsError::bad(format!("Failed to parse int parameter [{k}] with value [{v}]")))).transpose() }
     fn how<'a>(&'a self, to: &'a Target) -> Res<How<'a>> { Ok(How { routing: to.routed(self.get("routing"))?, if_seq: if_seq(self.number("if_seq_no")?, self.number("if_primary_term")?)?, version: None }) }
     /// `?q=…` as a query.
     fn query(&self) -> Res<Option<Value>> {
@@ -165,6 +167,38 @@ struct Op { action: &'static str, index: String, need_alias: bool, id: Option<St
 fn if_seq(seq: Option<u64>, term: Option<u64>) -> Res<Option<(u64, u64)>> {
     let bad = |why: String| Err(EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: {why};")));
     match (seq, term) { (None, None) => Ok(None), (Some(s), Some(t)) => Ok(Some((s, t))), (Some(_), None) => bad("ifSeqNo is set, but primary term is [0]".into()), (None, Some(t)) => bad(format!("ifSeqNo is unassigned, but primary term is [{t}]")) }
+}
+
+/// `version` and `version_type`, as they're sent.
+#[derive(Default)]
+struct Versioned { at: Option<i64>, kind: Option<bool> }
+impl Versioned {
+    const NAMES: [&str; 2] = ["version", "version_type"];
+    fn new(at: Option<i64>, kind: Option<&str>) -> Res<Self> { Ok(Versioned { at, kind: match kind { None | Some("internal") => None, Some("external" | "external_gt") => Some(false), Some("external_gte") => Some(true), Some(k) => return Err(EsError::bad(format!("No version type match [{k}]"))) } }) }
+    fn of(p: &Params) -> Res<Self> { Self::new(p.get("version").map(|v| v.parse().map_err(|_| EsError::bad(format!("Failed to parse long parameter [version] with value [{v}]")))).transpose()?, p.get("version_type")) }
+    fn read(v: &Value) -> Res<Self> {
+        let at = match &v["version"] { Value::Null => None, n => Some(n.as_i64().or_else(|| n.as_str()?.parse().ok()).ok_or_else(|| EsError::bad(format!("[version] must be a whole number, got [{n}]")))?) };
+        Self::new(at, match &v["version_type"] { Value::Null => None, k => Some(k.as_str().ok_or_else(|| EsError::bad("[version_type] must be text"))?) })
+    }
+    fn illegal(&self) -> Option<String> { let at = self.at.unwrap_or(-3); (at < if self.kind.is_some() { 0 } else { 1 } && (at != -3 || self.kind.is_some())).then(|| format!("illegal version value [{at}] for version type [{}]", match self.kind { None => "INTERNAL", Some(false) => "EXTERNAL", Some(true) => "EXTERNAL_GTE" })) }
+    /// What it means for a write. `cas`: whether it has [if_seq_no] as well.
+    fn write(&self, create: bool, cas: bool) -> Res<Option<(u64, bool)>> {
+        if create {
+            if self.kind.is_some() { invalid(&["create operations only support internal versioning. use index instead".into()])? }
+            if self.at.is_some() { invalid(&["create operations do not support explicit versions. use index instead".into()])? }
+            return Ok(None)
+        }
+        let mut wrong: Vec<String> = self.illegal().into_iter().collect();
+        if self.kind.is_none() && self.at.is_some() { wrong.push("internal versioning can not be used for optimistic concurrency control. Please use `if_seq_no` and `if_primary_term` instead".into()) }
+        if cas && (self.kind.is_some() || self.at.is_some()) { wrong.push("compare and write operations can not use versioning".into()) }
+        invalid(&wrong)?;
+        Ok(self.kind.map(|same| (self.at.unwrap_or(0) as u64, same)))
+    }
+    /// A record that's read has to have this version.
+    fn check(&self, index: &str, id: &str, found: Option<&Found>) -> Res<()> {
+        invalid(&self.at.and_then(|_| self.illegal()).into_iter().collect::<Vec<_>>())?;
+        match (self.at, found) { (Some(v), Some(d)) if d.version as i64 != v => Err(conflict(index, format!("[{id}]: version conflict, current version [{}] is different than the one provided [{v}]", d.version))), _ => Ok(()) }
+    }
 }
 
 /// What to return of a record that's read by its id.
@@ -237,7 +271,8 @@ impl Engine {
         let keys = Keys::open(root.join("_keys.json"))?;
         if !locked && !keys.is_empty() { return Err(EsError::internal("there are API keys, but SPEIR_PASSWORD isn't set. Without it anyone could read everything the keys protect. Set it, or delete _keys.json")) }
         let templates = RwLock::new(templates::Templates::load(&root)?);
-        let engine = Engine { root, names: RwLock::new(Arc::new(names)), templates, creating: Mutex::new(()), saved: Mutex::default(), ids: AtomicU64::new(0), seed: Default::default(), keys, locked, processors, contexts: Contexts::default(), tasks: jobs::Tasks::default(), nothing: Mutex::default() };
+        let cluster = RwLock::new(cluster::Settings::load(&root)?);
+        let engine = Engine { root, cluster, names: RwLock::new(Arc::new(names)), templates, creating: Mutex::new(()), saved: Mutex::default(), ids: AtomicU64::new(0), seed: Default::default(), keys, locked, processors, contexts: Contexts::default(), tasks: jobs::Tasks::default(), nothing: Mutex::default() };
         engine.load_aliases()?;
         Ok(engine)
     }
@@ -248,13 +283,16 @@ impl Engine {
     }
     pub fn each(&self) -> Vec<Arc<Index>> { self.names().indexes.values().cloned().collect() }
 
-    fn new_id(&self) -> String {
+    fn new_id(&self) -> String { self.unique(15) }
+    /// The same for an index. Those have 22 letters.
+    fn new_uuid(&self) -> String { self.unique(16) }
+    fn unique(&self, bytes: usize) -> String {
         use base64::Engine as _;
         let now = chrono::Utc::now().timestamp_micros() as u64;
         let mut h = self.seed.build_hasher();
         h.write_u64(now);
         h.write_u64(self.ids.fetch_add(1, Ordering::Relaxed));
-        let bytes: Vec<u8> = now.to_be_bytes()[1..].iter().copied().chain(h.finish().to_be_bytes()).collect();
+        let bytes: Vec<u8> = now.to_be_bytes()[1..].iter().copied().chain(h.finish().to_be_bytes()).chain([h.finish().count_ones() as u8]).take(bytes).collect();
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     }
 
@@ -287,10 +325,10 @@ impl Engine {
         let who = &r.who;
         match (m, parts.as_slice()) {
             ("GET" | "HEAD", []) => Response::ok(json!({"name": "speir", "cluster_name": "speir", "cluster_uuid": "speir", "version": {"number": ES_VERSION, "build_flavor": "default", "build_type": "docker", "build_hash": env!("CARGO_PKG_VERSION"), "build_date": "2026-12-22T00:00:00Z", "build_snapshot": false, "lucene_version": "10.0.0", "minimum_wire_compatibility_version": "8.19.0", "minimum_index_compatibility_version": "8.0.0"}, "tagline": "You Know, for Search"})),
-            ("GET", ["_cluster", "health"]) => { p.check(path, &["wait_for_status", "wait_for_no_relocating_shards", "wait_for_no_initializing_shards", "wait_for_nodes", "wait_for_events", "level"])?; let n = self.each().len(); Response::ok(json!({"cluster_name": "speir", "status": "green", "timed_out": false, "number_of_nodes": 1, "number_of_data_nodes": 1, "active_primary_shards": n, "active_shards": n, "relocating_shards": 0, "initializing_shards": 0, "unassigned_shards": 0, "active_shards_percent_as_number": 100.0})) }
+            ("GET" | "HEAD", ["_cluster", "health", rest @ ..]) if rest.len() < 2 => self.health(who, rest.first().copied().unwrap_or("_all"), &p, path),
+            ("GET" | "PUT", ["_cluster", "settings"]) => self.cluster_settings(m, r, &p, path),
             ("GET", ["_backup"]) => { p.check(path, &[])?; who.everything("make a backup")?; Ok(Response { status: 200, body: Body::Backup(self.backup()?) }) }
-            ("GET", ["_cat", "indices", rest @ ..]) if rest.len() < 2 => self.cat(who, rest.first().copied().unwrap_or("_all"), &p, path),
-            ("GET", ["_cat", "aliases", rest @ ..]) if rest.len() < 2 => self.cat_aliases(who, rest.first().copied(), &p, path),
+            ("GET", ["_cat", what, rest @ ..]) if rest.len() < 2 => self.cat(who, what, rest.first().copied(), &p, path),
             ("GET" | "POST", ["_analyze"]) => self.analyze(None, &json_body(&r.body)?),
             ("GET" | "POST", [i, "_analyze"]) => self.analyze(Some(&*self.one(who, i, Need::Metadata)?.0.ix), &json_body(&r.body)?),
             ("POST" | "PUT", ["_bulk"]) => self.bulk(who, None, &r.body, &p, path),
@@ -359,6 +397,7 @@ impl Engine {
                 let n = self.contexts.close(who, &[id], false)?;
                 Response::with(if n == 0 { 404 } else { 200 }, json!({"succeeded": n > 0, "num_freed": n}))
             }
+            ("POST", ["_reindex" | "_update_by_query" | "_delete_by_query", id, "_rethrottle"]) => self.rethrottle(id, r, &p, path),
             ("POST", ["_reindex"]) => self.reindex(who, &need_body(&r.body)?, &p, path),
             (_, ["_tasks", rest @ ..]) => self.task(m, rest, r, &p, path),
             ("GET" | "POST", [i, "_count"]) => {
@@ -428,14 +467,25 @@ impl Engine {
                 for ix in of { ix.put_mapping(&body)? }
                 Response::ok(json!({"acknowledged": true}))
             }
-            ("GET", [i, "_settings"]) => { p.check(path, &["flat_settings", "local"])?; let flat = p.flag("flat_settings")?; Response::ok(self.indexes(who, i, Need::Metadata, &p)?.iter().map(|ix| (ix.name.clone(), json!({"settings": settings(ix, flat)}))).collect::<Map<_, _>>().into()) }
+            ("GET", [i, "_settings", rest @ ..]) if rest.len() < 2 => {
+                p.check(path, &["flat_settings", "local"])?;
+                let flat = p.flag("flat_settings")?;
+                let names: Vec<&str> = rest.iter().flat_map(|n| n.split(',')).filter(|n| !n.is_empty()).collect();
+                Response::ok(self.indexes(who, i, Need::Metadata, &p)?.iter().map(|ix| (ix.name.clone(), some_settings(ix, flat, &names))).filter(|(_, s)| names.is_empty() || s.as_object().is_some_and(|s| !s.is_empty())).map(|(name, s)| (name, json!({"settings": s}))).collect::<Map<_, _>>().into())
+            }
             ("PUT", [i, "_settings"]) => {
-                p.check(path, &[])?;
+                p.check(path, &["preserve_existing"])?;
+                let kept = p.flag("preserve_existing")?;
                 let of = self.some(who, i, &p)?;
                 let body = need_body(&r.body)?;
                 let new = crate::mapping::normalise_settings(Some(body.get("settings").unwrap_or(&body)))?;
                 if let Some((k, _)) = new.as_object().into_iter().flatten().find(|(k, _)| !crate::mapping::can_change(k)) { return Err(EsError::bad(format!("Can't update non dynamic settings [[index.{k}]] for open indices [{}]", of.iter().map(|ix| format!("[{}/{}]", ix.name, ix.uuid)).collect::<Vec<_>>().join(", ")))) }
-                for ix in of { ix.put_settings(&new)? }
+                for ix in of {
+                    // Those it has already can stay as they are.
+                    let mapping = ix.mapping();
+                    let new: Map<String, Value> = new.as_object().into_iter().flatten().filter(|(k, _)| !kept || mapping.settings[k.as_str()].is_null() && *k != "number_of_replicas").map(|(k, v)| (k.clone(), v.clone())).collect();
+                    ix.put_settings(&json!(new))?
+                }
                 Response::ok(json!({"acknowledged": true}))
             }
             (_, [i, "_doc" | "_create", id]) => self.document(m, i, Some(id), parts[1] == "_create", r, &p),
@@ -465,7 +515,7 @@ impl Engine {
             ("GET", ["_data_stream", ..]) => { p.check(path, &[])?; Response::ok(json!({"data_streams": []})) }
             (_, ["_synonyms", rest @ ..]) => self.synonyms(m, rest, r, &p, path),
             (_, ["_scripts", rest @ ..]) => self.scripts(m, rest, r, &p, path),
-            (_, ["_template", ..]) => Err(EsError::unsupported("[_template]; use [_index_template]")),
+            (_, ["_template", rest @ ..]) if rest.len() < 2 => self.old_template(m, rest.first().copied(), r, &p, path),
             (_, ["_index_template" | "_component_template", ..]) => self.template(m, &parts, r, &p, path),
             ("POST", ["_aliases"]) => {
                 p.check(path, &[])?;
@@ -496,6 +546,8 @@ impl Engine {
         }
     }
 
+    /// Whether an answer may be without the indexes that failed, when the request doesn't say.
+    fn partial(&self) -> bool { self.cluster().is("search.default_allow_partial_results", true) }
     /// The indexes to change, of which there has to be one.
     fn some(&self, who: &Access, expression: &str, p: &Params) -> Res<Vec<Arc<Index>>> {
         let of = self.indexes(who, expression, Need::Manage, p)?;
@@ -512,8 +564,12 @@ impl Engine {
         if let Some(q) = &mut query { self.look_up(who, q)? }
         Ok(query)
     }
-    /// The vectors that a search takes from other records: see `Lookup`.
+    /// The words and the vectors that a search takes from other records: see `Lookup`.
     fn look_up(&self, who: &Access, body: &mut Value) -> Res<()> {
+        crate::query::look_up_terms(body, &mut HashMap::new(), &|index, id, routing| {
+            let (view, own) = self.one(who, index, Need::Read)?;
+            Ok(view.get(id, routed(index, own.as_deref(), routing)?)?.map(|d| d.source))
+        })?;
         crate::near::look_up(body, &|l| {
             let gone = |why: String| EsError::new(404, "status_exception", format!("{why} for lookup query vector builder."));
             if l.index.contains(',') { return Err(EsError::no_index(&l.index)) }
@@ -530,13 +586,14 @@ impl Engine {
     fn document(&self, m: &str, i: &str, id: Option<&str>, create: bool, r: &Request, p: &Params) -> Res<Response> {
         match m {
             "PUT" | "POST" => {
-                p.check(&r.path, &["refresh", "op_type", "pipeline", "routing", "require_alias", "if_seq_no", "if_primary_term"])?;
+                p.check(&r.path, &[&["refresh", "op_type", "pipeline", "routing", "require_alias", "if_seq_no", "if_primary_term"][..], &Versioned::NAMES].concat())?;
                 let op = match p.get("op_type") { _ if create => OpType::Create, Some("create") => OpType::Create, None | Some("index") => OpType::Index, Some(x) => return Err(EsError::bad(format!("opType must be 'create' or 'index', found: [{x}]"))) };
                 let refresh = p.refresh()?;
                 if op == OpType::Create && if_seq(p.number("if_seq_no")?, p.number("if_primary_term")?)?.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
                 if p.get("pipeline") == Some("") { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: pipeline cannot be an empty string;")) }
-                let at = if op == OpType::Create || id.is_none() { -4 } else { -3 };
-                let mut c = Coming { index: i.into(), id: id.map(str::to_string), routing: p.get("routing").map(str::to_string), body: need_body(&r.body)?, at, version: None, if_seq: if_seq(p.number("if_seq_no")?, p.number("if_primary_term")?)?, asked: p.get("pipeline").map(str::to_string) };
+                let version = Versioned::of(p)?.write(op == OpType::Create || id.is_none(), p.get("if_seq_no").is_some())?;
+                let at = match version { Some((v, _)) => v as i64, None if op == OpType::Create || id.is_none() => -4, None => -3 };
+                let mut c = Coming { index: i.into(), id: id.map(str::to_string), routing: p.get("routing").map(str::to_string), body: need_body(&r.body)?, at, version, if_seq: if_seq(p.number("if_seq_no")?, p.number("if_primary_term")?)?, asked: p.get("pipeline").map(str::to_string) };
                 if !self.ingest(&r.who, &mut [&mut c]).remove(0).unwrap_or(Ok(true))? { return Response::ok(dropped(i, id, at)) }
                 let to = self.target(&r.who, &c.index, true, p.flag("require_alias")?)?;
                 let (id, how) = (c.id.clone().unwrap_or_else(|| self.new_id()), c.how(&to)?);
@@ -546,19 +603,21 @@ impl Engine {
                 Response::with(write_status(&done), written(&to.ix.name, &done, &p))
             }
             "GET" | "HEAD" if !create => {
-                p.check(&r.path, &[&SOURCE[..], &["realtime", "refresh", "routing", "version"]].concat())?;
+                p.check(&r.path, &[&SOURCE[..], &["realtime", "refresh", "routing"], &Versioned::NAMES].concat())?;
                 let (shown, id) = (p.shown()?, id.unwrap());
                 let (view, routing) = self.one(&r.who, i, Need::Read)?;
                 let doc = view.get(id, routed(i, routing.as_deref(), p.get("routing"))?)?;
                 let i = view.ix.name.as_str();
-                if let (Some(d), Some(v)) = (&doc, p.number("version")?) && d.version != v { return Err(conflict(i, format!("[{id}]: version conflict, current version [{}] is different than the one provided [{v}]", d.version))) }
+                Versioned::of(p)?.check(i, id, doc.as_ref())?;
                 Response::with(if doc.is_some() { 200 } else { 404 }, shown.show(i, id, doc, &view.ix.mapping())?)
             }
             "DELETE" if !create => {
-                p.check(&r.path, &["refresh", "routing", "if_seq_no", "if_primary_term"])?;
-                let to = self.target(&r.who, i, false, false)?;
+                p.check(&r.path, &[&["refresh", "routing", "if_seq_no", "if_primary_term"][..], &Versioned::NAMES].concat())?;
+                let version = Versioned::of(p)?.write(false, p.get("if_seq_no").is_some())?;
+                // One with a version of its own is remembered, so it needs an index.
+                let to = self.target(&r.who, i, version.is_some(), false)?;
                 let mut w = to.ix.begin()?;
-                let done = w.delete(id.unwrap(), p.how(&to)?)?;
+                let done = w.delete(id.unwrap(), How { version, ..p.how(&to)? })?;
                 w.finish(p.refresh()?)?;
                 Response::with(write_status(&done), written(&to.ix.name, &done, &p))
             }
@@ -578,7 +637,7 @@ impl Engine {
             let head = json::read(line).map_err(|e| bad(&e.to_string()))?;
             let Some((action, meta)) = head.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) else { return Err(bad("expected FIELD_NAME but found [END_OBJECT]")) };
             let action = match action.as_str() { "index" => "index", "create" => "create", "update" => "update", "delete" => "delete", x => return Err(bad(&format!("unknown action [{x}]"))) };
-            for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias", "pipeline", "routing", "if_seq_no", "if_primary_term", "_source"].contains(&k.as_str()) { return Err(bad(&format!("Speir doesn't support [{k}]"))) } }
+            for k in meta.as_object().ok_or_else(|| bad("expected an object"))?.keys() { if !["_index", "_id", "retry_on_conflict", "require_alias", "pipeline", "routing", "if_seq_no", "if_primary_term", "_source", "version", "version_type"].contains(&k.as_str()) { return Err(bad(&format!("Speir doesn't support [{k}]"))) } }
             let need_alias = match &meta["require_alias"] { Value::Null => need_alias, Value::Bool(b) => *b, _ => return Err(bad("[require_alias] must be true or false")) };
             let index = meta["_index"].as_str().or(default).ok_or_else(|| bad("index is missing"))?.to_string();
             let id = match &meta["_id"] { Value::Null => None, Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[_id] must be a string")) };
@@ -593,8 +652,11 @@ impl Engine {
             let number = |k: &str| -> Res<Option<u64>> { match &meta[k] { Value::Null => Ok(None), v => v.as_u64().map(Some).ok_or_else(|| bad(&format!("[{k}] must be a whole number"))) } };
             let if_seq = if_seq(number("if_seq_no")?, number("if_primary_term")?)?;
             if action == "create" && if_seq.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
+            let versioned = Versioned::read(meta)?;
+            if action == "update" && (versioned.at.is_some() || versioned.kind.is_some()) { return Err(EsError::bad("Update requests do not support versioning. Please use `if_seq_no` and `if_primary_term` instead")) }
+            let version = versioned.write(action == "create" || id.is_none(), if_seq.is_some())?;
             let shown = if action != "update" { None } else { body.get("_source").or(meta.get("_source")).cloned().or(p.source()).map(|s| Shown::updated(&s)).transpose()?.flatten() };
-            ops.push(Op { action, index, need_alias, id, pipeline, routing, if_seq, version: None, shown, body });
+            ops.push(Op { action, index, need_alias, id, pipeline, routing, if_seq, version, shown, body });
         }
         if ops.is_empty() { return Err(if cut { EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no requests added;") } else { EsError::parse("request body is required") }) }
         let (mut items, mut errors) = (vec![Value::Null; ops.len()], false);
@@ -603,8 +665,8 @@ impl Engine {
         for (n, op) in ops.iter_mut().enumerate() {
             if !items[n].is_null() { continue }
             if op.id.is_none() { op.id = Some(self.new_id()) }
-            // A delete doesn't create an index.
-            let create = op.action != "delete";
+            // A delete doesn't create an index, unless it has a version that has to be remembered.
+            let create = op.action != "delete" || op.version.is_some();
             let known = targets.get(&(op.index.clone(), op.need_alias));
             if known.is_some_and(|t| t.is_ok() || !create) { continue }
             targets.insert((op.index.clone(), op.need_alias), self.target(who, &op.index, create, op.need_alias).and_then(|t| t.ix.check_open().map(|_| t)));
@@ -650,7 +712,7 @@ impl Engine {
             if op.action == "delete" || part.is_some_and(|k| !op.body[k].is_object()) { continue }
             let body = match part { Some(k) => op.body[k].take(), None => op.body.take() };
             // (A record that an update makes doesn't know its id yet, and only `upsert` goes through the pipeline of the request.)
-            which.push((n, Coming { index: op.index.clone(), id: op.id.clone().filter(|_| part.is_none()), routing: op.routing.clone(), body, at: if op.action == "create" { -4 } else { -3 }, version: None, if_seq: op.if_seq, asked: op.pipeline.clone().filter(|_| part != Some("doc")) }));
+            which.push((n, Coming { index: op.index.clone(), id: op.id.clone().filter(|_| part.is_none()), routing: op.routing.clone(), body, at: match op.version { Some((v, _)) => v as i64, None if op.action == "create" => -4, None => -3 }, version: op.version, if_seq: op.if_seq, asked: op.pipeline.clone().filter(|_| part != Some("doc")) }));
         }
         let done = self.ingest(who, &mut which.iter_mut().map(|w| &mut w.1).collect::<Vec<_>>());
         let any = done.iter().any(Option::is_some);
@@ -739,11 +801,11 @@ impl Engine {
             if given("collapse") { wrong.push("cannot use `collapse` in a scroll context".into()) }
             if pit.is_some() { wrong.push("using [point in time] is not allowed in a scroll context".into()) }
             invalid(&wrong)?;
-            if let Some(n) = b["size"].as_u64().filter(|n| *n > search::MAX_WINDOW as u64) { return Err(too_large(n as usize)) }
             let mut page = Page::new(Paging::Scroll, slice, None).typed(p.flag("typed_keys")?);
             let of = of()?;
+            if let Some(n) = b["size"].as_u64() { of.iter().try_for_each(|f| f.takes_batch(n as usize))? }
             self.makes_sense(&of, &b)?;
-            let found = whole(search::search(&of, &b, &mut page)?, p)?;
+            let found = whole(search::search(&of, &b, &mut page)?, p, self.partial())?;
             // These are only on the first page.
             for k in ["aggs", "aggregations", "suggest"] { b.as_object_mut().unwrap().shift_remove(k); }
             let id = self.contexts.open(who, of, keep, Some(Scroll { body: b, page }))?;
@@ -754,7 +816,7 @@ impl Engine {
             if p.flag("rest_total_hits_as_int")? { match &b["track_total_hits"] { Value::Null => b["track_total_hits"] = json!(true), Value::Bool(_) => {}, n => return Err(EsError::bad(format!("[rest_total_hits_as_int] cannot be used if the tracking of total hits is not accurate, got {n}"))) } }
             let of = of()?;
             self.makes_sense(&of, &b)?;
-            return answer(None, whole(search::search(&of, &b, &mut Page::default().typed(p.flag("typed_keys")?))?, p)?, p)
+            return answer(None, whole(search::search(&of, &b, &mut Page::default().typed(p.flag("typed_keys")?))?, p, self.partial())?, p)
         };
         let pit = pit.as_object().ok_or_else(|| EsError::parse("[pit] must be an object"))?;
         if let Some(k) = pit.keys().find(|k| *k != "id" && *k != "keep_alive") { return Err(EsError::parse(format!("[pit] unknown field [{k}]"))) }
@@ -772,7 +834,7 @@ impl Engine {
         let total = context.counted.lock().unwrap().as_ref().filter(|(k, _)| *k == same).map(|(_, n)| *n);
         let mut page = Page::new(Paging::Moment, slice, total).typed(p.flag("typed_keys")?);
         let boosted = boosts.map(|b| { let mut of = context.of.clone(); self.boost(&mut of, &b, options).map(|()| of) }).transpose()?;
-        let found = whole(search::search(boosted.as_ref().unwrap_or(&context.of), &b, &mut page)?, p)?;
+        let found = whole(search::search(boosted.as_ref().unwrap_or(&context.of), &b, &mut page)?, p, self.partial())?;
         if let Some(n) = page.total { *context.counted.lock().unwrap() = Some((same, n)) }
         context.used(None);
         answer(Some(("pit_id", id)), found, p)
@@ -813,14 +875,15 @@ impl Engine {
         if list.is_empty() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no documents to get;")) }
         let mut docs = vec![];
         for d in list {
-            if let Some(k) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["_index", "_id", "_source", "routing", "stored_fields"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_mget]"))) }
+            if let Some(k) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !["_index", "_id", "_source", "routing", "stored_fields", "version", "version_type"].contains(&k.as_str())) { return Err(EsError::unsupported(format!("[{k}] in [_mget]"))) }
             let index = d["_index"].as_str().or(default).ok_or_else(|| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: index is missing for doc {};", docs.len())))?;
             let id = d["_id"].as_str().map(str::to_string).or_else(|| d["_id"].as_i64().map(|n| n.to_string())).ok_or_else(|| EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: id is missing for doc {};", docs.len())))?;
             // Elasticsearch doesn't know it here, though it does in the URL.
             if d["_source"].get("exclude_vectors").is_some() { return Err(EsError::bad("Expected text but found FIELD_NAME: [exclude_vectors] isn't known in the [_source] of [_mget]. Use [_source_exclude_vectors] in the URL.")) }
             let own = (d.get("_source").is_some() || d.get("stored_fields").is_some()).then(|| Shown::parse(d.get("_source"), d.get("stored_fields"))).transpose()?;
             let routing = d["routing"].as_str().map(str::to_string).or_else(|| d["routing"].as_i64().map(|n| n.to_string())).or(p.get("routing").map(str::to_string));
-            docs.push(match self.one(who, index, Need::Read).and_then(|(v, alias)| own.as_ref().unwrap_or(&common).show(&v.ix.name, &id, v.get(&id, routed(index, alias.as_deref(), routing.as_deref())?)?, &v.ix.mapping())) { Ok(doc) => doc, Err(e) => {
+            let version = Versioned::read(&d)?;
+            docs.push(match self.one(who, index, Need::Read).and_then(|(v, alias)| { let doc = v.get(&id, routed(index, alias.as_deref(), routing.as_deref())?)?; version.check(&v.ix.name, &id, doc.as_ref())?; own.as_ref().unwrap_or(&common).show(&v.ix.name, &id, doc, &v.ix.mapping()) }) { Ok(doc) => doc, Err(e) => {
                 let mut error = e.body();
                 error["root_cause"] = json!([e.body()]);
                 // This one is about the index itself, whatever name it was asked for by.
@@ -885,6 +948,9 @@ impl Engine {
         };
         // Each text goes on where the one before it ended. Offsets count UTF-16 units, as Java and JavaScript strings do.
         let (mut tokens, mut place, mut from) = (vec![], 0, 0);
+        let most = |k: &str| mapping.as_ref().map_or(if k == "analyze.max_token_count" { 10_000 } else { usize::MAX }, |m| m.limit(k));
+        let (most_tokens, most_chars, mut chars) = (most("analyze.max_token_count"), most("analyze.max_char_count"), 0);
+        let over = |what: &str, k: &str, most: usize| EsError::bad(format!("The number of {what} produced by calling _analyze has exceeded the allowed maximum of [{most}]. This limit can be set by changing the [index.{k}] index level setting."));
         for text in texts {
             let words = analyzer.words(text);
             crate::analysis::scripted::wrong()?;
@@ -893,56 +959,39 @@ impl Engine {
                 let mut t = json!({"token": w.text, "start_offset": from + units(w.start), "end_offset": from + units(w.end), "type": w.kind, "position": place + w.place});
                 if w.len > 1 { t["positionLength"] = json!(w.len) }
                 tokens.push(t);
+                chars += w.text.encode_utf16().count();
+                if tokens.len() > most_tokens { return Err(over("tokens", "analyze.max_token_count", most_tokens)) }
+                if chars > most_chars { return Err(over("characters", "analyze.max_char_count", most_chars)) }
             }
             place += words.next + analyzer.gap().unwrap_or(100) as i32;
             from += text.encode_utf16().count() + 1;
         }
         Response::ok(json!({"tokens": tokens}))
     }
-
-    fn cat(&self, who: &Access, expression: &str, p: &Params, path: &str) -> Res<Response> {
-        let rows = self.views(who, expression, Need::Monitor, Options::new(p)?.with_closed(p))?.iter().map(|v| {
-            let i = &v.ix;
-            if i.is_closed() { return [("health", "green"), ("status", "close"), ("index", &i.name), ("uuid", &i.uuid), ("pri", "1"), ("rep", "0")].into_iter().map(|(k, v)| (k.to_string(), json!(v))).chain(["docs.count", "docs.deleted", "store.size", "pri.store.size"].map(|k| (k.to_string(), Value::Null))).collect() }
-            let (s, size) = (i.searcher(), i.size_bytes().to_string());
-            let deleted: u64 = s.segment_readers().iter().map(|r| r.num_deleted_docs() as u64).sum();
-            [("health", "green".into()), ("status", "open".into()), ("index", i.name.clone()), ("uuid", i.uuid.clone()), ("pri", "1".into()), ("rep", "0".into()), ("docs.count", s.num_docs().to_string()), ("docs.deleted", deleted.to_string()), ("store.size", size.clone()), ("pri.store.size", size)].into_iter().map(|(k, v)| (k.to_string(), Value::String(v))).collect()
-        }).collect();
-        table(rows, p, path)
-    }
-}
-
-/// What `_cat` shows, as text or as JSON.
-fn table(mut rows: Vec<Map<String, Value>>, p: &Params, path: &str) -> Res<Response> {
-    p.check(path, &["format", "v", "bytes", "h", "s", "local"])?;
-    if p.get("s").is_some() { return Err(EsError::unsupported("[s] in [_cat]")) }
-    let wanted = p.list("h");
-    if !wanted.is_empty() { for r in &mut rows { *r = wanted.iter().map(|k| Ok((k.to_string(), r.get(*k).cloned().ok_or_else(|| EsError::unsupported(format!("the column [{k}] in [{path}]; it has {}", r.keys().cloned().collect::<Vec<_>>().join(", "))))?))).collect::<Res<_>>()? } }
-    if p.get("format") == Some("json") { return Response::ok(json!(rows)) }
-    let mut text = String::new();
-    if p.get("v").is_some_and(|v| v != "false") && let Some(r) = rows.first() { text += &(r.keys().cloned().collect::<Vec<_>>().join(" ") + "\n") }
-    for r in &rows { text += &(r.values().map(|v| v.as_str().unwrap_or("")).collect::<Vec<_>>().join(" ") + "\n") }
-    Ok(Response { status: 200, body: Body::Text(text) })
 }
 
 /// Elasticsearch keeps every setting as a text.
 fn texts(v: &Value) -> Value {
     match v { Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), texts(v))).collect(), Value::Array(a) => a.iter().map(texts).collect(), Value::String(_) | Value::Null => v.clone(), _ => json!(v.to_string()) }
 }
-fn settings(ix: &Index, flat: bool) -> Value {
+fn settings(ix: &Index, flat: bool) -> Value { some_settings(ix, flat, &[]) }
+/// Those with these names, which can have wildcards.
+fn some_settings(ix: &Index, flat: bool, names: &[&str]) -> Value {
     // As they were sent, also the ones that do nothing here.
     let mut s = json!({"number_of_shards": "1", "number_of_replicas": "0", "uuid": ix.uuid, "provided_name": ix.name});
+    if let Some(t) = cluster::created(&ix.uuid) { s["creation_date"] = json!(t.to_string()) }
     for (k, v) in ix.mapping().settings.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) { s[k] = v.clone() }
+    if !names.is_empty() && !names.contains(&"_all") {
+        let wanted: Map<String, Value> = templates::flat(&s).as_object().into_iter().flatten().filter(|(k, _)| names.iter().any(|n| search::glob(n, k))).map(|(k, v)| (k.strip_prefix("index.").unwrap_or(k).to_string(), v.clone())).collect();
+        if wanted.is_empty() { return json!({}) }
+        s = json!(wanted);
+    }
     if flat { templates::flat(&s) } else { templates::nested(&s) }
 }
 /// Whether a path of one part is about indexes.
 fn whole_index(name: &str) -> bool { !name.starts_with('_') || name == "_all" }
 /// Where the record is in an update that there may be none for yet.
 fn part_of(op: &Op) -> Option<&'static str> { if op.action != "update" { None } else if op.body["doc_as_upsert"] == true { Some("doc") } else { Some("upsert") } }
-fn too_large(n: usize) -> EsError {
-    let most = search::MAX_WINDOW;
-    EsError::bad(format!("Batch size is too large, size must be less than or equal to: [{most}] but was [{n}]. Scroll batch sizes cost as much memory as result windows so they are controlled by the [index.max_result_window] index level setting."))
-}
 /// With `rest_total_hits_as_int`, the total is only a number.
 fn as_number(mut r: Value, p: &Params) -> Res<Value> {
     if p.flag("rest_total_hits_as_int")? {
@@ -964,8 +1013,8 @@ fn totals(v: &mut Value) {
     }
 }
 /// Without `allow_partial_search_results`, an index that couldn't be searched is an error.
-fn whole(found: Value, p: &Params) -> Res<Value> {
-    if found["_shards"]["failed"] != 0 && p.get("allow_partial_search_results").is_some() && !p.flag("allow_partial_search_results")? { return Err(EsError::new(400, "search_phase_execution_exception", format!("Partial shards failure: {}", found["_shards"]["failures"][0]["reason"]["reason"].as_str().unwrap_or_default()))) }
+fn whole(found: Value, p: &Params, usual: bool) -> Res<Value> {
+    if found["_shards"]["failed"] != 0 && !(if p.get("allow_partial_search_results").is_some() { p.flag("allow_partial_search_results")? } else { usual }) { return Err(EsError::new(400, "search_phase_execution_exception", format!("Partial shards failure: {}", found["_shards"]["failures"][0]["reason"]["reason"].as_str().unwrap_or_default()))) }
     Ok(found)
 }
 /// What a page of a scroll or of a point in time says, which begins with how to go on.

@@ -1,4 +1,5 @@
 //! Names: which indexes `logs-*`, `a,b` or an alias stand for, and the requests that change aliases.
+use super::cluster::{Cell, Column, Table};
 use super::*;
 use crate::index::write_atomically;
 use crate::search::glob;
@@ -84,7 +85,8 @@ impl Names {
     }
     /// Every name that wildcards can match.
     pub fn all(&self) -> impl Iterator<Item = &String> { self.indexes.keys().chain(self.aliases.keys()) }
-    fn hidden(&self, name: &str) -> bool { self.aliases.get(name).is_some_and(|a| a.values().any(|a| a.hidden == Some(true))) }
+    /// Whether wildcards leave it out, unless they are asked not to.
+    fn hidden(&self, name: &str) -> bool { self.indexes.get(name).is_some_and(|i| i.mapping().is_on("hidden")) || self.aliases.get(name).is_some_and(|a| a.values().any(|a| a.hidden == Some(true))) }
     fn aliases_of<'a>(&'a self, index: &'a str) -> impl Iterator<Item = (&'a String, &'a Alias)> { self.aliases.iter().filter_map(move |(name, a)| Some((name, a.get(index)?))) }
     pub fn add(&mut self, name: &str, index: &str, alias: Alias) -> Res<()> {
         if name == index { return Err(EsError::bad(format!("alias name [{name}] self-conflicts with index name"))) }
@@ -137,6 +139,8 @@ impl Options {
     /// Whatever isn't there or is closed doesn't matter.
     pub fn ignoring(self) -> Self { Options { ignore: true, none_ok: true, ..self } }
     pub fn closed_ok(self) -> Self { Options { closed_ok: true, ..self } }
+    /// Unless the request says otherwise, wildcards find hidden indexes as well.
+    pub fn with_hidden(self, p: &Params) -> Self { if p.get("expand_wildcards").is_some() { self } else { Options { hidden: true, ..self } } }
     /// Unless the request says otherwise, wildcards find closed indexes as well.
     pub fn with_closed(self, p: &Params) -> Self { if p.get("expand_wildcards").is_some() { self.closed_ok() } else { Options { closed: true, closed_ok: true, ..self } } }
 }
@@ -172,7 +176,7 @@ impl Engine {
             if out && !(o.open || o.closed) { continue }
             if p.contains('*') && (o.open || o.closed) {
                 let mut any = false;
-                for name in names.all().filter(|n| glob(p, n) && (o.hidden || !names.hidden(n)) && may(n).is_ok()) {
+                for name in names.all().filter(|n| glob(p, n) && (o.hidden || p.starts_with('.') && n.starts_with('.') || !names.hidden(n)) && may(n).is_ok()) {
                     for i in names.of(name) { if if i.is_closed() { o.closed } else { o.open } { any = true; if out { found.remove(&i.name); } else { found.insert(i.name.clone()); } } }
                 }
                 if !any && !o.none_ok { return Err(EsError::no_index(p)) }
@@ -207,7 +211,7 @@ impl Engine {
     }
     /// Those that a request names one by one, because it does something that wildcards are too dangerous for.
     pub(super) fn named(&self, who: &Access, expression: &str, p: &Params, aliases: bool) -> Res<Vec<Arc<Index>>> {
-        if expression.split(',').any(|e| e == "_all" || !e.starts_with('-') && e.contains('*')) || expression.split(',').all(str::is_empty) { return Err(EsError::bad("Wildcard expressions or all indices are not allowed")) }
+        if self.cluster().is("action.destructive_requires_name", true) && expression.split(',').any(|e| e == "_all" || !e.starts_with('-') && e.contains('*')) || expression.split(',').all(str::is_empty) { return Err(EsError::bad("Wildcard expressions or all indices are not allowed")) }
         let (names, o) = (self.names(), Options::new(p)?.closed_ok());
         let kept: Vec<&str> = expression.split(',').filter(|e| aliases || !o.ignore || !names.is_alias(e)).collect();
         if !aliases && let Some(a) = kept.iter().find(|e| names.is_alias(e)) { who.to(a, Need::Manage)?; return Err(is_alias(a)) }
@@ -238,7 +242,7 @@ impl Engine {
         if need_alias { let mut e = EsError::no_index(name); e.reason = format!("no such index [{name}] and [require_alias] request flag is [true] and [{name}] is not an alias"); return Err(e) }
         let ix = match names.indexes.get(name) {
             Some(ix) => ix.clone(),
-            None if create => { who.to(name, Need::Create)?; self.create(who, name, None).or_else(|e| if e.kind == "resource_already_exists_exception" { self.names().indexes.get(name).cloned().ok_or(e) } else { Err(e) })? }
+            None if create => { who.to(name, Need::Create)?; self.cluster().may_make(name)?; self.create(who, name, None).or_else(|e| if e.kind == "resource_already_exists_exception" { self.names().indexes.get(name).cloned().ok_or(e) } else { Err(e) })? }
             None => return Err(EsError::no_index(name)),
         };
         Ok(Target { ix, alias: name.into(), routing: None })
@@ -297,7 +301,7 @@ impl Engine {
         for (a, alias) in &made.aliases { check_alias_name(a)?; names.add(a, name, alias.clone())? }
         names.check()?;
         let ready = |ix: &Arc<Index>| -> Res<()> { for (a, alias) in &made.aliases { alias.check(a, ix)? } self.save_aliases(&names, &[]) };
-        let index = Arc::new(Index::create(&self.root, name, &self.new_id(), mapping, if made.aliases.is_empty() { None } else { Some(&ready) })?);
+        let index = Arc::new(Index::create(&self.root, name, &self.new_uuid(), mapping, if made.aliases.is_empty() { None } else { Some(&ready) })?);
         names.indexes.insert(name.into(), index.clone());
         self.swap(names, &[])?;
         Ok(index)
@@ -319,7 +323,7 @@ impl Engine {
             ("GET" | "HEAD", _) => {
                 p.check(path, &["local"])?;
                 let may = |n: &str| who.to(n, Need::Metadata);
-                let of = self.reach(index.unwrap_or("_all"), Options::new(p)?.with_closed(p), &may)?;
+                let of = self.reach(index.unwrap_or("_all"), Options::new(p)?.with_closed(p).with_hidden(p), &may)?;
                 let (names, wanted) = (self.names(), name.filter(|n| *n != "_all"));
                 let parts: Vec<&str> = wanted.unwrap_or_default().split(',').filter(|n| !n.is_empty()).collect();
                 let is_wanted = |n: &str| wanted.is_none() || parts.iter().fold(false, |yes, p| match p.strip_prefix('-') { Some(out) => yes && !glob(out, n), None => yes || *p == "_all" || glob(p, n) });
@@ -447,16 +451,19 @@ impl Engine {
     }
 
     pub(super) fn cat_aliases(&self, who: &Access, name: Option<&str>, p: &Params, path: &str) -> Res<Response> {
+        const COLUMNS: [Column; 6] = [Column("alias", "a", "alias name", false, false), Column("index", "i,idx", "index alias points to", false, false), Column("filter", "f,fi", "filter", false, false), Column("routing.index", "ri,routingIndex", "index routing", false, false), Column("routing.search", "rs,routingSearch", "search routing", false, false), Column("is_write_index", "w,isWriteIndex", "write index", false, false)];
+        // Hidden ones are only there when they're named.
+        let hidden = p.get("expand_wildcards").is_none_or(|e| e.split(',').any(|e| ["hidden", "all"].contains(&e)));
         let names = self.names();
         let is_wanted = |n: &str| name.is_none_or(|l| l.split(',').fold(false, |yes, p| match p.strip_prefix('-') { Some(out) => yes && !glob(out, n), None => yes || p == "_all" || glob(p, n) }));
         let mut rows = vec![];
-        for (alias, of) in names.aliases.iter().filter(|(n, _)| is_wanted(n)) {
+        for (alias, of) in names.aliases.iter().filter(|(n, _)| is_wanted(n) && (hidden || !names.hidden(n))) {
             for (index, a) in of.iter().filter(|(i, _)| self.shows(who, i, alias)) {
                 let or = |v: Option<String>| v.unwrap_or("-".into());
-                rows.push([("alias", alias.clone()), ("index", index.clone()), ("filter", if a.filter.is_some() { "*" } else { "-" }.into()), ("routing.index", or(a.index_routing.clone())), ("routing.search", or(a.search_routing.clone())), ("is_write_index", or(a.write.map(|w| w.to_string())))].into_iter().map(|(k, v)| (k.to_string(), json!(v))).collect());
+                rows.push([alias.clone(), index.clone(), if a.filter.is_some() { "*" } else { "-" }.into(), or(a.index_routing.clone()), or(a.search_routing.clone()), or(a.write.map(|w| w.to_string()))].map(Cell::Text).to_vec());
             }
         }
-        table(rows, p, path)
+        Table { columns: &COLUMNS, rows }.answer(p, path, &[])
     }
 }
 

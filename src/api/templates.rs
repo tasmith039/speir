@@ -5,8 +5,8 @@ use crate::index::write_atomically;
 use crate::search::glob;
 
 /// As they were sent, with the settings by their full names.
-#[derive(Default)]
-pub struct Templates { indexes: BTreeMap<String, Value>, components: BTreeMap<String, Value> }
+#[derive(Clone, Default)]
+pub struct Templates { indexes: BTreeMap<String, Value>, components: BTreeMap<String, Value>, /** Those of `_template`, which count when none of the others fits. */ old: BTreeMap<String, Value> }
 /// What an index is created with.
 pub struct Made { pub mappings: Value, pub settings: Value, pub aliases: BTreeMap<String, Alias> }
 
@@ -38,9 +38,9 @@ impl Templates {
         let saved: Value = if path.exists() { crate::json::own(&std::fs::read(&path)?).map_err(|e| EsError::internal(format!("[_templates.json] can't be read: {e}")))? } else { json!({}) };
         if saved["format"].as_u64().is_some_and(|f| f > 1) { return Err(EsError::internal("[_templates.json] was written by a newer version of Speir")) }
         let map = |k: &str| saved[k].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
-        Ok(Templates { indexes: map("index_templates"), components: map("component_templates") })
+        Ok(Templates { indexes: map("index_templates"), components: map("component_templates"), old: map("templates") })
     }
-    fn save(&self, root: &std::path::Path) -> Res<()> { Ok(write_atomically(&root.join("_templates.json"), &serde_json::to_vec(&json!({"format": 1, "index_templates": self.indexes, "component_templates": self.components})).map_err(EsError::internal)?)?) }
+    fn save(&self, root: &std::path::Path) -> Res<()> { Ok(write_atomically(&root.join("_templates.json"), &serde_json::to_vec(&json!({"format": 1, "index_templates": self.indexes, "component_templates": self.components, "templates": self.old})).map_err(EsError::internal)?)?) }
 
     /// The templates for an index with this name, and the one that counts first.
     fn matching(&self, name: &str) -> Vec<(&String, &Value)> {
@@ -59,10 +59,36 @@ impl Templates {
         }
         Ok(made)
     }
+    /// All of the old templates that fit count, those with the highest [order] first.
+    fn made_the_old_way(&self, name: &str, asked: &Value) -> Res<Made> {
+        let mut found: Vec<&Value> = self.old.values().filter(|t| texts_of(&t["index_patterns"]).any(|p| glob(p, name))).collect();
+        found.sort_by_key(|t| -t["order"].as_i64().unwrap_or(0));
+        let mut made = Made { mappings: asked.get("mappings").filter(|m| !m.is_null()).cloned().unwrap_or(json!({})), settings: json!({}), aliases: aliases(asked.get("aliases"))? };
+        for t in &found {
+            under(&mut made.mappings, &t["mappings"]);
+            for (n, a) in aliases(t.get("aliases"))? { made.aliases.entry(n).or_insert(a); }
+        }
+        for s in found.iter().rev().map(|t| t.get("settings")).chain([asked.get("settings")]) { crate::mapping::settings_over(&mut made.settings, s)? }
+        Ok(made)
+    }
     pub fn made(&self, name: &str, asked: &Value, auto: bool) -> Res<Made> {
-        let Some((_, t)) = self.matching(name).into_iter().next() else { return Ok(Made { mappings: asked.get("mappings").cloned().unwrap_or(json!({})), settings: asked.get("settings").cloned().unwrap_or(json!({})), aliases: aliases(asked.get("aliases"))? }) };
+        let Some((_, t)) = self.matching(name).into_iter().next() else { return if self.old.is_empty() { Ok(Made { mappings: asked.get("mappings").cloned().unwrap_or(json!({})), settings: asked.get("settings").cloned().unwrap_or(json!({})), aliases: aliases(asked.get("aliases"))? }) } else { self.made_the_old_way(name, asked) } };
         if auto && t["allow_auto_create"] == false { return Err(EsError::no_index(&format!("composable template [{}] forbids index auto creation", texts_of(&t["index_patterns"]).collect::<Vec<_>>().join(", ")))) }
         self.composed(t, asked)
+    }
+}
+
+/// Add what isn't there yet, also in the objects that are there.
+fn under(into: &mut Value, add: &Value) {
+    fn named(l: &[Value]) -> bool { l.iter().all(|v| v.as_object().is_some_and(|o| o.len() == 1)) }
+    match (into, add) {
+        (Value::Object(a), Value::Object(b)) => for (k, v) in b { match a.get_mut(k) { Some(have) => under(have, v), None => { a.insert(k.clone(), v.clone()); } } },
+        (Value::Array(a), Value::Array(b)) if named(a) && named(b) => for v in b {
+            let key = v.as_object().and_then(|o| o.keys().next()).expect("it has one");
+            match a.iter_mut().find(|x| x.get(key).is_some()) { Some(have) => under(have, v), None => a.push(v.clone()) }
+        },
+        (Value::Array(a), Value::Array(b)) => { let mut all = b.clone(); for v in std::mem::take(a) { if !all.contains(&v) { all.push(v) } } *a = all }
+        _ => {}
     }
 }
 
@@ -136,7 +162,7 @@ impl Engine {
                 check_template_name(name)?;
                 let _one_at_a_time = self.creating.lock().unwrap();
                 let now = chrono::Utc::now().timestamp_millis();
-                let mut all = { let t = self.templates.read().unwrap(); Templates { indexes: t.indexes.clone(), components: t.components.clone() } };
+                let mut all = self.templates.read().unwrap().clone();
                 let before = if index { all.indexes.get(*name) } else { all.components.get(*name) }.cloned();
                 if before.is_some() && p.flag("create")? { return Err(EsError::bad(format!("{} [{name}] already exists", kind.says))) }
                 let mut t = self.checked(&kind, &all, name, &body)?;
@@ -154,7 +180,7 @@ impl Engine {
             ("DELETE", [names]) => {
                 p.check(path, &[])?;
                 let _one_at_a_time = self.creating.lock().unwrap();
-                let mut all = { let t = self.templates.read().unwrap(); Templates { indexes: t.indexes.clone(), components: t.components.clone() } };
+                let mut all = self.templates.read().unwrap().clone();
                 let mut gone: Vec<String> = vec![];
                 let mut lost: Vec<&str> = vec![];
                 for n in names.split(',') {
@@ -175,6 +201,76 @@ impl Engine {
             }
             _ => Err(EsError::unsupported(format!("{m} {path}"))),
         }
+    }
+
+    /// `_template`: the templates that Elasticsearch had before.
+    pub(super) fn old_template(&self, m: &str, name: Option<&str>, r: &Request, p: &Params, path: &str) -> Res<Response> {
+        r.who.everything("use templates")?;
+        match (m, name) {
+            ("GET" | "HEAD", _) => {
+                p.check(path, &["flat_settings", "local"])?;
+                let shape = if p.flag("flat_settings")? { flat } else { nested };
+                let all = self.templates.read().unwrap();
+                let found: Map<String, Value> = all.old.iter().filter(|(n, _)| name.is_none_or(|l| l.split(',').any(|p| glob(p, n)))).map(|(n, t)| { let mut t = t.clone(); t["settings"] = shape(&t["settings"]); (n.clone(), t) }).collect();
+                Response::with(if found.is_empty() && name.is_some() { 404 } else { 200 }, json!(found))
+            }
+            ("PUT" | "POST", Some(name)) => {
+                p.check(path, &["create", "order", "cause"])?;
+                let body = need_body(&r.body)?;
+                let o = body.as_object().ok_or_else(|| EsError::parse("the template must be a JSON object"))?;
+                if let Some(k) = o.keys().find(|k| !["index_patterns", "order", "version", "settings", "mappings", "aliases"].contains(&k.as_str())) { return Err(EsError::parse(format!("unknown key [{k}] in the template "))) }
+                let patterns = match o.get("index_patterns") { Some(Value::String(s)) => vec![json!(s)], Some(Value::Array(a)) if a.iter().all(Value::is_string) => a.clone(), None | Some(Value::Null) => vec![], Some(_) => return Err(EsError::bad("Malformed [index_patterns] value, should be a string or a list of strings")) };
+                if patterns.is_empty() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: index patterns are missing;")) }
+                check_template_name(name)?;
+                for p in patterns.iter().filter_map(Value::as_str) {
+                    let wrong = if p.contains(' ') { "must not contain a space" } else if p.contains(',') { "must not contain a ','" } else if p.contains('#') { "must not contain a '#'" } else if p.starts_with('_') { "must not start with '_'" } else if p.chars().any(|c| "\"\\<|>/?".contains(c)) { "must not contain the following characters ['\\','/','\"','<','>','|',' ',',','?']" } else { continue };
+                    return Err(EsError::new(400, "invalid_index_template_exception", format!("index_template [{name}] invalid, cause [index_patterns [{p}] {wrong}]")))
+                }
+                let number = |k: &str| o.get(k).filter(|v| !v.is_null()).map(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| EsError::bad(format!("Malformed [{k}] value, should be an integer")))).transpose();
+                let mut t = json!({"order": p.get("order").and_then(|o| o.parse().ok()).map_or_else(|| number("order"), |n| Ok(Some(n)))?.unwrap_or(0)});
+                if let Some(v) = number("version")? { t["version"] = json!(v) }
+                let all_aliases = aliases(o.get("aliases"))?;
+                if let Some(a) = all_aliases.keys().find(|a| a.contains(['{', '}'])) { return Err(EsError::unsupported(format!("[{{index}}] in the name of an alias in a template ([{a}])"))) }
+                t["index_patterns"] = json!(patterns);
+                t["settings"] = crate::mapping::normalise_settings(o.get("settings"))?;
+                t["mappings"] = o.get("mappings").filter(|m| !m.is_null()).cloned().unwrap_or(json!({}));
+                if !t["mappings"].is_object() { return Err(EsError::parse("[mappings] must be an object")) }
+                t["aliases"] = all_aliases.iter().map(|(n, a)| (n.clone(), a.show())).collect::<Map<_, _>>().into();
+                Mapping::create(Some(&t["mappings"]), Some(&t["settings"]))?;
+                let _one_at_a_time = self.creating.lock().unwrap();
+                let mut all = self.templates.read().unwrap().clone();
+                if all.old.contains_key(name) && p.flag("create")? { return Err(EsError::bad(format!("index_template [{name}] already exists"))) }
+                all.old.insert(name.into(), t);
+                all.save(&self.root)?;
+                *self.templates.write().unwrap() = all;
+                Response::ok(json!({"acknowledged": true}))
+            }
+            ("DELETE", Some(name)) => {
+                p.check(path, &[])?;
+                let _one_at_a_time = self.creating.lock().unwrap();
+                let mut all = self.templates.read().unwrap().clone();
+                let before = all.old.len();
+                all.old.retain(|n, _| !glob(name, n));
+                if all.old.len() == before && name != "*" { return Err(EsError::new(404, "index_template_missing_exception", format!("index_template [{name}] missing"))) }
+                all.save(&self.root)?;
+                *self.templates.write().unwrap() = all;
+                Response::ok(json!({"acknowledged": true}))
+            }
+            _ => Err(EsError::unsupported(format!("{m} {path}"))),
+        }
+    }
+    pub(super) fn cat_templates(&self, who: &Access, name: Option<&str>, p: &Params, path: &str) -> Res<Response> {
+        use super::cluster::{Cell, Column, Table};
+        const COLUMNS: [Column; 5] = [Column("name", "n", "template name", false, false), Column("index_patterns", "t", "template index patterns", false, false), Column("order", "o,p", "template application order/priority number", false, false), Column("version", "v", "version", false, false), Column("composed_of", "c", "component templates comprising index template", false, false)];
+        who.everything("use templates")?;
+        if name.is_some_and(|n| n.contains(',')) { return Err(EsError::bad("template name may not contain ','")) }
+        let all = self.templates.read().unwrap();
+        let list = |v: &Value| Cell::Text(format!("[{}]", texts_of(v).collect::<Vec<_>>().join(", ")));
+        let number = |v: &Value| v.as_i64().map_or(Cell::None, Cell::Number);
+        let row = |n: &String, t: &Value, order: &str, parts: Cell| vec![n.clone().into(), list(&t["index_patterns"]), Cell::Number(t[order].as_i64().unwrap_or(0)), number(&t["version"]), parts];
+        let wanted = |n: &str| name.is_none_or(|p| glob(p, n));
+        let rows = all.old.iter().filter(|(n, _)| wanted(n)).map(|(n, t)| row(n, t, "order", "".into())).chain(all.indexes.iter().filter(|(n, _)| wanted(n)).map(|(n, t)| row(n, t, "priority", list(&t["composed_of"])))).collect();
+        Table { columns: &COLUMNS, rows }.answer(p, path, &[])
     }
 
     /// A template as it's kept, if indexes could be created with it.

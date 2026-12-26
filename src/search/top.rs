@@ -11,7 +11,6 @@ struct Asking { failed: crate::score::Failed, weight: Box<dyn Weight>, found: Ve
 impl Asking { fn check(&self) -> Res<()> { self.failed.check() } }
 
 /// How many hits each bucket can have, together with those that are skipped.
-const MOST: usize = 100;
 /// The bits of a hit's place that say which object of the record it is.
 const OBJECT: u32 = 24;
 
@@ -112,7 +111,8 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
     let yes = |k: &str| o.get(k).is_some_and(|v| v == true);
     let (from, size) = (number("from", 0)?, number("size", 3)?);
     let limit = from.saturating_add(size);
-    if limit > MOST { return Err(EsError::bad(format!("Top hits result window is too large, the top hits aggregator [{name}]'s from + size must be less than or equal to: [{MOST}] but was [{limit}]. This limit can be set by changing the [index.max_inner_result_window] index level setting."))) }
+    let most = of.first().map_or(100, |c| c.at.mapping.limit("max_inner_result_window"));
+    if limit > most { return Err(EsError::bad(format!("Top hits result window is too large, the top hits aggregator [{name}]'s from + size must be less than or equal to: [{most}] but was [{limit}]. This limit can be set by changing the [index.max_inner_result_window] index level setting."))) }
     let path = level.path();
     if let Some(p) = path {
         if yes("seq_no_primary_term") { return Err(EsError::bad("nested documents are not assigned sequence numbers")) }

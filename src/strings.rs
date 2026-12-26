@@ -424,6 +424,7 @@ impl Classic<'_, '_> {
                     Token::Prefix(s) => { let s = self.plain(&s)?; self.ctx.leaf(|| self.each(field, |c, h, f| c.start_in(h, f, &s)))? }
                     Token::Regexp(s) => self.ctx.leaf(|| self.each(field, |c, h, fields| {
                         let mut out = vec![];
+                        c.short(&s, "regex", "[query_string]")?;
                         for (f, b) in fields { out.push(boosted(c.part(|| lenient(c.like(f, "regexp", &s, false), h.lenient))?, *b)) }
                         Ok(first_or(out, h.tie))
                     }))?,

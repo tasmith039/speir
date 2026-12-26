@@ -202,7 +202,7 @@ impl Agg<'_> {
         let mut first = First::new(size, |a: &(u64, One), b: &(u64, One)| b.cmp(a));
         each_counted(&[Part { cols: &cols, docs: self.docs, counts: true }], Family::Int, Often::Once, &mut |one, n| { if matches!(one, One::Int(c) if cells.wants(*c)) { first.add((n, one.clone())) } Ok(()) })?;
         let all = first.done();
-        if self.subs.is_none() || all.len() > MAX_BUCKETS { self.over.count_buckets(all.len())? }
+        if self.subs.is_none() || all.len() > most_buckets() { self.over.count_buckets(all.len())? }
         let groups = if self.subs.is_some() { self.having_each(&w, &cols, &all.iter().map(|a| &a.1).collect::<Vec<_>>(), Family::Int)? } else { vec![] };
         let buckets = all.iter().enumerate().map(|(i, (n, k))| {
             let key = match k { One::Int(c) => cells.name(*c), _ => String::new() };

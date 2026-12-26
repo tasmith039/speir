@@ -32,7 +32,7 @@ mod values;
 mod worked;
 
 /// In a whole answer, with those inside others. Without a limit one request could use up all the memory.
-const MAX_BUCKETS: usize = 65_536;
+fn most_buckets() -> usize { crate::api::cluster::MOST_BUCKETS.load(std::sync::atomic::Ordering::Relaxed) }
 const METRICS: [&str; 20] = ["geo_bounds", "geo_centroid", "avg", "min", "max", "sum", "stats", "value_count", "cardinality", "extended_stats", "percentiles", "percentile_ranks", "median_absolute_deviation", "boxplot", "weighted_avg", "string_stats", "top_metrics", "top_hits", "matrix_stats", "rate"];
 
 /// Which of an index's columns: its slot, and the nested field whose objects it's read for.
@@ -74,7 +74,8 @@ impl<'a> Over<'a> {
     fn having(&self, docs: &Matches) -> Vec<bool> { self.spans.iter().map(|s| docs[s.clone()].iter().any(|d| d.len() > 0)).collect() }
     fn count_buckets(&self, more: usize) -> Res<()> {
         self.buckets.set(self.buckets.get() + more);
-        if self.buckets.get() > MAX_BUCKETS { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}]."))) }
+        let most = most_buckets();
+        if self.buckets.get() > most { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{most}]. This limit can be set by changing the [search.max_buckets] cluster level setting."))) }
         Ok(())
     }
     /// Every record that whoever asks may see, whatever the query is. `filtered` is for only those that an alias stands for.

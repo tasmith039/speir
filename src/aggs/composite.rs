@@ -197,7 +197,7 @@ impl Agg<'_> {
         let list = self.body.get("sources").and_then(|s| s.as_array().cloned().or_else(|| s.as_object().map(|o| o.iter().map(|(k, v)| json!({k: v})).collect()))).ok_or_else(|| EsError::bad("Required [sources]"))?;
         if list.is_empty() { return Err(EsError::parse("Composite [sources] cannot be null or empty")) }
         let size = self.whole_number("size", 1)?.unwrap_or(10);
-        if size > MAX_BUCKETS { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{MAX_BUCKETS}] but was [{size}]."))) }
+        if size > most_buckets() { return Err(EsError::new(400, "too_many_buckets_exception", format!("Trying to create too many buckets. Must be less than or equal to: [{}] but was [{size}]. This limit can be set by changing the [search.max_buckets] cluster level setting.", most_buckets()))) }
         let sources: Vec<Source> = list.iter().map(|s| self.source(s)).collect::<Res<_>>()?;
         for (i, s) in sources.iter().enumerate() { if sources[..i].iter().any(|o| o.name == s.name) { return Err(EsError::parse(format!("Composite source names must be unique, found duplicates: [{}]", s.name))) } }
         let after = match self.body.get("after").filter(|a| !a.is_null()) {
