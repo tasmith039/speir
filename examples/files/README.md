@@ -81,6 +81,8 @@ Without Docker, `node demo.ts demo` makes the files, `READ_ONLY=1 DEMO_PASSWORDS
 
 Every file can belong to a project. Its id is in the address, so `/?project=P-1002` shows only that one: its files, its counts, and a search that finds nothing else. What you add there belongs to it. Without a project in the address you see everything, and a search for a project's number, name, client or city finds the project itself too.
 
+The search, and what's picked under *Type*, *Has*, *Year*, *Size* and *Person*, are in the address as well, such as `/?q=roof&type=msg&type=eml&year=2026`. So you can send somebody a link to what you found.
+
 To give a folder's files their projects, make a folder for each, named by its id, and list them in `.projects.json` next to those:
 
 ```json

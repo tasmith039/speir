@@ -120,6 +120,28 @@ const namesOf = (list) => list.map((p) => p.name).join(', ');
 const nameOf = (r) => (['mail', 'event', 'contact'].includes(r.kind) && r.title) || r.file;
 /** What's picked next to the results, such as `type=msg`. */
 const chosen = new URLSearchParams();
+/** It's in the address too, with the search, as in /?q=roof&type=msg&year=2026. So it can be sent to somebody, and is still there after a reload. */
+const FACETS = ['type', 'has', 'year', 'size', 'person'];
+const inAddress = () => [...new URLSearchParams(location.search)].filter(([name]) => FACETS.includes(name));
+function readAddress() {
+  clearTimeout(noting); // What was typed last belongs to the address before this one.
+  $('q').value = new URLSearchParams(location.search).get('q') ?? '';
+  for (const name of [...chosen.keys()]) chosen.delete(name);
+  for (const [name, value] of inAddress()) if (!chosen.has(name, value)) chosen.append(name, value);
+}
+let noting;
+/** Typing changes the address it's in, or the way back would go through every letter. */
+function noteText() {
+  clearTimeout(noting);
+  const address = pageAt({ as: asWhom(), project: inProject(), q: $('q').value.trim() && $('q').value }, inAddress()) + location.hash;
+  if (address !== addressOf() + location.hash) history.replaceState(null, '', address);
+}
+/** After something was picked or taken back. The way back is the browser's own button. */
+function pick() {
+  noteText();
+  history.pushState(null, '', pageAt({ as: asWhom(), project: inProject(), q: new URLSearchParams(location.search).get('q') }, chosen) + location.hash);
+  search();
+}
 /** The project in the address, such as /?project=P-1002. Then there's nothing but its files. */
 const inProject = () => new URLSearchParams(location.search).get('project') || undefined;
 /** Who somebody sees the files as, such as /?as=peter. Only a demo has people to pick from. */
@@ -128,7 +150,7 @@ let people = [];
 /** Where the server has something, for that person. */
 const at = (path) => (asWhom() === undefined ? path : `/as/${encodeURIComponent(asWhom())}${path}`);
 /** The address of a page here. */
-const pageAt = (what) => { const query = new URLSearchParams(Object.entries(what).filter(([, value]) => value)); return query.size ? `/?${query}` : '/'; };
+const pageAt = (what, picked = []) => { const query = new URLSearchParams([...Object.entries(what).filter(([, value]) => value), ...picked]); return query.size ? `/?${query}` : '/'; };
 let names = {}; // What the projects are called, by their id.
 const unfolded = new Set(); // The facets that show all their values.
 const NAMES = { small: 'Under 10 kB', medium: '10 to 100 kB', large: '100 kB to 1 MB', huge: 'Over 1 MB', attachments: 'Attachments', password: 'A password', macros: 'Macros', file: 'A file' };
@@ -153,7 +175,7 @@ function narrow(facets, total) {
     if (!all.length || (all.length === 1 && !mine.length && name !== 'has')) return [];
     const shown = unfolded.has(name) || all.length <= several + 1 ? all : all.filter(({ value }, i) => i < several || mine.includes(value));
     const rows = shown.map(({ value, count }) => {
-      const b = make('button', { onclick: () => { if (name === 'project') return visit(value); if (chosen.has(name, value)) chosen.delete(name, value); else chosen.append(name, value); search(); } },
+      const b = make('button', { onclick: () => { if (name === 'project') return visit(value); if (chosen.has(name, value)) chosen.delete(name, value); else chosen.append(name, value); pick(); } },
         make('span', {}, name === 'type' ? typeOf(value) : name === 'project' ? names[value]?.name ?? value : NAMES[value] ?? value), make('span', {}, count === undefined ? '' : count.toLocaleString()));
       b.dataset.choice = `${name}=${value}`;
       b.setAttribute('aria-pressed', mine.includes(value));
@@ -162,7 +184,7 @@ function narrow(facets, total) {
     if (all.length > several + 1) rows.push(make('button', { className: 'more', onclick: () => { unfolded.delete(name) || unfolded.add(name); narrow(facets, total); } }, unfolded.has(name) ? 'Fewer' : `${all.length - shown.length} more`));
     return [make('h2', {}, label), ...rows];
   }));
-  if (chosen.size) $('facets').prepend(make('button', { className: 'more', onclick: () => { for (const name of [...chosen.keys()]) chosen.delete(name); search(); } }, 'Show everything again'));
+  if (chosen.size) $('facets').prepend(make('button', { className: 'more', onclick: () => { for (const name of [...chosen.keys()]) chosen.delete(name); pick(); } }, 'Show everything again'));
   $('narrow').textContent = chosen.size ? `Narrow down (${chosen.size})` : 'Narrow down';
 }
 
@@ -175,13 +197,14 @@ const tried = {
 
 /** Goes to a project, or to all of them. The way back is the browser's own button. */
 function visit(project) {
+  noteText();
   history.pushState(null, '', pageAt({ as: asWhom(), project }));
-  $('q').value = '';
   arrive();
 }
 /** The same search as somebody else, to see what's different. */
 function become(as) {
-  history.pushState(null, '', pageAt({ as, project: inProject() }));
+  noteText();
+  history.pushState(null, '', pageAt({ as, project: inProject(), q: new URLSearchParams(location.search).get('q') }));
   arrive();
 }
 function introduce() {
@@ -199,7 +222,7 @@ let where = whereNow();
 function arrive() {
   where = whereNow();
   introduce();
-  for (const name of [...chosen.keys()]) chosen.delete(name);
+  readAddress();
   current = last = undefined;
   $('about').hidden = true;
   view();
@@ -461,7 +484,7 @@ async function add(all) {
     const [what, body] = typeof one === 'string' ? [{ link: one }] : [{ name: one.name, date: one.lastModified }, one];
     try { last = (await ask('/files?' + new URLSearchParams({ ...what, ...(inProject() && { project: inProject() }) }), { method: 'POST', body })).id; } catch (e) { wrong.push(`${what.name ?? what.link}: ${e.message}`); }
   }
-  if (all.length === 1 && last) { $('q').value = ''; for (const name of [...chosen.keys()]) chosen.delete(name); }
+  if (all.length === 1 && last) { history.replaceState(null, '', pageAt({ as: asWhom(), project: inProject() }) + location.hash); readAddress(); }
   const hits = await search();
   const added = all.length === 1 && hits?.find((h) => h.id === last);
   if (added) open(added.id, added.record);
@@ -469,14 +492,20 @@ async function add(all) {
 }
 
 let typing;
-$('q').oninput = () => { if (location.hash) leave(); clearTimeout(typing); typing = setTimeout(search, 80); };
+$('q').oninput = () => { if (location.hash) leave(); clearTimeout(typing); typing = setTimeout(search, 80); clearTimeout(noting); noting = setTimeout(noteText, 400); };
 $('files').onchange = (e) => { add([...e.target.files]); e.target.value = ''; };
 $('narrow').onclick = () => $('narrow').setAttribute('aria-pressed', document.body.classList.toggle('narrowing'));
 $('how').onclick = () => { if ($('how').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'words'; };
 $('set').onclick = () => { if ($('set').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'settings'; };
 $('tried').onclick = () => { tried.forget(); how(); };
 window.onhashchange = how;
-window.onpopstate = () => { if (whereNow() === where) return; if (JSON.parse(where)[1] !== (inProject() ?? null)) $('q').value = ''; arrive(); };
+window.onpopstate = () => {
+  if (whereNow() !== where) return arrive();
+  // Only the search can be different, and the open file stays.
+  const before = String(new URLSearchParams(asked()));
+  readAddress();
+  if (String(new URLSearchParams(asked())) !== before) search();
+};
 $('as').onchange = () => become($('as').value);
 $('project').querySelector('button').onclick = () => visit();
 $('linked').onclick = () => { $('link').value = ''; $('ask').showModal(); };
@@ -491,8 +520,9 @@ fetch('/people').then((r) => r.json()).then((all) => {
   $('as').replaceChildren(make('option', { value: '' }, 'Somebody who may see everything'), ...people.map((p) => make('option', { value: p.id }, `${p.name}, ${about(p)}`)));
   introduce();
 }, () => {}); // Then there's nobody to pick.
+readAddress();
 // The files of demo.ts come with one that says what to try.
-search().then((hits) => { const first = !canChange && !inProject() && !current && !location.hash && hits?.find((h) => h.record.file === 'Welcome.md'); if (first) open(first.id, first.record); });
+search().then((hits) => { const first = !canChange && !location.search && !current && !location.hash && hits?.find((h) => h.record.file === 'Welcome.md'); if (first) open(first.id, first.record); });
 how();
 </script>
 </html>
