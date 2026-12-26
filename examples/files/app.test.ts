@@ -287,7 +287,7 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
   const demo = await start('app.ts', { ...env, READ_ONLY: '1', DEMO_PASSWORDS }, DEMO);
   const find = async (query: string) => await (await fetch(`${demo}/search?${query}`)).json() as any;
   const all = await find('q=');
-  assert.deepEqual([all.total, all.hits[0].record.made], [444, undefined]); // Newest first, and those are the files.
+  assert.deepEqual([all.total, all.hits[0].record.file, all.hits[1].record.made], [444, 'Welcome.md', undefined]); // Newest first, and those are the files.
   assert.equal((await find('q=&has=file')).total, 144);
   // The made-up ones are in English, also those from before files had a language.
   const [english, files] = [await find('q=&language=en'), await find('q=&language=en&has=file')];

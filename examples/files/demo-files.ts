@@ -41,7 +41,8 @@ type Files = Record<string, [day: string, data: string | Buffer]>;
 /** The files of each project, and the day each is from. No two have the same name. */
 export const FILES: Record<string, Files> = {
   'P-1000': {
-    'Welcome.md': ['2026-12-20', `# Welcome to the projects
+    // The list starts with the newest, and some meetings are in 2027. This one has to come before them.
+    'Welcome.md': ['2027-12-31', `# Welcome to the projects
 
 These are the files of a small building company that doesn't exist: mail, sheets, drawings, 3D parts and more, sorted by **project**. Pick a project on the left to see only its files. The address then says which one, such as \`/?project=P-1002\`, so you can send it to somebody.
 
