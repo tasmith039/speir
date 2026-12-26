@@ -92,7 +92,7 @@ test('a file can be added, found by a word in its name, looked at, saved and rem
 
   const page = await get(`/files/${id}/page`);
   assert.match(page.headers.get('content-security-policy')!, /^sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:$/);
-  assert.match(await page.text(), /&lt;b&gt;forty/);
+  assert.match(await page.text(), /<!--email_off--><main>.*&lt;b&gt;forty.*<\/main><!--\/email_off-->$/s);
   const original = await get(`/files/${id}/original/x.docx`);
   assert.deepEqual([original.headers.get('content-type'), original.headers.get('content-disposition'), original.headers.get('x-content-type-options')], ['application/octet-stream', 'attachment; filename*=UTF-8\'\'Roof-plan_2026.docx', 'nosniff']);
   assert.ok(Buffer.from(await original.arrayBuffer()).equals(file));

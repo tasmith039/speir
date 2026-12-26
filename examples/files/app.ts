@@ -104,9 +104,10 @@ const framed = (pictures = false) => ({
   'content-security-policy': `sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:${pictures ? ' https: http:' : ''}`,
   'referrer-policy': 'no-referrer',
 });
+/** Cloudflare replaces email addresses in web pages with "[email protected]", and needs a script to show them again. The comments around it all tell it not to. */
 function pageOf(record: Pick<Saved, 'html' | 'text' | 'kind'>): string {
   const text = record.text.slice(0, 1_000_000);
-  return `<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body class="${record.kind}"><main>${record.html ?? `<pre>${escape(text)}</pre>${text.length < record.text.length ? '<p>There is more of it, which is searched but not shown here.</p>' : ''}`}</main>`;
+  return `<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body class="${record.kind}"><!--email_off--><main>${record.html ?? `<pre>${escape(text)}</pre>${text.length < record.text.length ? '<p>There is more of it, which is searched but not shown here.</p>' : ''}`}</main><!--/email_off-->`;
 }
 const STYLE = `body { font: 15px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fff; margin: 16px; overflow-wrap: anywhere } img { max-width: 100%; height: auto }
 pre { font: inherit; white-space: pre-wrap } .text pre, pre code { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace }

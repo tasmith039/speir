@@ -35,7 +35,9 @@ await books.search({ text: 'drakness', where: { year: { gte: 1960 } }, sort: '-y
 
 ## Examples
 
-New to search? [The demo of examples/files](examples/files#show-it-to-others) has three animations of half a minute each: how words are found, what comes first, and finding by meaning.
+**[Try the demo](https://speir-demo.tsmith.workers.dev)**: search 3 million made-up records of a small building company, and look at its files in the browser. It's [examples/files](examples/files), and nobody can change anything in it.
+
+New to search? The demo has three animations of half a minute each: [how words are found](https://speir-demo.tsmith.workers.dev/#words), [what comes first](https://speir-demo.tsmith.workers.dev/#ranking), and [finding by meaning](https://speir-demo.tsmith.workers.dev/#vectors).
 
 `examples/run.py` loads 22 products and runs ten searches on them, from simple to complex. Each one is a file you can also send with `curl`. The times are from 5 million generated records with 256 MB of memory.
 

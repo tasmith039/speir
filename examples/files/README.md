@@ -1,6 +1,6 @@
 # Files
 
-Drop files on a page, or give it links to them. Search what's in them, and look at them in the browser without the programs they were made with.
+Drop files on a page, or give it links to them. Search what's in them, and look at them in the browser without the programs they were made with. [Try it](https://speir-demo.tsmith.workers.dev) with the files of a made-up company.
 
 ```bash
 docker compose up --build    # then open http://localhost:3000
@@ -63,7 +63,7 @@ For LibreOffice, run `docker run -p 127.0.0.1:3001:3000 gotenberg/gotenberg:8.40
 
 ## Show it to others
 
-`demo.yml` starts it with 139 files of a small building company that doesn't exist. They belong to eight projects, such as a library, a lighthouse and a footbridge, and there are about five of each type: mail, sheets, slides, floor plans, a telescope in 3D, some with a password or macros, and Word, Excel and PowerPoint files from before 2007. Nobody can add or remove any, so you can put it on the internet:
+[The demo](https://speir-demo.tsmith.workers.dev) is this example with 3 million made-up records. To run one of your own, `demo.yml` starts it with 139 files of a small building company that doesn't exist. They belong to eight projects, such as a library, a lighthouse and a footbridge, and there are about five of each type: mail, sheets, slides, floor plans, a telescope in 3D, some with a password or macros, and Word, Excel and PowerPoint files from before 2007. Nobody can add or remove any, so you can put it on the internet:
 
 ```bash
 docker compose -f compose.yml -f demo.yml up --build
