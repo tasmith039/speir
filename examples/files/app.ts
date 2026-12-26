@@ -194,8 +194,8 @@ const unlocked = new Unlocked(Number(UNLOCKED_MINUTES));
 /** What's in a file with a password, for whoever knows that. Neither of them is saved on disk or in Speir, or written in the log. */
 async function unlock(request: IncomingMessage, id: string, record: Saved) {
   if (!record.locked) throw new Problem('It has no password');
-  let password = '';
-  for await (const part of request.setEncoding('utf8')) if ((password += part).length > 1000) throw new Problem('That isn\'t the password');
+  const password = await textOf(request, 1000);
+  if (password === undefined) throw new Problem('That isn\'t the password');
   const data = record.link ? (await open(record.link)).data : await readFile(original(id));
   const { problem, html, text = '', kind = record.kind, pdf, macros } = await ask('unlock', { file: record.file, data: data.toString('base64'), password });
   if (problem) throw new Problem(problem);
@@ -327,10 +327,20 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   } else json(404, { error: 'There is nothing here' });
 }
 
+/**
+ * What was sent, or nothing if it's longer than this. The rest of it is read too, and thrown away: browsers send their next
+ * request on the same connection, and that one would wait behind it.
+ */
+async function textOf(request: IncomingMessage, most: number): Promise<string | undefined> {
+  let text = '';
+  for await (const part of request.setEncoding('utf8')) if (text.length <= most) text += part;
+  return text.length > most ? undefined : text;
+}
+
 /** Settings are small, so nobody needs to send more. */
 async function jsonOf(request: IncomingMessage): Promise<any> {
-  let body = '';
-  for await (const part of request.setEncoding('utf8')) if ((body += part).length > 200_000) throw new Wrong('That\'s too much');
+  const body = await textOf(request, 200_000);
+  if (body === undefined) throw new Wrong('That\'s too much');
   try { return Object(JSON.parse(body)); } catch { throw new Wrong('That isn\'t JSON'); }
 }
 

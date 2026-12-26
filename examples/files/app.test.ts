@@ -4,6 +4,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -531,6 +532,17 @@ test('settings that nobody can make are refused', async () => {
     const answer = await fetch(`${at}/search?q=x`, { method: 'POST', body });
     assert.deepEqual([answer.status, why.test(((await answer.json()) as any).error)], [400, true], body.slice(0, 30));
   }
+});
+
+test('a request that is refused for its length does not hold up the next one', { timeout: 20_000 }, async () => {
+  const connection = connect(Number(new URL(at).port), '127.0.0.1').setEncoding('utf8');
+  let got = '';
+  const until = async (what: RegExp) => { while (!what.test(got)) got += (await once(connection, 'data', { signal: AbortSignal.timeout(3000) }))[0]; };
+  connection.write(`POST /search?q=x HTTP/1.1\r\nhost: x\r\ncontent-length: 900000\r\n\r\n${'x'.repeat(900_000)}`);
+  await until(/That's too much/);
+  connection.write('GET /settings HTTP/1.1\r\nhost: x\r\n\r\n');
+  await until(/"canSave"/);
+  connection.destroy();
 });
 
 test('settings are saved for everybody by whoever has the password', async () => {
