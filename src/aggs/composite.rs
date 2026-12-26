@@ -122,13 +122,18 @@ impl Source<'_> {
         };
         Ok(code(1, v, self.desc))
     }
-    fn json(&self, p: &Place) -> Value {
-        match (&p.one, &self.shown) {
+    fn json(&self, p: &Place) -> Res<Value> {
+        // The next page starts from what's written here, so it has to say everything.
+        if let (Some(One::Int(n)), Some(Shown::Date(formats, zone))) = (&p.one, &self.shown) {
+            let text = Shown::Date(formats.clone(), zone.clone()).text(*n as f64);
+            if dates::parse_math_in(&text, formats, 0, false, zone.as_deref()).map_or(true, |d| d.ms != *n) { return Err(EsError::bad(format!("Format created output it couldn't parse for value [{n}] of [{}]. formatted value: [{text}]", self.name))) }
+        }
+        Ok(match (&p.one, &self.shown) {
             (None, _) => Value::Null,
             (Some(One::Int(n)), _) if let What::Tiles(cells) = &self.what => json!(cells.name(*n)),
             (Some(one), Some(s)) if !matches!(one, One::Text(_)) => match s { Shown::Bool => json!(one.as_f64() != 0.0), s => json!(s.text(one.as_f64())) },
             (Some(one), _) => one.json(self.family),
-        }
+        })
     }
     /// A value of [after], as in the answer that it's from.
     fn read(&self, v: &Value, agg: &str, at: usize) -> Res<Place> {
@@ -238,7 +243,7 @@ impl Agg<'_> {
         }
         let mut buckets = vec![];
         for (key, (n, docs)) in &all {
-            let key: Map<String, Value> = key.iter().zip(&sources).map(|(p, s)| (s.name.to_string(), s.json(p))).collect();
+            let key: Map<String, Value> = key.iter().zip(&sources).map(|(p, s)| Ok((s.name.to_string(), s.json(p)?))).collect::<Res<_>>()?;
             let name = key.values().map(|v| v.as_str().map_or_else(|| v.as_f64().map_or_else(|| v.to_string(), java_number), str::to_string)).collect::<Vec<_>>().join("|");
             let head = json!({"key": key});
             buckets.push((name, if keep { let mut b = self.bucket_of(head, docs)?; b["doc_count"] = json!(n); b } else { self.over.count_buckets(1)?; let mut b = head; b["doc_count"] = json!(n); b }));

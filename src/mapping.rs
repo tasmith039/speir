@@ -125,13 +125,15 @@ pub struct FieldDef {
 /// the keys of a `flattened` field.
 fn objects_of(path: &str) -> String { format!("_object:{path}") }
 fn count_of(nested: &str) -> String { format!("_objects:{nested}") }
+/// For a nested field inside another one: the number of the object that each of its objects is in.
+fn around_of(nested: &str) -> String { format!("_around:{nested}") }
 fn keys_of(path: &str) -> String { format!("_keys:{path}") }
 fn lengths_of(path: &str) -> String { format!("_lengths:{path}") }
 fn words_of(path: &str) -> String { format!("_words:{path}") }
 fn side_of(path: &str, n: usize) -> String { format!("_side{n}:{path}") }
 /// Stored with the names of a record's fields when it has this text field, but with no words in it, such as "".
 pub fn wordless(path: &str) -> String { format!("_wordless:{path}") }
-const OURS: [&str; 8] = ["_words:", "_object:", "_objects:", "_keys:", "_lengths:", "_wordless:", "_side0:", "_side1:"];
+const OURS: [&str; 9] = ["_around:", "_words:", "_object:", "_objects:", "_keys:", "_lengths:", "_wordless:", "_side0:", "_side1:"];
 
 impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
@@ -576,8 +578,8 @@ impl Mapping {
         };
         for kind in Kind::ALL.iter().map(|k| k.prefix()).chain([LENGTHS]) { m.pool.entry(kind).or_insert(0); }
         let full = m.merge(&meta["mappings"])?;
-        // The fourth has the texts of nested objects apart.
-        let old = format < 3 || format < 4 && m.fields.values().any(|f| f.nested.is_some() && f.kind() == Kind::Text);
+        // The fourth has the texts of nested objects apart, and counts the objects of nested fields without any fields.
+        let old = format < 3 || format < 4 && (m.fields.values().any(|f| f.nested.is_some() && f.kind() == Kind::Text) || m.nested_paths().iter().any(|n| meta["slots"].get(count_of(n)).is_none()));
         Ok((m, full || old))
     }
     pub fn save(&self) -> Value {
@@ -618,7 +620,15 @@ impl Mapping {
             if let (Type::Text { .. }, Some(_), Some(_)) = (&def.ty, &def.slot, &def.words) { def.words = Some(slot(words_of(&def.path), 'k')) }
             if let (Type::Flattened { .. }, Some(_)) = (&def.ty, &def.slot) { def.keyed = Some(slot(keys_of(&def.path), 'k')) }
             if def.slot.is_some() { def.sides = match &def.ty { Type::Text { .. } if def.nested.is_some() => vec!['i'], Type::Range(Span::Ip) => vec!['k'], Type::Range(_) => vec!['i'], Type::Shape { .. } => vec!['i', 'i'], Type::Vector(s) if s.has_decimals() => vec!['v'], _ => vec![] }.into_iter().enumerate().map(|(n, kind)| slot(side_of(&def.path, n), kind)).collect() }
-            if let Some(nested) = &def.nested { slot(objects_of(&def.path), 'i'); slot(count_of(nested), 'i'); }
+            if def.nested.is_some() { slot(objects_of(&def.path), 'i'); }
+        }
+        let (nested, most) = (nested_in(&merged), self.limit("mapping.nested_fields.limit"));
+        if nested.len() > most && nested.len() > self.nested_paths().len() { return Err(EsError::bad(format!("Limit of nested fields [{most}] has been exceeded"))) }
+        for path in &nested {
+            for name in std::iter::once(count_of(path)).chain(nested_around(&merged, path).map(|_| around_of(path))) {
+                let n = slots.values().filter(|s| s.starts_with('i')).count();
+                slots.entry(name).or_insert_with(|| format!("i{n}"));
+            }
         }
         for (alias, to) in &found.aliases {
             let bad = |why: String| Err(EsError::mapping(format!("Invalid [path] value [{to}] for field alias [{alias}]: {why}")));
@@ -626,7 +636,7 @@ impl Mapping {
             if METADATA.contains(&to.as_str()) { return Err(EsError::unsupported(format!("an alias of [{to}]"))) }
             if found.aliases.contains_key(to) { return bad("an alias cannot refer to another alias.".into()) }
             let Some(def) = found.fields.get(to) else { return bad("an alias must refer to an existing field in the mappings.".into()) };
-            if def.nested.as_ref().is_some_and(|n| !alias.starts_with(&format!("{n}."))) || def.nested.is_none() && alias.rmatch_indices('.').any(|(i, _)| is_nested(&merged, &alias[..i])) { return bad("an alias must have the same nested scope as its target.".into()) }
+            if def.nested.as_deref() != nested_around(&merged, alias) { return bad("an alias must have the same nested scope as its target.".into()) }
         }
         for def in found.fields.values() { for to in &def.copy_to { if found.aliases.contains_key(to) { return Err(EsError::mapping(format!("Cannot copy to a field alias [{to}]."))) } } }
         let made = runtime::fields(&merged["runtime"], (&self.json["runtime"], &self.made))?;
@@ -657,7 +667,6 @@ impl Mapping {
             if name.encode_utf16().count() > longest { return Err(EsError::mapping(format!("Field name [{name}] is longer than the limit of [{longest}] characters"))) }
             match def["type"].as_str() {
                 Some("nested") => {
-                    if nested.is_some() { return Err(EsError::mapping(format!("Speir doesn't support a nested field inside another, as [{full}] is"))) }
                     self.collect(def, &full, Some(&full), found)?;
                 }
                 None | Some("object") => if def["enabled"] != false { self.collect(def, &full, nested, found)? },
@@ -843,15 +852,21 @@ impl Mapping {
     }
     /// Whether a path is a `nested` field.
     pub fn is_nested(&self, path: &str) -> bool { is_nested(&self.json, path) }
-    pub fn nested_paths(&self) -> Vec<String> {
-        fn walk(node: &Value, path: &str, out: &mut Vec<String>) { for (k, v) in node["properties"].as_object().into_iter().flatten() { let full = if path.is_empty() { k.clone() } else { format!("{path}.{k}") }; if v["type"] == "nested" { out.push(full) } else { walk(v, &full, out) } } }
-        let mut out = vec![];
-        walk(&self.json, "", &mut out);
+    /// All `nested` fields, each before the ones in it.
+    pub fn nested_paths(&self) -> Vec<String> { nested_in(&self.json) }
+    /// The nested field that something is in, by its full name.
+    pub fn around<'p>(&self, path: &'p str) -> Option<&'p str> { nested_around(&self.json, path) }
+    /// The columns that lead from the objects of a nested field to the ones they're in, in a nested field around it.
+    pub fn way_up(&self, from: &str, to: &str) -> Vec<String> {
+        let (mut at, mut out) = (from, vec![]);
+        while at != to && let Some(next) = self.around(at) { out.extend(self.slots.get(&around_of(at)).cloned()); at = next }
         out
     }
+    /// The slot with the numbers of the objects that those of a nested field are in.
+    pub fn around_slot(&self, nested: &str) -> Option<&str> { self.slots.get(&around_of(nested)).map(String::as_str) }
     /// The slot that says which nested object each value of a field came from.
     pub fn objects_slot(&self, f: &FieldDef) -> Option<&str> { self.slots.get(&objects_of(f.parent.as_ref().filter(|_| f.key.is_some()).unwrap_or(&f.path))).map(String::as_str) }
-    /// The slot with the number of nested objects. `None` when the nested field has no fields yet.
+    /// The slot with the number of nested objects.
     pub fn count_slot(&self, nested: &str) -> Option<&str> { self.slots.get(&count_of(nested)).map(String::as_str) }
     pub fn keys_slot<'f>(&self, f: &'f FieldDef) -> Option<&'f str> { f.keyed.as_deref() }
 
@@ -866,6 +881,13 @@ impl Mapping {
     pub fn convert(&self, def: &FieldDef, v: &Value) -> Res<Option<Typed>> { convert(&self.analyzers, def, v) }
 }
 struct Found { fields: BTreeMap<String, FieldDef>, aliases: BTreeMap<String, String> }
+fn nested_in(json: &Value) -> Vec<String> {
+    fn walk(node: &Value, path: &str, out: &mut Vec<String>) { for (k, v) in node["properties"].as_object().into_iter().flatten() { let full = if path.is_empty() { k.clone() } else { format!("{path}.{k}") }; if v["type"] == "nested" { out.push(full.clone()) } if v["enabled"] != false { walk(v, &full, out) } } }
+    let mut out = vec![];
+    walk(json, "", &mut out);
+    out
+}
+fn nested_around<'p>(json: &Value, path: &'p str) -> Option<&'p str> { path.rmatch_indices('.').map(|(i, _)| &path[..i]).find(|p| is_nested(json, p)) }
 fn is_nested(json: &Value, path: &str) -> bool { path.split('.').fold(json, |node, part| &node["properties"][part])["type"] == "nested" }
 
 /// Settings that only change how fast or how safe Elasticsearch is, and what Speir does is one of the choices.

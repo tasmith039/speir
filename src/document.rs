@@ -21,7 +21,7 @@ impl Mapping {
         let Some(obj) = source.as_object() else { return Err(EsError::doc("the record must be a JSON object")) };
         if obj.contains_key("_doc_count") { return Err(EsError::unsupported("[_doc_count] in a record")) }
         if let Some(k) = obj.keys().find(|k| METADATA.contains(&k.as_str())) { return Err(EsError::doc(format!("Field [{k}] is a metadata field and cannot be added inside a document. Use the index API request parameters."))) }
-        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), within: Default::default(), words: Default::default(), object: None, counts: Default::default(), in_lists: 0, ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
+        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), within: Default::default(), words: Default::default(), object: None, around: vec![], counts: Default::default(), in_lists: 0, ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
         p.object(obj, "", &self.json, dynamic_of(&self.json, Dynamic::True)?)?;
         for (path, values) in &p.texts {
             let def = self.own(path).expect("texts are of mapped fields");
@@ -78,6 +78,8 @@ struct Parser<'a> {
     words: BTreeMap<String, BTreeSet<String>>,
     /// The nested object being read: its field and number. And how many there were of each.
     object: Option<(String, i64)>,
+    /// The ones around that one, from the outside in.
+    around: Vec<(String, i64)>,
     counts: BTreeMap<String, i64>,
     /// How many objects there were in lists.
     in_lists: usize,
@@ -161,10 +163,14 @@ impl Parser<'_> {
                     let most = self.m.limit("mapping.nested_objects.limit") as i64;
                     if self.before.is_none() && self.counts.values().sum::<i64>() >= most { return Err(EsError::doc(format!("The number of nested documents has exceeded the allowed limit of [{most}]. This limit can be set by changing the [index.mapping.nested_objects.limit] index level setting."))) }
                     let n = self.counts.entry(full.clone()).or_insert(0);
-                    self.object = Some((full.clone(), *n));
+                    let around = self.object.replace((full.clone(), *n));
                     *n += 1;
+                    if let Some(a) = around {
+                        if let Some(slot) = self.m.around_slot(&full) { self.doc.add_i64(self.schema.get_field(slot)?, a.1) }
+                        self.around.push(a);
+                    }
                     self.object(o, &full, child, dynamic)?;
-                    self.object = None;
+                    self.object = self.around.pop();
                     return Ok(());
                 }
                 let before = self.names.len();
@@ -339,14 +345,20 @@ impl Parser<'_> {
             let parent = to.rsplit_once('.').map(|p| p.0);
             match self.m.own(to).cloned() {
                 Some(target) => {
-                    if target.nested.is_some() && target.nested != self.object.as_ref().map(|o| o.0.clone()) { return Err(EsError::doc(format!("[copy_to] from [{}] can't copy to [{to}], in another nested field", def.path))) }
+                    let own = |o: &&(String, i64)| target.nested.as_ref() == Some(&o.0);
+                    let into = self.object.iter().chain(&self.around).find(own).cloned();
+                    if target.nested.is_some() && into.is_none() { return Err(EsError::doc(format!("[copy_to] from [{}] can't copy to [{to}], in another nested field", def.path))) }
                     if let Some(space) = target.space().filter(|_| target.nested.is_none()) {
                         // The record of one that was copied has it twice.
                         if self.before.is_none_or(|s| { let mut own = vec![]; crate::fields::whole_values_at(s, to, &mut own); own.is_empty() }) { self.vector(&target, space, v)? }
                         continue
                     }
                     if target.is_special() { return Err(EsError::unsupported(format!("[copy_to] from [{}] to [{to}] of type [{}]", def.path, target.type_name()))) }
-                    self.leaf_and_multi_fields(&target, v)?;
+                    // It can also go to an object around this one.
+                    let own = if into.is_some() { std::mem::replace(&mut self.object, into) } else { self.object.clone() };
+                    let done = self.leaf_and_multi_fields(&target, v);
+                    self.object = own;
+                    done?;
                     // The object it's in has a value now.
                     if let Some(p) = parent.filter(|_| target.nested.is_none()) { for (i, _) in p.match_indices('.').chain([(p.len(), "")]) { self.names.insert(p[..i].into()); } }
                 }

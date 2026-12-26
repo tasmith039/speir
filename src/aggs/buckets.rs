@@ -166,8 +166,22 @@ impl Agg<'_> {
         self.check(&["path"])?;
         let path = self.body.get("path").and_then(Value::as_str).ok_or_else(|| EsError::parse(format!("Missing [path] field for nested aggregation [{}]", self.name)))?;
         let first = self.over.first_objects(path)?;
-        // One inside another isn't there, so those of the same field aren't either.
-        let docs = if self.level.path().is_some() { first.iter().map(|f| Docs::new(*f.last().unwrap_or(&0))).collect() } else { objects_of(self.docs, &first) };
+        let is_in = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('.'));
+        let docs = match self.level.path() {
+            None => objects_of(self.docs, &first),
+            Some(out) if is_in(path, out) => {
+                let around = self.over.around(path, out)?;
+                self.docs.iter().zip(&around).map(|(docs, around)| {
+                    let (mut kept, mut docs) = (Docs::new(around.len() as u32), docs.iter().peekable());
+                    for (o, a) in (0..).zip(around.iter()) { while docs.next_if(|d| d < a).is_some() {} if docs.peek() == Some(a) { kept.push(o) } }
+                    kept
+                }).collect()
+            }
+            // Elasticsearch then goes by how the objects happen to lie beside each other.
+            Some(out) if path != out && self.over.ctxs.iter().any(|c| c.mapping.is_nested(path)) => return Err(EsError::unsupported(format!("a [nested] aggregation on [{path}] inside one on [{out}], which it isn't in"))),
+            // An object isn't in itself.
+            Some(_) => first.iter().map(|f| Docs::new(*f.last().unwrap_or(&0))).collect(),
+        };
         self.bucket_at(json!({}), &docs, self.seen, &Level::Objects { path: path.into(), first }, self.whole, None)
     }
     pub fn reverse_nested(&self) -> Res<Value> {
@@ -176,6 +190,12 @@ impl Agg<'_> {
         match self.body.get("path").filter(|p| !p.is_null()) {
             None => self.bucket_at(json!({}), &records_of(self.docs, first), self.seen, &Level::Records, self.whole, None),
             Some(p) if p == path => self.bucket(json!({}), self.docs, self.seen),
+            Some(Value::String(p)) if path.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('.')) && self.over.ctxs.iter().any(|c| c.mapping.is_nested(p)) => {
+                let around = self.over.around(path, p)?;
+                let first = self.over.first_objects(p)?;
+                let docs = self.docs.iter().zip(&around).zip(&first).map(|((docs, around), first)| { let mut out = Docs::new(*first.last().unwrap_or(&0)); for o in docs { out.push(around[o as usize]) } out }).collect::<Matches>();
+                self.bucket_at(json!({}), &docs, self.seen, &Level::Objects { path: p.clone(), first }, self.whole, None)
+            }
             Some(p) => Err(EsError::bad(format!("Reverse nested path [{}] is not a parent of the current nested scope [{path}]", p.as_str().unwrap_or_default()))),
         }
     }

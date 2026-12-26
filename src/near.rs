@@ -8,7 +8,7 @@ use crate::query::{Ctx, Opts, Q, all, boosted, cant, none, object, text};
 use crate::search::{Inner, matching};
 use crate::vectors::{Best, Element, Fixed, Like, Near, NearestObject, Space, asked_vector, nearest};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use tantivy::query::{BooleanQuery, Occur};
 
@@ -176,9 +176,11 @@ impl Ctx<'_> {
         let own = self.plain(true);
         let mut tests = vec![];
         for q in &asked.filters {
-            match f.nested.as_deref().filter(|p| own.about(q, p).0) {
+            let around = self.nested.as_deref();
+            let objects = match f.nested.as_deref() { Some(path) => own.about(q, path, around)?.iter().any(Option::is_some).then_some(path), None => None };
+            match objects {
                 // About the objects, or about both them and their records.
-                Some(path) => tests.push(Test::Worth(Box::new(own.object_filter(q, path)?), 0.0)),
+                Some(path) => tests.push(Test::Worth(Box::new(own.object_filter(q, path, around)?), 0.0)),
                 None => first.push(own.query(q)?),
             }
         }
@@ -197,55 +199,80 @@ impl Ctx<'_> {
         let wide = slot.map(|s| Test::Every([test, Test::Look(Arc::new(near), s.into(), 1.0)].into_iter().chain(records).collect()));
         Ok(Some(Nearest { field, best, wide }))
     }
-    /// Whether a condition is about the objects of a nested field, and whether it's about their record.
-    fn about(&self, q: &Value, path: &str) -> (bool, bool) {
-        let Some((name, body)) = q.as_object().and_then(|o| o.iter().next()) else { return (false, true) };
+    /// What a condition is about: the objects of these nested fields, which are `path` and those around it, or, for `None`, records.
+    /// `around` is the nested field whose objects the [knn] itself is asked about, which a [nested] in its filter goes by.
+    fn about(&self, q: &Value, path: &str, around: Option<&str>) -> Res<BTreeSet<Option<String>>> {
+        let records = || BTreeSet::from([None]);
+        let Some((name, body)) = q.as_object().and_then(|o| o.iter().next()) else { return Ok(records()) };
         let list = |k: &str| match body.get(k) { Some(Value::Array(a)) => a.iter().collect(), Some(o @ Value::Object(_)) => vec![o], _ => vec![] };
+        let is_in = |n: &str, p: &str| n.strip_prefix(p).is_some_and(|r| r.starts_with('.'));
         let parts: Vec<&Value> = match name.as_str() {
             "bool" => ["must", "filter", "should", "must_not"].into_iter().flat_map(list).collect(),
             "constant_score" => list("filter"),
             "dis_max" => list("queries"),
-            // It says itself which objects it's about.
-            "nested" => return (false, true),
+            // Its objects are looked for in the innermost ones that both it and the [knn] are in.
+            "nested" => {
+                let own = body.get("path").and_then(Value::as_str).unwrap_or_default();
+                let mut out = around;
+                while let Some(o) = out && !is_in(own, o) { out = self.mapping.around(o) }
+                if around.is_some_and(|a| self.mapping.around(a).is_some() && (own == a || is_in(a, own))) { return Err(EsError::unsupported(format!("[nested] on [{own}] in the [filter] of a [knn] inside [nested]"))) }
+                return Ok(BTreeSet::from([out.map(str::to_string)]))
+            }
             _ => {
                 fn names<'v>(v: &'v Value, field: bool, out: &mut Vec<&'v str>) {
                     match v { Value::Object(o) => for (k, v) in o { out.push(k); names(v, ["field", "fields", "default_field", "like"].contains(&k.as_str()), out) }, Value::Array(a) => for v in a { names(v, field, out) }, Value::String(s) if field => out.push(s), _ => {} }
                 }
-                let (mut all, inside) = (vec![], format!("{path}."));
+                let mut ways = vec![path.to_string()];
+                while let Some(o) = self.mapping.around(&ways[ways.len() - 1]) { ways.push(o.to_string()) }
+                let mut all = vec![];
                 names(body, false, &mut all);
+                let mut out = BTreeSet::new();
                 // Text with its own syntax can name any field.
-                let written = ["query_string", "simple_query_string"].contains(&name.as_str()) && body.get("query").and_then(Value::as_str).is_some_and(|s| s.contains(&inside));
-                let name = |s: &str| s.split('^').next().unwrap_or(s).to_string();
-                let inside = |n: &str| n.starts_with(&inside) || n == path;
-                let objects = written || all.iter().any(|n| inside(n));
-                let records = written || !objects || all.iter().any(|n| !inside(n) && self.mapping.field(&name(n)).is_some());
-                return (objects, records);
+                if ["query_string", "simple_query_string"].contains(&name.as_str()) && let Some(s) = body.get("query").and_then(Value::as_str) { for w in &ways { if s.contains(&format!("{w}.")) { out.extend([None, Some(w.clone())]) } } }
+                for n in all {
+                    let n = n.split('^').next().unwrap_or(n);
+                    match ways.iter().find(|w| n == *w || is_in(n, w)) {
+                        Some(w) if *w == path && self.mapping.nested_paths().iter().any(|p| is_in(p, path) && (n == p || is_in(n, p))) => return Err(EsError::unsupported(format!("[{n}], in a nested field further in, in the [filter] of a [knn]"))),
+                        Some(w) => { out.insert(Some(w.clone())); }
+                        None => if let Some(f) = self.mapping.field(n) {
+                            if f.made.is_some() && around.is_some_and(|a| self.mapping.around(a).is_some()) { return Err(EsError::unsupported(format!("the runtime field [{n}] in the [filter] of a [knn] inside [nested]"))) }
+                            out.insert(None);
+                        }
+                    }
+                }
+                return Ok(if out.is_empty() { records() } else { out })
             }
         };
-        parts.into_iter().map(|q| self.about(q, path)).fold((false, false), |a, b| (a.0 || b.0, a.1 || b.1))
+        let mut out = BTreeSet::new();
+        for q in parts { out.extend(self.about(q, path, around)?) }
+        Ok(out)
     }
-    /// A condition as a test for the objects of a nested field. What's in it about their record is true for all of them.
-    fn object_filter(&self, q: &Value, path: &str) -> Res<Test> {
+    /// A condition as a test for the objects of a nested field. What's in it about their record, or about an object around them,
+    /// is true for all that are in it.
+    fn object_filter(&self, q: &Value, path: &str, around: Option<&str>) -> Res<Test> {
         let (name, body) = object(q, "query")?.iter().next().ok_or_else(|| EsError::parse("[query] malformed, it needs exactly one query name"))?;
-        let every = |v: Option<&Value>| -> Res<Vec<Test>> { match v { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.object_filter(q, path)).collect(), Some(one) => Ok(vec![self.object_filter(one, path)?]) } };
-        match self.about(q, path) {
-            (false, _) => { let q = self.query(q)?; Ok(Test::Record(Among::new(self.searcher, &matching(self.searcher, &*q)?))) }
-            (true, false) => { let t = self.test(path, q)?; if t.is_slow() { return Err(EsError::unsupported("scripts and [min_score] in the [filter] of a [knn] on nested objects")) } Ok(t) }
-            _ => match name.as_str() {
-                "bool" => {
-                    let o = object(body, name)?;
-                    crate::query::check(o, name, &["must", "filter", "should", "must_not", "minimum_should_match"])?;
-                    let (mut tests, should) = ([every(o.get("must"))?, every(o.get("filter"))?].concat(), every(o.get("should"))?);
-                    let min = crate::query::at_least(o, should.len(), !tests.is_empty())?;
-                    if min > should.len() { return Ok(Test::Never) }
-                    if min > 0 { tests.push(Test::AtLeast(min, should)) }
-                    tests.extend(every(o.get("must_not"))?.into_iter().map(|t| Test::Not(Box::new(t))));
-                    Ok(Test::Every(tests))
-                }
-                "constant_score" => Ok(Test::Every(every(body.get("filter"))?)),
-                "dis_max" => Ok(Test::AtLeast(1, every(body.get("queries"))?)),
-                _ => Err(EsError::unsupported(format!("[{name}] in the [filter] of a [knn] on fields of both the record and its nested objects"))),
-            },
+        let every = |v: Option<&Value>| -> Res<Vec<Test>> { match v { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|q| self.object_filter(q, path, around)).collect(), Some(one) => Ok(vec![self.object_filter(one, path, around)?]) } };
+        let about = self.about(q, path, around)?;
+        if about.len() < 2 {
+            let Some(own) = about.into_iter().next().flatten() else { let q = self.query(q)?; return Ok(Test::Record(Among::new(self.searcher, &matching(self.searcher, &*q)?))) };
+            let t = self.test(&own, q)?;
+            if t.is_slow() { return Err(EsError::unsupported("scripts and [min_score] in the [filter] of a [knn] on nested objects")) }
+            return Ok(if own == path { t } else { Test::Above(Box::new(t), self.mapping.way_up(path, &own)) })
+        }
+        match name.as_str() {
+            "bool" => {
+                let o = object(body, name)?;
+                crate::query::check(o, name, &["must", "filter", "should", "must_not", "minimum_should_match"])?;
+                let (mut tests, should) = ([every(o.get("must"))?, every(o.get("filter"))?].concat(), every(o.get("should"))?);
+                let min = crate::query::at_least(o, should.len(), !tests.is_empty())?;
+                if min > should.len() { return Ok(Test::Never) }
+                if min > 0 { tests.push(Test::AtLeast(min, should)) }
+                tests.extend(every(o.get("must_not"))?.into_iter().map(|t| Test::Not(Box::new(t))));
+                Ok(Test::Every(tests))
+            }
+            "constant_score" => Ok(Test::Every(every(body.get("filter"))?)),
+            "dis_max" => Ok(Test::AtLeast(1, every(body.get("queries"))?)),
+            _ => Err(EsError::unsupported(format!("[{name}] in the [filter] of a [knn] on fields of both the record and its nested objects"))),
         }
     }
 

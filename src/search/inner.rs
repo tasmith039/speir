@@ -1,10 +1,11 @@
 //! `inner_hits` of a `nested` query: which objects of a record made it match.
 use super::*;
+use crate::nested::Up;
 use crate::vectors::each_vector;
 
 /// How many objects can be asked for, together with those that are skipped.
 
-pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Condition>, count: Option<String>, from: usize, size: usize, sort: Vec<SortField>, track_scores: bool, show: Show }
+pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Condition>, count: Option<String>, from: usize, size: usize, sort: Vec<SortField>, track_scores: bool, show: Show, /** Those of the objects in each of these, with the columns that lead from them to it. */ within: Vec<(Inner, Vec<String>)> }
 
 impl Inner {
     /// `test` says which objects match, and `names` are the parts of it that have a [_name].
@@ -28,15 +29,21 @@ impl Inner {
         let (sort, track_scores) = (parse_sort(o.get("sort"), ctx, Some(path))?, yes("track_scores")?);
         // Without either, it gives some queries a best score of 0.
         if track_scores && !sort.is_empty() && !sort.iter().any(|s| matches!(s.by, By::Score)) { return Err(EsError::unsupported("[track_scores] in [inner_hits] that aren't sorted by score")) }
-        Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, show: Show { source, fetch, version: yes("version")?, seq: false, highlight } })
+        Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, show: Show { source, fetch, version: yes("version")?, seq: false, highlight }, within: vec![] })
+    }
+    /// With the [inner_hits] of queries inside this one.
+    pub fn with(self, mut within: Vec<Inner>, m: &Mapping) -> Self {
+        crate::score::java_order(&mut within, 16, |i| &i.name);
+        Inner { within: within.into_iter().map(|i| { let up = m.way_up(&i.path, &self.path); (i, up) }).collect(), ..self }
     }
 
-    /// The best objects of a record.
-    pub(super) fn hits(&self, index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Searcher, at: DocAddress, names: &Names) -> Res<Value> {
+    /// The best objects of a record, or of one of its objects.
+    pub(super) fn hits(&self, index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Searcher, at: DocAddress, names: &Names, of: Option<(&[String], i64)>) -> Res<Value> {
         let reader = searcher.segment_reader(at.segment_ord);
         let mut hits: Vec<Hit> = vec![];
         let objects = Objects::open(&self.test, self.count.as_deref(), reader)?;
-        for (object, score) in objects.of(at.doc_id) { hits.push(Hit::new(vec![], at, score, object as u64, None)) }
+        let only = match of { None => None, Some((up, object)) => Some(Up::open(up, reader)?.map_or(0..0, |up| up.within(at.doc_id, object))) };
+        for (object, score) in objects.of(at.doc_id).filter(|(o, _)| only.as_ref().is_none_or(|r| r.contains(o))) { hits.push(Hit::new(vec![], at, score, object as u64, None)) }
         objects.check()?;
         let total = hits.len();
         let by_score = self.sort.is_empty();
@@ -51,6 +58,7 @@ impl Inner {
         for (h, hit) in hits.iter().zip(&mut out) {
             if by_score { hit["_score"] = single(h.score) } else { hit["sort"] = h.keys.iter().zip(&self.sort).map(|(k, s)| sort_json(k, s)).collect() }
             names.of_object(reader, at.doc_id, &self.path, h.seq as i64)?.show(hit);
+            for (i, up) in &self.within { hit["inner_hits"][&i.name] = i.hits(index, m, searcher, at, &Names::new(vec![], vec![], false), Some((up, h.seq as i64)))? }
         }
         Ok(json!({"hits": {"total": {"value": total, "relation": "eq"}, "max_score": max, "hits": out}}))
     }
@@ -65,6 +73,19 @@ pub(super) fn show_objects(index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Sear
     objects_at(&source, path, &mut objects);
     if let Some(s) = &own_source { objects_at(s, path, &mut kept) }
     let mut scripts = Working::new(&show.fetch.scripts, index, m, searcher, Some(path));
+    // Each object is numbered among those in the one around it.
+    let ways = m.nested_paths().into_iter().filter(|p| path.strip_prefix(p.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('.'))).map(|p| Ok((Up::open(&m.way_up(path, &p), reader)?, m.around(&p).map_or(0, |a| a.len() + 1), match m.around_slot(&p) { Some(s) => Up::open(&[s.to_string()], reader)?, None => None }, p))).collect::<Res<Vec<_>>>()?;
+    let place = |n: i64| -> Res<Value> {
+        let mut out = Value::Null;
+        for (up, from, around, p) in ways.iter().rev() {
+            let object = up.as_ref().and_then(|u| u.of(at.doc_id, n)).unwrap_or(n);
+            let first = around.as_ref().and_then(|a| Some(a.within(at.doc_id, a.of(at.doc_id, object)?).start)).unwrap_or(0);
+            let mut one = json!({"field": &p[*from..], "offset": object - first});
+            if !out.is_null() { one["_nested"] = out }
+            out = one;
+        }
+        Ok(out)
+    };
     let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
     let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
     let places = vec![at; numbers.len()];
@@ -74,7 +95,7 @@ pub(super) fn show_objects(index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Sear
         let whole = alone(path, objects.get(*n as usize));
         // (An object that has nothing left is gone, and then the others aren't in its place.)
         let alone = if own_source.is_none() { whole.clone() } else if kept.len() == objects.len() { alone(path, kept.get(*n as usize)) } else if kept.is_empty() { json!({}) } else { return Err(EsError::unsupported(format!("[inner_hits] of [{path}] when [_source] leaves out all that's in some of its objects"))) };
-        let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": path, "offset": n}, "_score": null});
+        let mut hit = json!({"_index": index.name, "_id": own, "_nested": place(*n as i64)?, "_score": null});
         if show.version { hit["_version"] = json!(version) }
         show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[], made: None }, &whole, &alone, Some(path), &mut hit)?;
         scripts.add(at, *n as i64, &mut hit)?;

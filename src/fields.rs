@@ -187,7 +187,7 @@ impl Fetch {
         let (mut out, mut left_out) = (json!({}), json!({}));
         for w in &self.fields { self.of_pattern(m, w, about, source, within, &mut out, &mut left_out)? }
         // Objects that have none of them aren't there. (Until here they are, so that each pattern finds them by their number.)
-        if let Some(o) = out.as_object_mut() { for n in m.nested_paths() { if let Some(Value::Array(a)) = o.get_mut(&n) { a.retain(|v| v != &json!({})); if a.is_empty() { o.shift_remove(&n); } } } }
+        without_empty(m, "", &mut out);
         let asked: Vec<String> = self.columns.iter().flat_map(|w| m.matching(&w.pattern)).map(|(name, _)| name).filter(|n| out.get(n).is_some() || left_out.get(n).is_some()).collect();
         for w in &self.columns {
             match w.pattern.as_str() { "_index" => out["_index"] = json!([about.index]), VERSION => out[VERSION] = json!([about.version]), SEQ => out[SEQ] = json!([about.seq]), _ => {} }
@@ -224,6 +224,8 @@ impl Fetch {
         let mut paths = if w.unmapped { m.nested_paths() } else { vec![] };
         // (Elasticsearch has no vectors for the objects, unless they're in the record.)
         if within.is_some() { found.retain(|(_, f)| f.nested.as_deref() == within && !(f.is_vector() && m.hides_vectors())); paths.retain(|p| Some(p.as_str()) == within) }
+        if let Some(p) = within && m.nested_paths().iter().any(|n| m.around(n) == Some(p)) && let Some((name, _)) = m.matching(&w.pattern).iter().find(|(_, f)| f.nested.as_deref().is_some_and(|n| n != p && n.strip_prefix(p).is_some_and(|r| r.starts_with('.')))) { return Err(EsError::unsupported(format!("[{name}] in the [fields] of objects of [{p}], in a nested field further in"))) }
+        if let Some(p) = within.filter(|p| m.around(p).is_some()) && (w.unmapped || found.iter().any(|(_, f)| f.nested.as_deref() == Some(p))) { return Err(EsError::unsupported(format!("[fields] of objects of [{p}], a nested field inside another; [docvalue_fields] has them"))) }
         let mut nested: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
         let all_nested = if found.iter().any(|(_, f)| f.made.is_some()) { m.nested_paths() } else { vec![] };
         let mut within_objects: Vec<(&String, &str, Vec<Value>)> = vec![];
@@ -240,7 +242,14 @@ impl Fetch {
             if !kept.is_empty() { out[name] = json!(kept) }
             if !ignored.is_empty() { left_out[name] = json!(ignored) }
         }
-        // Fields in a nested object come with their object.
+        // Fields in a nested object come with their object, which comes with the one around it.
+        let mut inner: Vec<&str> = nested.iter().copied().filter(|n| within.is_none() && m.around(n).is_some()).collect();
+        let around = |mut n: &str| { while let Some(a) = m.around(n) { n = a } m.nested_paths().into_iter().find(|p| p == n) };
+        let outermost: Vec<String> = inner.iter().filter_map(|n| around(n)).collect();
+        nested.retain(|n| !inner.contains(n));
+        nested.extend(outermost.iter().map(String::as_str));
+        inner.sort_unstable();
+        if !inner.is_empty() && (w.unmapped || !within_objects.is_empty()) { return Err(EsError::unsupported("[include_unmapped] or runtime fields in the [fields] of nested objects inside others")) }
         for n in nested {
             let mut objects = vec![];
             values_at(source, n, &mut objects);
@@ -254,7 +263,8 @@ impl Fetch {
                 }
                 for (_, name, v) in within_objects.iter().filter(|(of, _, v)| *of == n && !v.is_empty()) { one[*name] = json!(v) }
                 if w.unmapped { let mut more = json!({}); inside(m, &w.pattern, o, n, &mut more); for (k, v) in more.as_object().into_iter().flatten() { one[k[n.len() + 1..].to_string()] = v.clone() } }
-                if fresh { list.push(one) } else if let (Some(Value::Object(a)), Value::Object(b)) = (list.get_mut(i), one) { a.extend(b) }
+                further(m, &found, w.formats.as_ref(), o, n, &inner, &mut one);
+                if fresh { list.push(one) } else if let Some(before) = list.get_mut(i) { together(m, n, before, one) }
             }
             out[n] = json!(list);
         }
@@ -411,6 +421,48 @@ pub fn bytes_of(v: &Value) -> Option<Vec<u8>> { use base64::Engine as _; base64:
 fn leaves_of<'v>(v: &'v Value, out: &mut Vec<&'v Value>) {
     match v { Value::Object(o) => for v in o.values() { leaves_of(v, out) }, Value::Array(a) => for v in a { leaves_of(v, out) }, v => out.push(v) }
 }
+
+/// Put the objects of nested fields inside this object, each with its fields, in what's shown of it.
+fn further(m: &Mapping, found: &[(String, Arc<FieldDef>)], formats: Option<&Shown>, object: &Value, path: &str, all: &[&str], out: &mut Value) {
+    for n in m.nested_paths().iter().filter(|n| m.around(n) == Some(path) && all.iter().any(|a| a == n || a.strip_prefix(n.as_str()).is_some_and(|r| r.starts_with('.')))) {
+        let mut objects = vec![];
+        values_at(object, &n[path.len() + 1..], &mut objects);
+        let list: Vec<Value> = objects.into_iter().map(|o| {
+            let mut one = json!({});
+            for (name, f) in found.iter().filter(|(_, f)| f.nested.as_deref() == Some(n)) {
+                let (kept, _) = collect(m, f, o, Some(n), formats);
+                if !kept.is_empty() { one[name[n.len() + 1..].to_string()] = json!(kept) }
+            }
+            further(m, found, formats, o, n, all, &mut one);
+            one
+        }).collect();
+        if !list.is_empty() { out[n[path.len() + 1..].to_string()] = json!(list) }
+    }
+}
+/// Add to what's shown of an object. Objects further in go with the ones that are there.
+fn together(m: &Mapping, path: &str, into: &mut Value, more: Value) {
+    let Value::Object(more) = more else { return };
+    for (k, v) in more {
+        let full = join(path, &k);
+        match (into.get_mut(&k), v) {
+            (Some(Value::Array(a)), Value::Array(b)) if m.is_nested(&full) => for (a, b) in a.iter_mut().zip(b) { together(m, &full, a, b) },
+            (_, v) => into[&k] = v,
+        }
+    }
+}
+/// Leave out the objects of nested fields that have nothing to show.
+fn without_empty(m: &Mapping, path: &str, v: &mut Value) {
+    let Value::Object(o) = v else { return };
+    for n in m.nested_paths().iter().filter(|n| if path.is_empty() { m.around(n).is_none() } else { m.around(n) == Some(path) }) {
+        let k = if path.is_empty() { n.as_str() } else { &n[path.len() + 1..] };
+        if let Some(Value::Array(a)) = o.get_mut(k) {
+            for v in a.iter_mut() { without_empty(m, n, v) }
+            a.retain(|v| v != &json!({}));
+            if a.is_empty() { o.shift_remove(k); }
+        }
+    }
+}
+fn join(path: &str, key: &str) -> String { if path.is_empty() { key.to_string() } else { format!("{path}.{key}") } }
 
 fn inside(m: &Mapping, pattern: &str, object: &Value, path: &str, out: &mut Value) {
     for (k, v) in object.as_object().into_iter().flatten() { unmapped(m, pattern, v, &if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, out) }

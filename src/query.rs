@@ -905,16 +905,22 @@ impl<'a> Ctx<'a> {
         check(o, "nested", &["path", "query", "score_mode", "ignore_unmapped", "inner_hits"])?;
         let path = text(o.get("path").unwrap_or(&Value::Null), "nested")?;
         let query = o.get("query").ok_or_else(|| EsError::parse("[nested] requires a [query]"))?;
-        if self.nested.is_some() { return Err(EsError::unsupported("[nested] inside [nested]")) }
         if !self.mapping.is_nested(&path) {
             if o.get("ignore_unmapped") == Some(&Value::Bool(true)) { return Ok(none()) }
             return Err(EsError::new(400, "query_shard_exception", format!("failed to create query: [nested] failed to find nested object under path [{path}]")));
         }
         let join = match o.get("score_mode").map_or(Some("avg"), Value::as_str) { Some("avg") => Join::Avg, Some("sum") => Join::Sum, Some("max") => Join::Max, Some("min") => Join::Min, Some("none") => Join::None, _ => return Err(EsError::bad(format!("No score mode for child query [{}] found", o["score_mode"]))) };
+        if let Some(out) = self.nested.as_deref() && !path.strip_prefix(out).is_some_and(|p| p.starts_with('.')) { return Err(EsError::unsupported(format!("[nested] on [{path}] inside [nested] on [{out}], which it isn't in"))) }
         let hits = match o.get("inner_hits") { None | Some(Value::Null) => None, Some(v) => Some(v.as_object().ok_or_else(|| EsError::parse("[inner_hits] must be an object"))?) };
         let scored = !self.unscored.get() && join != Join::None;
         let inside = self.inside(&path, !scored && hits.is_none());
+        if self.inner.borrow().is_some() { inside.inner.replace(Some(vec![])); }
         let (candidates, test) = inside.object_test(query, 1.0)?;
+        let within = inside.inner.take().unwrap_or_default();
+        if !within.is_empty() {
+            if hits.is_none() { return Err(EsError::unsupported(format!("[inner_hits] of a [nested] inside [nested] on [{path}], which has none itself"))) }
+            if !inside.tests.borrow().is_empty() { return Err(EsError::unsupported("a [_name] together with [inner_hits] inside of [inner_hits]")) }
+        }
         if let Some(h) = hits {
             // What's to be shown goes by the query as it is for records, as all of it counts.
             let highlight = h.get("highlight").filter(|h| !h.is_null()).map(|h| {
@@ -924,12 +930,17 @@ impl<'a> Ctx<'a> {
                 let found = c.marks.take().unwrap_or_default();
                 Highlight::parse(h, &c, found)
             }).transpose()?;
-            self.show_inner(Inner::parse(h, &path, test.wide(), inside.tests.borrow().clone(), self, highlight)?)?;
+            self.show_inner(Inner::parse(h, &path, test.wide(), inside.tests.borrow().clone(), self, highlight)?.with(within, self.mapping))?;
         }
         self.tests.borrow_mut().extend(inside.tests.take());
         let Some(count) = self.mapping.count_slot(&path) else { return Ok(none()) };
         // Elasticsearch shows these whichever object they're in.
         self.put(|| vec![Mark::Nested(inside.marks.take().unwrap_or_default())]);
+        // Within the objects of another nested field, it's a test for each of those.
+        if let Some(out) = &self.nested {
+            let q = Box::new(OfObjects { candidates: candidates.into(), test: Test::Under(Box::new(test), self.mapping.way_up(&path, out), if scored { join } else { Join::None }) });
+            return Ok(if self.unscored.get() { q } else if scored { boosted(q, boost(o)?) } else { constant(q, 0.0) })
+        }
         let slow = test.is_slow();
         let by = if scored && slow { boost(o)? } else { 1.0 };
         let nested = Nested { candidates: candidates.into(), test: if by == 1.0 { test } else { test.boosted(by) }, count: count.into(), join: if scored { join } else { Join::None } };
@@ -1063,7 +1074,7 @@ impl<'a> Ctx<'a> {
                 let test = match self.value_term(&f, v) { Ok(Some(word)) if !self.unscored.get() && f.date().is_none() && !f.unranked() && (f.kind() == Kind::Keyword || f.ty == Type::Bool) => Test::Worth(Box::new(test), self.rarity(&f, self.objects_with(&f, &word)?)? * times * boost(&o)?), _ => worth(test, &o)? };
                 Ok((self.term_in_records(&f, v)?, test))
             }
-            "match" | "match_phrase" | "match_phrase_prefix" | "match_bool_prefix" | "multi_match" | "query_string" | "simple_query_string" | "prefix" | "wildcard" | "regexp" | "fuzzy" => in_words(),
+            "match" | "match_phrase" | "match_phrase_prefix" | "match_bool_prefix" | "multi_match" | "query_string" | "simple_query_string" | "prefix" | "wildcard" | "regexp" | "fuzzy" | "nested" => in_words(),
             "exists" => {
                 let o = object(body, name)?;
                 check(o, name, &["field"])?;

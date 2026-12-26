@@ -46,6 +46,8 @@ pub struct Over<'a> {
     buckets: Cell<usize>,
     columns: RefCell<HashMap<Which, Vec<Rc<Col>>>>,
     objects: RefCell<HashMap<String, Vec<Rc<Vec<u32>>>>>,
+    /// For each object of a nested field, the one it's in, by those two fields.
+    around: RefCell<HashMap<(String, String), Vec<Rc<Vec<u32>>>>>,
     everything: [RefCell<Option<Rc<Matches>>>; 2],
     backgrounds: RefCell<HashMap<String, Rc<terms::Background>>>,
     /// The scripts in the request, and what runs them: by their text, segment and nested field.
@@ -65,7 +67,7 @@ impl<'a> Over<'a> {
         let mut end = 0;
         let ctxs: Vec<&'a Ctx<'a>> = of.iter().map(|c| c.ctx).collect();
         let spans = ctxs.iter().map(|c| { let from = end; end += c.searcher.segment_readers().len(); from..end }).collect();
-        Over { of, ctxs, spans, typed, buckets: Cell::new(0), columns: RefCell::default(), objects: RefCell::default(), everything: Default::default(), backgrounds: RefCell::default(), scripts: RefCell::default(), makers: RefCell::default(), runners: RefCell::default() }
+        Over { of, ctxs, spans, typed, buckets: Cell::new(0), columns: RefCell::default(), objects: RefCell::default(), around: RefCell::default(), everything: Default::default(), backgrounds: RefCell::default(), scripts: RefCell::default(), makers: RefCell::default(), runners: RefCell::default() }
     }
     fn several(&self) -> bool { self.ctxs.len() > 1 }
     /// Something for each index. An error says which one it's from.
@@ -101,6 +103,24 @@ impl<'a> Over<'a> {
         }
         self.objects.borrow_mut().insert(path.into(), out.clone());
         Ok(out)
+    }
+    /// The number of the object that each object is in, one of a nested field around its own.
+    fn around(&self, path: &str, out: &str) -> Res<Vec<Rc<Vec<u32>>>> {
+        let key = (path.to_string(), out.to_string());
+        if let Some(a) = self.around.borrow().get(&key) { return Ok(a.clone()) }
+        let (own, outer) = (self.first_objects(path)?, self.first_objects(out)?);
+        let mut firsts = own.iter().zip(&outer);
+        let mut all = vec![];
+        for c in &self.ctxs {
+            let way = c.mapping.way_up(path, out);
+            for r in c.searcher.segment_readers() {
+                let (own, outer) = firsts.next().expect("one for each segment");
+                let up = crate::nested::Up::open(&way, r)?;
+                all.push(Rc::new((0..r.max_doc()).flat_map(|d| (0..own[d as usize + 1] - own[d as usize]).map(move |n| (d, n))).map(|(d, n)| outer[d as usize] + up.as_ref().and_then(|u| u.of(d, i64::from(n))).unwrap_or(0) as u32).collect::<Vec<_>>()));
+            }
+        }
+        self.around.borrow_mut().insert(key, all.clone());
+        Ok(all)
     }
 }
 

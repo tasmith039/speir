@@ -972,7 +972,7 @@ impl<'a> Part<'a> {
             let shown = !self.by_score && !(self.collapse.is_some() && matches!(self.collect.sort.as_slice(), [SortField { by: By::Score, .. }]));
             if shown { hit["sort"] = h.keys.iter().zip(&self.collect.sort).take(self.shown_keys).map(|(k, s)| sort_json(k, s)).collect() }
             matched.show(&mut hit);
-            for (i, names) in &self.inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names)? }
+            for (i, names) in &self.inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names, None)? }
             if let (Some(c), Some(g)) = (&self.collapse, &h.group) {
                 if *g != KeyValue::None { hit["fields"][&c.name] = json!([c.value(g)]); }
                 for (name, inner) in &c.inner { hit["inner_hits"][name] = json!({"hits": run(together, &c.within(inner, g, asked.wide.as_ref().or(asked.get("query").or(asked.get("knn")).map(|_| &asked.query)), asked.get("post_filter"), self.names.scores), &mut Page::default())?["hits"]}); }

@@ -158,7 +158,7 @@ pub fn top_hits(of: &[Counted], o: &Map<String, Value>, name: &str, docs: &Match
             hit["_score"] = if show_score { score(h.score) } else { Value::Null };
             if !by_score { hit["sort"] = h.keys.iter().zip(&sorts[i]).map(|(k, s)| sort_json(k, s)).collect() }
             if let Some(m) = matched.next() { m.show(&mut hit) }
-            if path.is_none() && !show.fetch.nothing() { for (i, names) in c.inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names)? } }
+            if path.is_none() && !show.fetch.nothing() { for (i, names) in c.inner { hit["inner_hits"][&i.name] = i.hits(index, mapping, searcher, h.addr, names, None)? } }
             if yes("explain") {
                 if whole || c.at.boost != 1.0 { return Err(EsError::unsupported(format!("[explain] in [top_hits] together with [{}]", if whole { "global" } else { "indices_boost" }))) }
                 hit["_explanation"] = crate::explain::explain(c.ctx, c.query, h.addr)?;
