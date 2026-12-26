@@ -1,9 +1,14 @@
-# The example with the files of a small shop in it, which nobody can change, to show to others:
+# The example with the files of a small shop in it, which nobody can change, to show to others. It has old Office files
+# too, so it comes with LibreOffice, a download of 430 MB:
 # docker compose -f compose.yml -f demo.yml up --build, then open http://localhost:3000
 services:
   files:
     build: { target: plain } # It has no .dwg files.
+    environment: { UNLOCK_OLD_PPT: 1 }
+    depends_on: { office: { condition: service_healthy } } # Files are read once, when the app starts.
     healthcheck: { test: ["CMD", "node", "-e", "fetch('http://localhost:8080/').catch(() => process.exit(1))"], interval: 5s, timeout: 5s, retries: 12 }
+  office:
+    profiles: !reset []
   app:
     build: { target: plain }
     # RECORDS=3000000 also fills it with that many made-up records. That takes some minutes and 1.5 GB of disk, once.

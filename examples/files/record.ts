@@ -13,7 +13,7 @@ export type Saved = Preview & Upload & {
 
 /** The HTML isn't in this list, so it's kept but not searched. */
 export const FIELDS = {
-  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', ending: 'keyword', date: 'date', size: 'long', people: 'keyword', made: 'boolean',
+  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', ending: 'keyword', date: 'date', size: 'long', people: 'keyword', locked: 'boolean', macros: 'boolean', made: 'boolean',
   from: { properties: { name: 'text', email: 'keyword' } },
   to: { properties: { name: 'text', email: 'keyword' } },
   attachments: { properties: { name: 'text' } },

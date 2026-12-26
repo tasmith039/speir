@@ -36,6 +36,7 @@ services:
     profiles: [office]
     command: gotenberg --api-timeout=60s --api-disable-download-from --webhook-disable --libreoffice-deny-private-ips --libreoffice-deny-public-ips --libreoffice-idle-shutdown-timeout=10m
     networks: [office]
+    healthcheck: { test: ["CMD", "curl", "-sf", "http://localhost:3000/health"], interval: 5s, timeout: 5s, retries: 24 }
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 1g
@@ -44,7 +45,7 @@ services:
   app:
     build: { context: ../.., dockerfile: examples/files/Dockerfile }
     command: node app.ts
-    environment: { HOST: 0.0.0.0, SPEIR_URL: "http://speir:9200", PROCESSOR: "http://files:8080/", ORIGINALS: /originals }
+    environment: { HOST: 0.0.0.0, SPEIR_URL: "http://speir:9200", PROCESSOR: "http://files:8080/", ORIGINALS: /originals, UNLOCKED_MINUTES: "${UNLOCKED_MINUTES:-5}" }
     ports: ["127.0.0.1:3000:3000"]
     volumes: [originals:/originals]
     networks: [inside, outside]

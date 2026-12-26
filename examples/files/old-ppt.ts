@@ -81,19 +81,21 @@ export function unlockSlides(file: Buffer, password: string): Buffer | undefined
   for (const at of edits) if (data.readUInt32LE(at + 4) >= 32) data.writeUInt32LE(0, at + 36);
   for (const s of [user, slides, pictures]) if (s) s.found.content = s.data;
   // The title and the author, encrypted in their own way.
-  if (CFB.find(old, '/EncryptedSummary')) CFB.utils.cfb_del(old, '/EncryptedSummary');
+  if (CFB.find(old, '/EncryptedSummary') && CFB.utils.cfb_del(old, '/EncryptedSummary')) CFB.utils.cfb_gc(old); // Or the list of what's in the file is damaged.
   return Buffer.from(CFB.write(old, { type: 'buffer' }) as Buffer);
 }
 
-/** Every field of a picture is encrypted from the start again. */
-function unlockPictures(data: Buffer, key: Buffer): void {
+/** Every field of a picture is encrypted from the start again. With `locking`, it puts the password on instead. */
+export function unlockPictures(data: Buffer, key: Buffer, locking = false): void {
   let at = 0;
   const next = (length: number) => {
     const part = data.subarray(at, at + length);
     if (length < 0 || part.length < length) throw new Error('A picture in it is damaged');
-    rc4(key)(part).copy(data, at);
+    const other = rc4(key)(part);
+    const open = locking ? Buffer.from(part) : other;
+    other.copy(data, at);
     at += length;
-    return part;
+    return open;
   };
   const head = () => { const h = next(8); return { more: h.readUInt16LE(0) >> 4, type: h.readUInt16LE(2), length: h.readUInt32LE(4) }; };
   while (at + 8 <= data.length) {

@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Speir } from '../../node/src/index.ts';
 import { freePort, Server } from '../../node/test/server.ts';
-import { dxfLine, dxfText, makeDxf, makeExcel, makeLocked, makeOldSlides, makePdf, makeStl, makeWord, paragraph, PICTURE, withMacros } from './sample.ts';
+import type { Facet } from './facets.ts';
+import { dxfLine, dxfText, makeDxf, makeExcel, makeLocked, lockOldSlides, makePdf, makeStl, makeWord, paragraph, PICTURE, withMacros } from './sample.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'speir-files-'));
 const running: ChildProcess[] = [];
@@ -37,8 +38,10 @@ before(async () => {
     if (url === '/forms/libreoffice/convert') {
       const form = await new Response(request as any, { headers: { 'content-type': request.headers['content-type']! } }).formData();
       const file = form.get('files') as File;
-      const inside = await file.text();
-      return inside.includes('damaged') || inside.includes([...'EncryptedSummary'].join('\0')) ? response.writeHead(400).end('no') : response.setHeader('x-name', file.name).end(PDF);
+      const inside = Buffer.from(await file.arrayBuffer());
+      const lockedSlides = Buffer.from('dfc4d1f3', 'hex');
+      const locked = !form.get('password') && ['Contract weekend help.doc', 'Cash box 2011.xls'].some((name) => inside.equals(readFileSync(join(import.meta.dirname, 'demo-old', name))));
+      return locked || inside.includes('damaged') || inside.includes(lockedSlides) ? response.writeHead(400).end('no') : response.setHeader('x-name', file.name).end(PDF);
     }
     if (request.headers.authorization !== 'Bearer share') return response.writeHead(200, { 'content-type': 'text/html' }).end('<form>Log in</form>');
     if (url === '/share/12') return response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="plan.docx"' }).end(makeWord(paragraph('linked words')));
@@ -205,13 +208,13 @@ test('READ_ONLY shows files, but nobody can add or remove any', async () => {
 });
 
 test('every file of the demo can be read, and a 3D file is kept once', async () => {
-  const { types } = await search('q=') as { types: { value: string }[] };
-  const hits = (await Promise.all(types.map(({ value }) => search(`q=&type=${value}`)))).flatMap((r) => r.hits as { id: string; record: { file: string; kind: string; show: string; note?: string; locked?: true } }[]);
+  const { facets } = await search('q=') as { facets: Facet[] };
+  const hits = (await Promise.all(facets.find((f) => f.name === 'type')!.values.map(({ value }) => search(`q=&type=${value}`)))).flatMap((r) => r.hits as { id: string; record: { file: string; kind: string; show: string; note?: string; locked?: true } }[]);
   const shop = hits.filter((h) => readdirSync(join(dir, 'shop')).includes(h.record.file));
-  assert.equal(shop.length, 115);
+  assert.equal(shop.length, 130);
   for (const { id, record } of shop) {
     if (record.locked) continue; // The test below opens them.
-    assert.deepEqual([record.show === 'none', record.note], [false, undefined], record.file);
+    assert.deepEqual([record.show === 'none', record.note], [false, record.file === 'Window planets.3mf' ? 'Also in it: How to hang them.pdf' : undefined], record.file);
     if (['drawing', 'model'].includes(record.show)) for (const sheet of record.show === 'model' ? [0, 1, 2] : [0]) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 200, record.file);
     if (record.show === 'model') assert.deepEqual(readdirSync(ORIGINALS).filter((f) => f.startsWith(`${id}.`)), [`${id}.look0`]);
   }
@@ -228,15 +231,24 @@ test('a file with a password is shown to whoever knows it, and nothing in it is 
   assert.deepEqual((await unlock(id, 'sesame')).slice(0, 2), [400, { error: 'That isn\'t the password' }]);
   assert.deepEqual((await unlock(id, 'x'.repeat(5000))).slice(0, 2), [400, { error: 'That isn\'t the password' }]);
   assert.equal((await unlock(id, 'sésame', { 'sec-fetch-site': 'cross-site' }))[0], 403);
-  const [status, { page, macros }, cache] = await unlock(id, 'sésame');
-  assert.deepEqual([status, macros, cache], [200, true, 'no-store']);
-  assert.equal((await get(page.replace(id, '0'.repeat(32)))).status, 404);
-  const shown = await get(page);
+  const [status, { address, macros, pdf, minutes }, cache] = await unlock(id, 'sésame');
+  assert.deepEqual([status, macros, pdf, minutes, cache], [200, true, false, 5, 'no-store']);
+  assert.equal((await get(address.replace(id, '0'.repeat(32)))).status, 404);
+  const other = (await add({ name: 'other.txt' }, 'another file')).id;
+  assert.equal((await get(address.replace(id, other))).status, 404); // An address is only for its own file.
+  const shown = await get(address);
   assert.match(shown.headers.get('content-security-policy')!, /^sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:$/);
   assert.equal(shown.headers.get('cache-control'), 'no-store');
   assert.match(await shown.text(), /quokka<\/td><td>&lt;script&gt;/);
 
-  assert.equal((await get(page)).status, 404); // Only once.
+  // The same tab can open it again. Somebody else types the password, and gets an address of their own.
+  assert.equal((await fetch(at + address, { method: 'HEAD' })).status, 200);
+  assert.equal((await get(address)).status, 200);
+  const second = (await unlock(id, 'sésame'))[1].address;
+  assert.notEqual(second, address);
+  assert.equal((await fetch(at + address, { method: 'DELETE', headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.equal((await fetch(at + address, { method: 'DELETE' })).status, 200); // "Lock it now".
+  assert.deepEqual([(await get(address)).status, (await get(second)).status], [404, 200]);
 
   assert.equal((await search('q=quokka')).total, 0);
   assert.doesNotMatch(await (await get(`/files/${id}/page`)).text(), /quokka/);
@@ -260,20 +272,21 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
   const demo = await start('app.ts', { ...env, READ_ONLY: '1', DEMO_PASSWORDS }, join(dir, 'shop'));
   const find = async (query: string) => await (await fetch(`${demo}/search?${query}`)).json() as any;
   const all = await find('q=');
-  assert.deepEqual([all.total, all.real, all.hits[0].record.made], [415, 115, undefined]); // Newest first, and those are the files.
-  const { total, real, hits } = await find('q=&real=1');
-  assert.deepEqual([total, real], [115, 115]);
+  assert.deepEqual([all.total, all.hits[0].record.made], [430, undefined]); // Newest first, and those are the files.
+  assert.equal((await find('q=&has=file')).total, 130);
 
-  const locked = hits.filter((h: any) => h.record.locked);
-  assert.equal(locked.length, 5);
-  assert.equal((await find('q=')).real, 115);
+  const { hits: locked } = await find('q=&has=password');
+  assert.equal(locked.length, 8);
   for (const { id, record, password } of locked) {
-    const { page, macros } = await (await fetch(`${demo}/files/${id}/unlock`, { method: 'POST', body: password })).json() as any;
-    assert.equal((await fetch(demo + page)).status, 200, record.file);
+    const { address, pdf, macros } = await (await fetch(`${demo}/files/${id}/unlock`, { method: 'POST', body: password })).json() as any;
+    const shown = await fetch(demo + address);
+    assert.deepEqual([shown.status, shown.headers.get('content-type'), shown.headers.get('cache-control')], [200, /\.(doc|xls|ppt)$/.test(record.file) ? 'application/pdf' : 'text/html; charset=utf-8', 'no-store'], record.file);
+    assert.equal(pdf, shown.headers.get('content-type') === 'application/pdf');
+    assert.equal((await fetch(demo + address, { method: 'DELETE' })).status, 200); // Also with READ_ONLY.
     assert.equal(macros, record.file.endsWith('m'));
   }
   assert.equal((await search('q=wages')).hits.some((h: any) => 'password' in h), false); // Only where the demo says so.
-  assert.deepEqual(hits.filter((h: any) => h.record.macros).map((h: any) => h.record.file).sort(), ['Letter with a date.docm', 'Order form.xlsm', 'Price labels.docm', 'Stock count.xlsm', 'Window screen.pptm']);
+  assert.deepEqual((await find('q=&has=macros')).hits.map((h: any) => h.record.file).sort(), ['Letter with a date.docm', 'Old order form with a macro.xls', 'Order form.xlsm', 'Price labels.docm', 'Stock count.xlsm', 'Window screen.pptm']);
 
   const made = await find('q=&type=csv&type=eml');
   for (const kind of ['sheet', 'mail']) {
@@ -289,13 +302,13 @@ test('the page of a demo tells the passwords, and its made-up records have no fi
 });
 
 test('UNLOCK_OLD_PPT opens old PowerPoint files with a password', async () => {
-  const slides = makeOldSlides('axolotl', 'sésame');
+  const slides = lockOldSlides(readFileSync(join(import.meta.dirname, 'demo-old/Shop tour 2012.ppt')), 'sésame');
   await add({ name: 'Old plans.ppt' }, slides);
   const { hits: [{ id, record }] } = await search('q=old+plans');
   assert.deepEqual([record.locked, record.exact, record.note], [true, true, 'Only its name is searched, because it\'s protected with a password']);
   const unlock = async (body: string) => await (await fetch(`${at}/files/${id}/unlock`, { method: 'POST', body })).json() as any;
   assert.deepEqual(await unlock('wrong'), { error: 'That isn\'t the password' });
-  assert.equal(Buffer.from((await unlock('sésame')).pdf, 'base64').compare(PDF), 0);
+  assert.equal(Buffer.from(await (await get((await unlock('sésame')).address)).arrayBuffer()).compare(PDF), 0);
 
   // Without it, they're only saved.
   const other = await start('processor.ts', { UNLOCK_OLD_PPT: '' });
@@ -306,10 +319,36 @@ test('UNLOCK_OLD_PPT opens old PowerPoint files with a password', async () => {
 
 test('files are counted and filtered by their type', async () => {
   const { id } = await add({ name: 'README' }, 'a readme without a type');
-  const { types } = await search('q=');
-  for (const type of ['msg', 'eml', 'stl', '']) assert.ok(types.some((t: { value: string; count: number }) => t.value === type && t.count >= 1), `.${type}`);
+  const { facets } = await search('q=') as { facets: Facet[] };
+  for (const type of ['msg', 'eml', 'stl', '']) assert.ok(facets[0]!.values.some((t) => t.value === type && t.count >= 1), `.${type}`);
   assert.deepEqual([...new Set((await search('q=&type=msg&type=vcf')).hits.map((h: any) => h.record.ending))].sort(), ['msg', 'vcf']);
   assert.ok((await search('q=&type=')).hits.some((h: any) => h.id === id));
+});
+
+test('a search can be narrowed down, and what is picked does not change its own counts', async () => {
+  const mail = (from: string, date: string) => `From: ${from} <${from.split(' ')[0]!.toLowerCase()}@example.com>\r\nSubject: Quetzal\r\nDate: ${date}\r\n\r\nabout the quetzal`;
+  await add({ name: 'one.eml' }, mail('Zelda Quill', 'Mon, 02 Mar 2020 10:00:00 +0000'));
+  await add({ name: 'two.eml' }, mail('Zelda Quill', 'Fri, 31 Dec 2021 23:30:00 +0000'));
+  await add({ name: 'three.eml' }, mail('Yorick Vane', 'Sat, 01 Jan 2022 00:30:00 +0000'));
+  await add({ name: 'quetzal.txt', date: String(Date.UTC(2020, 5, 1)) }, `quetzal ${'long '.repeat(3000)}`);
+  const find = async (more: string) => {
+    const { total, facets } = await search(`q=quetzal${more}`) as { total: number; facets: Facet[] };
+    return [total, Object.fromEntries(facets.map((f) => [f.name, f.values.map((v) => `${v.value} ${v.count}`).join(', ')]))] as const;
+  };
+  assert.deepEqual(await find(''), [4, { type: 'eml 3, txt 1', has: 'file 4', year: '2022 1, 2021 1, 2020 2', size: 'small 3, medium 1', person: 'zelda@example.com 2, yorick@example.com 1' }]);
+  // Two years: any of them. The years keep their counts, and everything else counts only what's left.
+  assert.deepEqual(await find('&year=2021&year=2022'), [2, { type: 'eml 2', has: 'file 2', year: '2022 1, 2021 1, 2020 2', size: 'small 2', person: 'yorick@example.com 1, zelda@example.com 1' }]);
+  // Two facets: both of them, and each counts with the other.
+  assert.deepEqual(await find('&year=2020&type=eml'), [1, { type: 'eml 1, txt 1', has: 'file 1', year: '2022 1, 2021 1, 2020 1', size: 'small 1', person: 'zelda@example.com 1' }]);
+  assert.equal((await find('&person=zelda@example.com&size=small'))[0], 2);
+  assert.equal((await find('&size=medium'))[0], 1);
+  assert.equal((await find('&has=file&has=password'))[0], 0); // Of these, all.
+  for (const nonsense of ['year=soon', 'size=constructor', 'has=toString', 'type=no%22pe']) assert.equal((await find(`&${nonsense}`))[0], 0, nonsense);
+  // What the front page counts is kept for a while, but not when something was added.
+  const files = async () => (await search('q=') as { facets: Facet[] }).facets[0]!.values.find((v) => v.value === 'eml')!.count;
+  const before = await files();
+  await add({ name: 'four.eml' }, mail('Zelda Quill', 'Mon, 02 Mar 2020 10:00:01 +0000'));
+  assert.equal(await files(), before + 1);
 });
 
 test('addresses that aren\'t files', async () => {

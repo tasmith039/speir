@@ -72,7 +72,7 @@ export async function drawing(place, url, sheets) {
 export async function model(place, url) {
   const [three, { OrbitControls }, data] = await Promise.all([import('three'), import('/OrbitControls.js'), load(url).then((r) => r.arrayBuffer())]);
   const length = new DataView(data).getUint32(0, true);
-  const { parts, legend, size: { from, to } } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
+  const { parts, legend, plates, size } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
   const numbers = (Type, where) => new Type(data, 4 + length + where[0], where[1]);
   // The light is worked out with other numbers than the ones that colors are written in.
   const bright = Uint16Array.from({ length: 256 }, (_, i) => new three.Color().setRGB(i / 255, 0, 0, three.SRGBColorSpace).r * 65535);
@@ -83,15 +83,15 @@ export async function model(place, url) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new three.Scene();
   const night = lines || matchMedia('(prefers-color-scheme: dark)').matches; // Thin colored lines are easier to see on black.
-  scene.background = new three.Color(night ? '#191919' : '#f3f3f3');
+  const dark = ({ color }) => color && [1, 3, 5].every((i) => parseInt(color.slice(i, i + 2), 16) < 64);
+  scene.background = new three.Color(!night ? '#f3f3f3' : !lines && parts.some(dark) ? '#50555d' : '#191919'); // Black plastic can't be seen on black.
   const all = new three.Group();
   scene.add(all);
-  const middle = from.map((f, i) => (f + to[i]) / 2);
-  all.position.set(...middle.map((m) => -m));
 
   const triangles = parts.reduce((n, p) => n + (p.kind === 'mesh' ? (p.index ?? p.points)[1] / (p.index ? 3 : 9) : 0), 0);
   let path;
   for (const p of parts) {
+    const before = all.children.length;
     const shape = new three.BufferGeometry();
     shape.setAttribute('position', new three.BufferAttribute(numbers(Float32Array, p.points), 3));
     if (p.colors) shape.setAttribute('color', new three.BufferAttribute(Uint16Array.from(numbers(Uint8Array, p.colors), (c) => bright[c]), 3, true));
@@ -104,10 +104,12 @@ export async function model(place, url) {
       all.add(new three.Mesh(shape, new three.MeshStandardMaterial({ color, vertexColors: !!p.colors, flatShading: !p.smooth, side: three.DoubleSide, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
       if (triangles <= 150_000) all.add(new three.LineSegments(new three.EdgesGeometry(shape, 28), new three.LineBasicMaterial({ color: '#000000', transparent: true, opacity: 0.45 })));
     }
+    for (const o of all.children.slice(before)) o.userData = p;
   }
 
-  const far = Math.hypot(...to.map((t, i) => t - from[i])) / 2 || 1;
-  const camera = new three.PerspectiveCamera(30, 1, far / 100, far * 100);
+  const across = ({ from, to }) => Math.hypot(...to.map((t, i) => t - from[i])) / 2 || 1;
+  let far = across(size);
+  const camera = new three.PerspectiveCamera(30, 1, far / 1000, far * 100);
   camera.up.set(0, 0, 1);
   const light = new three.DirectionalLight('#ffffff', 2.2);
   light.position.set(-0.6, 0.9, 1);
@@ -132,7 +134,22 @@ export async function model(place, url) {
   const watch = new ResizeObserver(resize);
   const start = () => look(0.75, -1.2, 0.7);
   place.replaceChildren(stage, make('div', { className: 'tools' }, button('All', start, 'See all of it'), button('Top', () => look(0, -0.0001, 1)), button('Front', () => look(0, -1, 0)), button('Side', () => look(1, 0, 0))));
-  if (legend) place.append(make('ul', { className: 'legend' }, ...legend.map(({ name, color }) => { const dot = make('i'); dot.style.background = color; return make('li', {}, dot, name); })));
+  const list = make('ul', { className: 'legend' });
+  const tabs = make('div', { className: 'sheets', hidden: !plates });
+  place.append(list, tabs);
+  /** One plate, or all of them. */
+  const show = (i) => {
+    const { from, to } = plates?.[i]?.size ?? size;
+    all.position.set(...from.map((f, k) => -(f + to[k]) / 2));
+    for (const o of all.children) o.visible = !plates?.[i] || o.userData.plate === i;
+    const colors = new Set(parts.filter((p) => !plates?.[i] || p.plate === i).map((p) => p.color));
+    const about = plates && [from.map((f, k) => Number((to[k] - f).toPrecision(4))).join(' × ') + ' mm', plates[i]?.facts].filter(Boolean).join(' · ');
+    list.replaceChildren(...(about ? [make('li', {}, about)] : []), ...(legend ?? []).filter(({ color }) => print || colors.has(color)).map(({ name, color }) => { const dot = make('i'); dot.style.background = color; return make('li', {}, dot, name); }));
+    [...tabs.children].forEach((b, k) => b.setAttribute('aria-pressed', k === i));
+    far = across({ from, to });
+    start();
+  };
+  if (plates) tabs.append(...[...plates.map((p) => p.name), 'All plates'].map((name, i) => button(name, () => show(i))));
   if (print) {
     const n = print.layers.length;
     const said = make('output', {}, `Layer ${n} of ${n}`);
@@ -142,7 +159,7 @@ export async function model(place, url) {
   }
   place.classList.toggle('night', night);
   resize();
-  start();
+  show(0);
   watch.observe(stage);
   return () => {
     watch.disconnect();

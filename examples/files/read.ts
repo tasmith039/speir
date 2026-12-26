@@ -120,7 +120,7 @@ async function readCad(name: string, file: Buffer): Promise<Page> {
   }
   if (/^(dwg|sld|ipt|iam|idw|skp)/.test(ending)) { try { picture = pictureIn(file); } catch { /* The file is damaged, so there is none. */ } }
   else {
-    const { parts, legend: _, picture: own, ...rest } = await readModel(name, file);
+    const { parts, legend: _, plates: __, picture: own, ...rest } = await readModel(name, file);
     if (parts.length) return { ...rest, show: 'model' };
     page = rest;
     picture = own && `data:image/png;base64,${own.toString('base64')}`;

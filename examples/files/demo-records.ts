@@ -28,10 +28,13 @@ function dice(seed: number) {
 }
 type Dice = ReturnType<typeof dice>;
 
-const person = (d: Dice, company: string) => {
-  const name = `${d.of(FIRST)} ${d.of(LAST)}`;
-  return { name, email: `${name.toLowerCase().replace(' ', '.')}@${company.toLowerCase().replace(' ', '-')}.example` };
-};
+/** The people who write and get the mail. The first ones do it most. */
+const PEOPLE = Array.from({ length: 2000 }, (_, i) => {
+  const d = dice(-2 - i);
+  const [name, company] = [`${d.of(FIRST)} ${d.of(LAST)}`, `${d.of(PLACES)} ${d.of(TRADES)}`];
+  return { name, company, email: `${name.toLowerCase().replace(' ', '.')}@${company.toLowerCase().replace(' ', '-')}.example` };
+});
+const somebody = (d: Dice) => PEOPLE[Math.floor(PEOPLE.length * d.next() ** 3)]!;
 const SENTENCES: ((d: Dice, product: string, company: string, number: number) => string)[] = [
   (d, p) => `We'd like to order ${2 + d.upTo(60)} of the ${p}, if you still have them.`,
   (d, _p, c) => `The delivery for ${c} arrives on ${d.of(DAYS)} before ${8 + d.upTo(9)} o'clock.`,
@@ -48,17 +51,21 @@ const SENTENCES: ((d: Dice, product: string, company: string, number: number) =>
 ];
 
 /** How many of a hundred have each ending. */
-const ENDINGS = Object.entries({ eml: 26, msg: 16, pdf: 20, docx: 12, xlsx: 10, csv: 4, pptx: 4, md: 2, txt: 2, ics: 2, vcf: 2 }).flatMap(([ending, n]) => Array<string>(n).fill(ending));
-const [START, END] = [Date.UTC(2012, 0, 2), Date.UTC(2026, 8, 1)];
+const ENDINGS = Object.entries({ eml: 25, msg: 15, pdf: 19, docx: 11, xlsx: 9, csv: 4, pptx: 3, doc: 4, xls: 3, ppt: 1, md: 2, txt: 1, ics: 2, vcf: 1 }).flatMap(([ending, n]) => Array<string>(n).fill(ending));
+const NEW = [Date.UTC(2012, 0, 2), Date.UTC(2026, 8, 1)] as const;
+const OLD = [Date.UTC(2005, 0, 3), Date.UTC(2014, 5, 1)] as const; // When people still used .doc, .xls and .ppt.
 
 /** Record number `i`, for as many as you want. */
 export function record(i: number): Saved {
   const d = dice(i);
   const ending = d.of(ENDINGS);
-  const company = `${d.of(PLACES)} ${d.of(TRADES)}`;
+  const [who, other] = [somebody(d), somebody(d)];
+  const { company } = who;
+  const from = { name: who.name, email: who.email };
   const product = `${d.of(LOOKS)} ${d.of(THINGS)}`;
   const number = 100_000 + i;
-  const date = new Date(START + Math.floor(d.next() * (END - START) / 60_000) * 60_000).toISOString();
+  const [start, end] = ['doc', 'xls', 'ppt'].includes(ending) ? OLD : NEW;
+  const date = new Date(start + Math.floor(d.next() * (end - start) / 60_000) * 60_000).toISOString();
   const left = [...SENTENCES]; // Nothing is said twice.
   const says = (n: number) => Array.from({ length: n }, () => left.splice(d.upTo(left.length), 1)[0]!(d, product, company, number)).join(' ');
   const about = d.of(TOPICS).replace(/^the /, '');
@@ -67,14 +74,14 @@ export function record(i: number): Saved {
   let more: Partial<Saved> = {};
   switch (ending) {
     case 'eml': case 'msg': {
-      const [from, to] = [person(d, company), person(d, `${d.of(PLACES)} ${d.of(TRADES)}`)];
+      const to = { name: other.name, email: other.email };
       const title = d.of([`Order ${number}`, `RE: ${product}`, `Question about the ${product}`, `Invoice ${number}`, `RE: ${about}`, `Delivery to ${d.of(CITIES)}`]);
       file = `${title.replace(':', '')}.${ending}`;
       text = `Hello ${to.name.split(' ')[0]},\n\n${says(2 + d.upTo(3))}\n\n${says(1)}\n\n${d.of(['Thank you', 'Best regards', 'See you soon'])},\n${from.name}\n${company}`;
-      more = { title, from, to: [to], people: [from.name, to.name], ...(d.upTo(5) === 0 && { attachments: [{ name: `Invoice ${number}.pdf`, size: 20_000 + d.upTo(200_000) }] }) };
+      more = { title, from, to: [to], people: [...new Set([from.email, to.email])], ...(d.upTo(5) === 0 && { attachments: [{ name: `Invoice ${number}.pdf`, size: 20_000 + d.upTo(200_000) }] }) };
       break;
     }
-    case 'pdf': case 'xlsx': case 'csv': {
+    case 'pdf': case 'xlsx': case 'xls': case 'csv': {
       const what = d.of(ending === 'pdf' ? ['Invoice', 'Receipt', 'Delivery note', 'Quote'] : ['Order', 'Price list', 'Stock count', 'Sales']);
       const rows = Array.from({ length: 3 + d.upTo(5) }, row);
       file = `${what} ${number} ${company}.${ending}`;
@@ -83,13 +90,11 @@ export function record(i: number): Saved {
     }
     case 'ics': {
       const title = `Meeting about ${about}`;
-      const who = person(d, company);
-      [file, text, more] = [`${title}.ics`, `${title}\n${d.of(CITIES)}\n\nWith ${who.name}, ${company}\n\n${says(1)}`, { title, people: [who.name] }];
+      [file, text, more] = [`${title}.ics`, `${title}\n${d.of(CITIES)}\n\nWith ${who.name}, ${company}\n\n${says(1)}`, { title, people: [who.email] }];
       break;
     }
     case 'vcf': {
-      const who = person(d, company);
-      [file, text, more] = [`${who.name}.vcf`, `${who.name}\n${company}\n${who.email}\n${d.of(CITIES)}\n\n${says(1)}`, { title: who.name, people: [who.name] }];
+      [file, text, more] = [`${who.name}.vcf`, `${who.name}\n${company}\n${who.email}\n${d.of(CITIES)}\n\n${says(1)}`, { title: who.name, people: [who.email] }];
       break;
     }
     default: {
@@ -97,7 +102,7 @@ export function record(i: number): Saved {
       [file, text, more] = [`${title} ${number}.${ending}`, `${title}\n\n${says(2)}\n\n${says(2 + d.upTo(2))}`, { title }];
     }
   }
-  return { file, name: file.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), ending, kind: formatOf(file)!.kind, show: 'page', text, date, size: 2_000 + d.upTo(900_000), made: true, ...more };
+  return { file, name: file.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), ending, kind: formatOf(file)!.kind, show: 'page', text, date, size: Math.round(2_000 * 1.0008 ** d.upTo(9000)), made: true, ...more };
 }
 export const idOf = (i: number) => i.toString(16).padStart(32, '0');
 

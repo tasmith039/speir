@@ -19,11 +19,13 @@ import { TABS } from './grid.ts';
 import { typeOf } from './kinds.ts';
 import type { Upload } from './processor.ts';
 import type { Preview } from './read.ts';
+import { changed, chosenIn, searchWithFacets } from './facets.ts';
 import { FIELDS, INDEX, type Saved } from './record.ts';
 import { escape } from './safe.ts';
 import { readTable } from './text.ts';
+import { Unlocked } from './unlocked.ts';
 
-const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS } = process.env;
+const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS, UNLOCKED_MINUTES = '5' } = process.env;
 
 /** Only for a demo: a JSON file with the names of files and their passwords, which the page tells everybody. */
 const passwords = new Map<string, string>(DEMO_PASSWORDS ? Object.entries(JSON.parse(await readFile(DEMO_PASSWORDS, 'utf8'))) : []);
@@ -85,14 +87,14 @@ async function* everythingIn(from: string): AsyncGenerator<{ id: string; upload:
  * The page of one file, for the frame. The browser runs nothing in it and loads nothing for it: pictures from the
  * internet would tell whoever made the file that it was read, so those wait until someone asks for them.
  */
-function show(response: ServerResponse, record: Pick<Saved, 'html' | 'text' | 'kind'>, pictures: boolean) {
-  response.writeHead(200, {
-    'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': `sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:${pictures ? ' https: http:' : ''}`,
-    'referrer-policy': 'no-referrer',
-  });
+const framed = (pictures = false) => ({
+  'content-type': 'text/html; charset=utf-8',
+  'content-security-policy': `sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:${pictures ? ' https: http:' : ''}`,
+  'referrer-policy': 'no-referrer',
+});
+function pageOf(record: Pick<Saved, 'html' | 'text' | 'kind'>): string {
   const text = record.text.slice(0, 1_000_000);
-  response.end(`<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body class="${record.kind}"><main>${record.html ?? `<pre>${escape(text)}</pre>${text.length < record.text.length ? '<p>There is more of it, which is searched but not shown here.</p>' : ''}`}</main>`);
+  return `<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body class="${record.kind}"><main>${record.html ?? `<pre>${escape(text)}</pre>${text.length < record.text.length ? '<p>There is more of it, which is searched but not shown here.</p>' : ''}`}</main>`;
 }
 const STYLE = `body { font: 15px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fff; margin: 16px; overflow-wrap: anywhere } img { max-width: 100%; height: auto }
 pre { font: inherit; white-space: pre-wrap } .text pre, pre code { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace }
@@ -154,10 +156,9 @@ async function exact(response: ServerResponse, id: string, record: Saved) {
   response.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-cache' }).end(pdf);
 }
 
-/** Pages of files with a password, for the frame that shows them. Each can be opened once, within a minute, and is only here in memory. */
-const unlocked = new Map<string, { id: string } & Pick<Saved, 'html' | 'text' | 'kind'>>();
+const unlocked = new Unlocked(Number(UNLOCKED_MINUTES));
 
-/** What's in a file with a password, for whoever knows that. Neither of them is saved anywhere, or written in the log. */
+/** What's in a file with a password, for whoever knows that. Neither of them is saved on disk or in Speir, or written in the log. */
 async function unlock(request: IncomingMessage, id: string, record: Saved) {
   if (!record.locked) throw new Problem('It has no password');
   let password = '';
@@ -165,12 +166,8 @@ async function unlock(request: IncomingMessage, id: string, record: Saved) {
   const data = record.link ? (await open(record.link)).data : await readFile(original(id));
   const { problem, html, text = '', kind = record.kind, pdf, macros } = await ask('unlock', { file: record.file, data: data.toString('base64'), password });
   if (problem) throw new Problem(problem);
-  if (pdf) return { macros, pdf };
-  const key = randomBytes(16).toString('hex');
-  unlocked.set(key, { id, html, text, kind });
-  if (unlocked.size > 20) unlocked.delete(unlocked.keys().next().value!); // The oldest.
-  setTimeout(() => unlocked.delete(key), 60_000).unref();
-  return { macros, page: `/files/${id}/unlocked/${key}` };
+  const key = unlocked.add(pdf ? { id, type: 'application/pdf', data: Buffer.from(pdf, 'base64') } : { id, type: 'text/html; charset=utf-8', data: Buffer.from(pageOf({ html, text, kind })) });
+  return { macros, address: `/files/${id}/unlocked/${key}`, pdf: !!pdf, minutes: unlocked.minutes };
 }
 
 /** A sheet of a drawing, or the triangles of a 3D file. Those are made once too, and kept small. */
@@ -218,22 +215,21 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!record) throw new Problem('There is no such file');
     response.setHeader('cache-control', 'no-store');
     json(200, await unlock(request, id, record));
+  } else if (request.method === 'DELETE' && part === 'files' && isId(id) && view === 'unlocked') {
+    if (!fromHere(request)) return json(403, { error: 'Not from here' });
+    unlocked.lock(id, key);
+    json(200, { id });
   } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!)) {
     json(403, { error: 'Files can\'t be added or removed here' });
   } else if (request.method === 'GET' && url.pathname === '/search') {
     const text = url.searchParams.get('q')?.trim();
-    const ending = url.searchParams.getAll('type'); // Such as msg.
-    const real = url.searchParams.has('real'); // Without the records of demo-records.ts.
-    const [page, exact] = await Promise.all([files.search({
+    const [{ page, facets, took }, exact] = await Promise.all([searchWithFacets(files, {
       ...(text ? { text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true } : { sort: '-date' }),
-      where: { ...(ending.length && { ending }), ...(real && { made: { not: true } }) },
-      counts: { ending: 50, made: 1 },
       select: ['file', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link', 'locked', 'macros', 'made'], // Not the HTML and the text of every result.
       size: 100,
-    }), officeReady()]);
-    const made = page.counts.made[0]?.count ?? 0; // Also when they're left out: a filter doesn't change the counts of its own field.
+    }, chosenIn(url.searchParams)), officeReady()]);
     json(200, {
-      total: page.total, took: page.took, types: page.counts.ending, ...((made || real) && { real: real ? page.total : page.total - made }), exact, readOnly: !!READ_ONLY,
+      total: page.total, took, facets, exact, readOnly: !!READ_ONLY,
       hits: page.hits.map((h) => (h.record.locked && passwords.has(h.record.file) ? { ...h, password: passwords.get(h.record.file) } : h)),
     });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
@@ -242,16 +238,17 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!record) throw new Problem('There is no such file');
     if (request.method === 'DELETE') {
       await files.delete(id, { refresh: true });
+      changed(files);
+      unlocked.lock(id);
       await Promise.all(['', '.pdf', ...(record.sheets ?? ['']).map((_, i) => `.look${i}`)].map((end) => original(id) + end).map((f) => rm(f, { force: true })));
       return json(200, { id });
     }
     if (view === 'unlocked') {
-      const page = unlocked.get(key);
-      if (page?.id !== id) throw new Problem('Type the password again to see it');
-      unlocked.delete(key);
+      const file = unlocked.get(id, key, request.method === 'HEAD');
       response.setHeader('cache-control', 'no-store');
-      show(response, page, false);
-    } else if (view === 'page') show(response, record.made && record.kind === 'sheet' ? { ...record, ...readTable(record.text) } : record, url.searchParams.has('pictures'));
+      if (!file) throw new Problem('Type the password again to see it');
+      response.writeHead(200, { ...(file.type === 'application/pdf' ? { 'content-disposition': 'inline', 'referrer-policy': 'no-referrer' } : framed()), 'content-type': file.type, 'content-length': file.data.length, 'x-content-type-options': 'nosniff' }).end(file.data);
+    } else if (view === 'page') response.writeHead(200, framed(url.searchParams.has('pictures'))).end(pageOf(record.made && record.kind === 'sheet' ? { ...record, ...readTable(record.text) } : record));
     else if (view === 'exact') await exact(response, id, record);
     else if (view === 'look') await look(response, id, record, Number(url.searchParams.get('sheet')) || 0);
     else if (view === 'original') await send(request, response, id, record, url.searchParams.has('save'));
@@ -265,6 +262,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       if (!link && !(await files.has(saved.id).catch(() => true))) await rm(original(saved.id), { force: true });
       throw e;
     }
+    changed(files);
     json(201, { id: saved.id });
   } else json(404, { error: 'There is nothing here' });
 }

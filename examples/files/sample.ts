@@ -3,7 +3,7 @@ import { createCipheriv, createHash, createHmac } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import CFB from 'cfb';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { keys, rc4 } from './old-ppt.ts';
+import { keys, rc4, unlockPictures } from './old-ppt.ts';
 
 export interface Sample {
   subject: string;
@@ -122,15 +122,15 @@ export const makeSlides = (slides: { lines: string[]; notes?: string }[]) => zip
   '[Content_Types].xml': types({ '/ppt/presentation.xml': 'presentationml.presentation.main', ...Object.fromEntries(slides.flatMap((_, i) => [[`/ppt/slides/slide${i + 1}.xml`, 'presentationml.slide'], [`/ppt/notesSlides/notesSlide${i + 1}.xml`, 'presentationml.notesSlide']])) }),
   '_rels/.rels': links({ r1: ['officeDocument', 'ppt/presentation.xml'] }),
   'ppt/_rels/presentation.xml.rels': links(Object.fromEntries(slides.map((_, i) => [`s${i + 1}`, ['slide', `slides/slide${i + 1}.xml`] as [string, string]]))),
-  'ppt/presentation.xml': `${XML}<p:presentation ${SLIDES}><p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="s${i + 1}"/>`).join('')}</p:sldIdLst></p:presentation>`,
+  'ppt/presentation.xml': `${XML}<p:presentation ${SLIDES}><p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="s${i + 1}"/>`).join('')}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
   ...Object.fromEntries(slides.flatMap(({ lines, notes = '' }, i) => [
     [`ppt/slides/slide${i + 1}.xml`, `${XML}<p:sld ${SLIDES}><p:cSld><p:spTree>${shape('title', lines.slice(0, 1))}${shape('body', lines.slice(1))}</p:spTree></p:cSld></p:sld>`],
     [`ppt/slides/_rels/slide${i + 1}.xml.rels`, links({ n: ['notesSlide', `../notesSlides/notesSlide${i + 1}.xml`] })],
-    [`ppt/notesSlides/notesSlide${i + 1}.xml`, `${XML}<p:notes ${SLIDES}><p:cSld><p:spTree>${shape('body', [notes])}</p:spTree></p:cSld></p:notes>`],
+    [`ppt/notesSlides/notesSlide${i + 1}.xml`, `${XML}<p:notes ${SLIDES}><p:cSld><p:spTree>${shape('body', [notes], true)}</p:spTree></p:cSld></p:notes>`],
   ])),
 });
 const SLIDES = `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${OFFICE}/relationships"`;
-const shape = (type: string, lines: string[]) => `<p:sp><p:nvSpPr><p:cNvPr id="2" name="x"/><p:cNvSpPr/><p:nvPr><p:ph type="${type}"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/>${lines.map((l) => `<a:p><a:r><a:t>${l}</a:t></a:r></a:p>`).join('')}</p:txBody></p:sp>`;
+const shape = (type: string, lines: string[], notes = false) => `<p:sp><p:nvSpPr><p:cNvPr id="2" name="x"/><p:cNvSpPr/><p:nvPr><p:ph type="${type}"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="900000" y="${type === 'title' ? 500000 : 1900000}"/><a:ext cx="10400000" cy="${type === 'title' ? 1200000 : 4300000}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/>${lines.map((l) => `<a:p><a:r>${notes ? '' : `<a:rPr lang="en" sz="${type === 'title' ? 4000 : 2400}"/>`}<a:t>${l}</a:t></a:r></a:p>`).join('')}</p:txBody></p:sp>`;
 
 export function makePdf(text: string): Buffer {
   const content = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
@@ -169,13 +169,47 @@ export function makeStl(size: Corner, name?: string): Buffer {
 }
 
 /** `objects` and `build` are 3MF, and `more` is what a slicer saves next to them. */
-export const make3mf = (objects: string, build: string, more: Record<string, string | Buffer> = {}, unit = 'millimeter') => zip({
-  '3D/3dmodel.model': `${XML}<model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">Lamp</metadata><resources>${objects}</resources><build>${build}</build></model>`, ...more,
+export const make3mf = (objects: string, build: string, more: Record<string, string | Buffer> = {}, unit = 'millimeter', title = 'Lamp') => zip({
+  '3D/3dmodel.model': `${XML}<model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">${title}</metadata><resources>${objects}</resources><build>${build}</build></model>`, ...more,
 });
 export const mesh3mf = (size: Corner) => {
   const all = boxOf(size).flat();
   return `<mesh><vertices>${all.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices><triangles>${all.flatMap((_, i) => (i % 3 ? [] : `<triangle v1="${i}" v2="${i + 1}" v3="${i + 2}"/>`)).join('')}</triangles></mesh>`;
 };
+
+/** A ball, or a flat ring with a `hole`. `paint` gives the code of a triangle's color at a height from -1 to 1. */
+export function ball3mf(radius: number, { flat = 1, hole = 0, paint = () => '' }: { flat?: number; hole?: number; paint?: (height: number) => string } = {}): string {
+  const [around, up] = [48, 32];
+  const corners: string[] = [];
+  const faces: string[] = [];
+  for (let u = 0; u <= up; u++) for (let a = 0; a < around; a++) {
+    const [v, h] = [(a / around) * 2 * Math.PI, hole ? (u / up) * 2 * Math.PI : (u / up - 0.5) * Math.PI];
+    const r = hole ? (radius + hole) / 2 + ((radius - hole) / 2) * Math.cos(h) : radius * Math.cos(h);
+    corners.push(`<vertex x="${(r * Math.cos(v)).toFixed(3)}" y="${(r * Math.sin(v)).toFixed(3)}" z="${(radius * flat * (1 + Math.sin(h))).toFixed(3)}"/>`);
+    if (u === up) continue;
+    const [p, q] = [u * around + a, u * around + ((a + 1) % around)];
+    const code = paint(Math.sin(((u + 0.5) / up - 0.5) * Math.PI));
+    for (const [x, y, z] of [[p, q, q + around], [p, q + around, p + around]]) faces.push(`<triangle v1="${x}" v2="${y}" v3="${z}"${code && ` paint_color="${code}"`}/>`);
+  }
+  return `<mesh><vertices>${corners.join('')}</vertices><triangles>${faces.join('')}</triangles></mesh>`;
+}
+
+export interface BambuPlate { name: string; seconds?: number; grams?: number; parts: { name: string; mesh: string; filament: number; at: Corner }[] }
+/** A project as Bambu Studio saves it: several plates, each with what's printed at once. */
+export function makeBambu(title: string, filaments: { name: string; type: string; color: string }[], plates: BambuPlate[], more: Record<string, string | Buffer> = {}): Buffer {
+  let id = 0;
+  const all = plates.map((plate) => ({ ...plate, parts: plate.parts.map((part) => ({ ...part, id: ++id })) }));
+  const value = (key: string, v: string | number) => `<metadata key="${key}" value="${v}"/>`;
+  return make3mf(
+    all.flatMap(({ parts }) => parts.map((p) => `<object id="${p.id}" type="model">${p.mesh}</object>`)).join(''),
+    all.flatMap(({ parts }, i) => parts.map((p) => `<item objectid="${p.id}" transform="1 0 0 0 1 0 0 0 1 ${p.at[0] + i * 300} ${p.at[1]} ${p.at[2]}"/>`)).join(''),
+    {
+      'Metadata/model_settings.config': `<config>${all.flatMap(({ parts }) => parts.map((p) => `<object id="${p.id}">${value('name', p.name)}${value('extruder', p.filament)}</object>`)).join('')}${all.map((plate, i) => `<plate>${value('plater_id', i + 1)}${value('plater_name', plate.name)}${plate.parts.map((p) => `<model_instance>${value('object_id', p.id)}${value('instance_id', 0)}</model_instance>`).join('')}</plate>`).join('')}</config>`,
+      'Metadata/slice_info.config': `<config><header/>${all.map((p, i) => (p.seconds ? `<plate>${value('index', i + 1)}${value('prediction', p.seconds)}${value('weight', p.grams ?? 0)}</plate>` : '')).join('')}</config>`,
+      'Metadata/project_settings.config': JSON.stringify({ printer_model: 'Bambu Lab P2S', filament_colour: filaments.map((f) => f.color), filament_type: filaments.map((f) => f.type), filament_settings_id: filaments.map((f) => `${f.name} @BBL P2S`) }),
+      ...more,
+    }, 'millimeter', title);
+}
 
 /** A box with flat sides, as CAD programs exchange them. */
 export function makeStep(size: Corner, name: string): Buffer {
@@ -277,30 +311,43 @@ function visualBasic(own: [name: string, base: string][], code: string): Buffer 
   CFB.utils.cfb_add(file, '/PROJECT', Buffer.from(says));
   CFB.utils.cfb_add(file, '/PROJECTwm', Buffer.concat([...modules.map(({ name }) => Buffer.concat([Buffer.from(`${name}\0`), wide(`${name}\0`)])), Buffer.alloc(2)]));
   CFB.utils.cfb_del(file, '/\u0001Sh33tJ5');
+  CFB.utils.cfb_gc(file);
   return Buffer.from(CFB.write(file, { type: 'buffer' }) as Buffer);
 }
 
-/** The parts of a .ppt from before 2007 with a password: one with `text` in it, and a picture. PowerPoint needs more than this. */
-export function makeOldSlides(text: string, password: string, bits = 128): Buffer {
+/** Puts a password on a .ppt from before 2007, as PowerPoint did it from 2003 on. For files that were saved once, without changes added later. */
+export function lockOldSlides(file: Buffer, password: string, bits = 128): Buffer {
   const number = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
-  const record = (type: number, data: Buffer, more = 0) => { const head = Buffer.alloc(8); head.writeUInt16LE(more << 4); head.writeUInt16LE(type, 2); head.writeUInt32LE(data.length, 4); return Buffer.concat([head, data]); };
+  const record = (type: number, data: Buffer) => { const head = Buffer.alloc(8); head.writeUInt16LE(type, 2); head.writeUInt32LE(data.length, 4); return Buffer.concat([head, data]); };
+  const all = CFB.read(file, { type: 'buffer' });
+  const stream = (name: string) => CFB.find(all, name)!;
+  const [user, slides, pictures] = ['/Current User', '/PowerPoint Document', '/Pictures'].map((name) => Buffer.from(stream(name).content as Uint8Array)) as [Buffer, Buffer, Buffer];
+  const edit = slides.subarray(user.readUInt32LE(16));
+  const list = slides.subarray(edit.readUInt32LE(20));
+  const count = list.readUInt32LE(8) >>> 20;
+  if (edit.readUInt32LE(16) || list.readUInt32LE(4) !== 4 + count * 4) throw new Error('It was saved more than once');
   const salt = Buffer.from('0123456789abcdef');
   const key = keys(password, salt, bits);
-  const words = rc4(key(1))(record(0x3e8, Buffer.from(text, 'utf16le')));
+  const places = Array.from({ length: count }, (_, i) => list.readUInt32LE(12 + i * 4));
+  const first = list.readUInt32LE(8) & 0xfffff;
+  places.forEach((at, i) => { const part = slides.subarray(at, at + 8 + slides.readUInt32LE(at + 4)); rc4(key(first + i))(part).copy(part); });
   const check = Buffer.from('a random number!');
+  const open = rc4(key(0));
   const lock = record(0x2f14, Buffer.concat([
     number(0x20002), number(4), number(34), number(4), number(0), number(0x6801), number(0x8004), number(bits), number(1), Buffer.alloc(8), Buffer.alloc(2), // No name for the program that made it.
-    number(16), salt, ...(() => { const open = rc4(key(0)); return [open(check), number(20), open(createHash('sha1').update(check).digest())]; })(),
+    number(16), salt, open(check), number(20), open(createHash('sha1').update(check).digest()),
   ]));
-  const list = record(0x1772, Buffer.concat([number(2 << 20 | 1), number(0), number(words.length)]));
-  const edit = record(0xff5, Buffer.concat([number(0), number(0), number(0), number(words.length + lock.length), number(1), number(2), number(0), number(2)]));
-  const file = CFB.utils.cfb_new();
-  CFB.utils.cfb_add(file, '/Current User', record(0xff6, Buffer.concat([number(20), number(0xf3d1c4df), number(words.length + lock.length + list.length)])));
-  CFB.utils.cfb_add(file, '/PowerPoint Document', Buffer.concat([words, lock, list, edit]));
-  const picture = record(0xf01e, Buffer.concat([Buffer.alloc(16, 7), Buffer.from([255]), PICTURE]), 0x6e0);
-  CFB.utils.cfb_add(file, '/Pictures', Buffer.concat([[0, 8], [8, 24], [24, 25], [25, picture.length]].map(([a, b]) => rc4(key(0))(picture.subarray(a, b)))));
-  CFB.utils.cfb_add(file, '/EncryptedSummary', Buffer.from('secret'));
-  return Buffer.from(CFB.write(file, { type: 'buffer' }) as Buffer);
+  lock.writeUInt16LE(0xf, 0);
+  const start = edit.readUInt32LE(20); // The list and the edit are last, and they're written again behind the lock.
+  const parts = record(0x1772, Buffer.concat([number(((count + 1) << 20 | first) >>> 0), ...places.map(number), number(start)]));
+  const last = record(0xff5, Buffer.concat([edit.subarray(8, 36), number(first + count)]));
+  last.writeUInt32LE(start + lock.length, 20);
+  last.writeUInt32LE(first + count + 1, 28);
+  user.writeUInt32LE(0xf3d1c4df, 12);
+  user.writeUInt32LE(start + lock.length + parts.length, 16);
+  if (pictures.length) unlockPictures(pictures, key(0), true);
+  for (const [name, content] of [['/Current User', user], ['/PowerPoint Document', Buffer.concat([slides.subarray(0, start), lock, parts, last])], ['/Pictures', pictures]] as const) Object.assign(stream(name), { content, size: content.length });
+  return Buffer.from(CFB.write(all, { type: 'buffer' }) as Buffer);
 }
 
 /** `at` gives the color of every pixel. */

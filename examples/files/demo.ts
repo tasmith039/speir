@@ -36,9 +36,13 @@ These are the files of a small shop that doesn't exist: mail, sheets, drawings, 
 | \`telescope\` | emails, the stock list, a 3D part, the floor plan and others |
 | \`cracked\` | a long email with replies inside replies, pictures and files |
 | \`wages\` | a workbook with a password. The page tells you what it is |
-| \`order form\` | a workbook with a macro |
+| \`order form\` | workbooks with a macro |
+| \`business plan\` | slides from 2007, with a password |
+| \`window planets\` | a Bambu Lab project with four plates and painted colors |
 | \`tele\` | "telescope", while you're still typing |
 | \`Ann Lee\` | everything from or about a person |
+
+**Narrow it down** with the choices next to the results: by type, year, size or person, or to files with attachments, a password or macros. Some records are only made up to fill the index, and say so. *A file*, under *Has*, leaves them out.
 
 How does it find things that fast? *How search works*, at the top, explains it with three short animations.
 `],

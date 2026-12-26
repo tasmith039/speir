@@ -1,5 +1,7 @@
 // More files for demo.ts, so that there are about five of each type, and what they're drawn with.
-import { boxOf, dxfLine, dxfText, make3mf, makeDxf, makeExcel, makeLocked, makeMessage, makePdf, makePng, makeSlides, makeStep, makeWord, mesh3mf, paragraph, withMacros } from './sample.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ball3mf, boxOf, dxfLine, dxfText, lockOldSlides, make3mf, makeBambu, makeDxf, makeExcel, makeLocked, makeMessage, makePdf, makePng, makeSlides, makeStep, makeWord, mesh3mf, paragraph, withMacros } from './sample.ts';
 
 export const lines = (...all: string[]) => all.join('\r\n');
 export const pdf = (...all: string[]) => makePdf(all.map((l) => l.replace(/[\\()]/g, '\\$&')).join(') Tj 0 -22 Td ('));
@@ -48,12 +50,26 @@ const planet = ([r, g, b]: [number, number, number], ring = false, stripes = 0) 
 });
 const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>\n`;
 const rtf = (title: string, ...text: string[]) => `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\f0\\fs36\\b ${title}\\b0\\par\\fs22 ${text.join('\\par ')}\\par}`;
-const box3mf = (size: [number, number, number]) => make3mf(`<object id="1" type="model">${mesh3mf(size)}</object>`, '<item objectid="1"/>');
+const box3mf = (title: string, size: [number, number, number]) => make3mf(`<object id="1" type="model">${mesh3mf(size)}</object>`, '<item objectid="1"/>', {}, undefined, title);
+/** The codes that a slicer writes for the second, third and fourth filament. */
+const [ORANGE, BROWN, RED] = ['8', '0C', '1C'];
+const planets = () => makeBambu('Planets for the shop window', [
+  { name: 'Bambu PLA Matte', type: 'PLA', color: '#F2E3C6FF' }, { name: 'Bambu PLA Basic', type: 'PLA', color: '#E8A25BFF' }, { name: 'Bambu PLA Wood', type: 'PLA', color: '#8A5A3BFF' }, { name: 'Bambu PLA Silk', type: 'PLA', color: '#C8452FFF' }, { name: 'Bambu PETG HF', type: 'PETG', color: '#1F2430FF' },
+], [
+  { name: 'Jupiter', seconds: 21_900, grams: 168.4, parts: [{ name: 'Jupiter', filament: 1, at: [128, 128, 0], mesh: ball3mf(60, { paint: (h) => (Math.abs(h + 0.35) < 0.05 ? RED! : Math.abs(h) < 0.12 || Math.abs(Math.abs(h) - 0.62) < 0.09 ? ORANGE! : Math.abs(Math.abs(h) - 0.28) < 0.09 ? BROWN! : '') }) }] },
+  { name: 'Saturn and its rings', seconds: 17_400, grams: 121.7, parts: [
+    { name: 'Saturn', filament: 2, at: [70, 128, 0], mesh: ball3mf(40, { flat: 0.9, paint: (h) => (Math.abs(Math.abs(h) - 0.4) < 0.12 ? BROWN! : '') }) },
+    { name: 'Rings', filament: 1, at: [180, 128, 0], mesh: ball3mf(64, { flat: 0.02, hole: 46 }) }] },
+  { name: 'Mars and Mercury', seconds: 6_300, grams: 38.2, parts: [{ name: 'Mars', filament: 4, at: [90, 128, 0], mesh: ball3mf(24, { paint: (h) => (h > 0.9 ? '4' : '') }) }, { name: 'Mercury', filament: 3, at: [150, 128, 0], mesh: ball3mf(17) }] },
+  { name: 'Stands', seconds: 4_500, grams: 44.9, parts: [0, 1, 2, 3].map((i) => ({ name: `Stand ${i + 1}`, filament: 5, at: [60 + (i % 2) * 90, 80 + (i >> 1) * 90, 0], mesh: ball3mf(26, { flat: 0.15, hole: 14 }) })) },
+], { 'Auxiliaries/Assembly Guide/How to hang them.pdf': makePdf('Hang Jupiter in the middle') });
 const boxStl = (name: string, ...boxes: { size: [number, number, number]; at: [number, number, number] }[]) => solid(name, ...boxes.flatMap(({ size, at }) => boxOf(size).map((t) => `facet normal 0 0 0\nouter loop\n${t.map((c) => `vertex ${c.map((n, i) => n + at[i]!).join(' ')}\n`).join('')}endloop\nendfacet\n`)));
 
 /** What to type for the files with a password. The page of the demo shows it. */
-export const PASSWORDS: Record<string, string> = { 'Wages 2027.xlsx': 'saturn', 'Suppliers.xlsx': 'jupiter', 'Alarm and keys.docx': 'venus', 'Plans for a second shop.pptx': 'mars', 'Discounts with a macro.xlsm': 'neptune' };
+export const PASSWORDS: Record<string, string> = { 'Wages 2027.xlsx': 'saturn', 'Suppliers.xlsx': 'jupiter', 'Alarm and keys.docx': 'venus', 'Plans for a second shop.pptx': 'mars', 'Discounts with a macro.xlsm': 'neptune', 'Contract weekend help.doc': 'mercury', 'Cash box 2011.xls': 'uranus', 'Business plan 2007.ppt': 'pluto' };
 const lock = (name: string, file: Buffer) => makeLocked(file, PASSWORDS[name]!);
+/** LibreOffice wrote these, because the formats from before 2007 are too much work to write here. It can't lock slides. */
+const old = (name: string) => { const file = readFileSync(join(import.meta.dirname, 'demo-old', name)); return name.endsWith('.ppt') && PASSWORDS[name] ? lockOldSlides(file, PASSWORDS[name]) : file; };
 
 export const MORE: Record<string, [day: string, data: string | Buffer]> = {
   // With a password.
@@ -75,6 +91,13 @@ export const MORE: Record<string, [day: string, data: string | Buffer]> = {
   'Letter with a date.docm': ['2026-11-25', withMacros(word('Your order is ready', 'Dear customer,', 'Your order is waiting for you behind the counter. We keep it for two weeks.', 'See you soon, the shop'), 'Sub InsertToday()\r\n    Selection.TypeText Format(Date, "d mmmm yyyy")\r\nEnd Sub\r\n')],
   'Price labels.docm': ['2026-11-26', withMacros(word('Price labels', 'Star Atlas: 32', 'Toy Telescope: 15', 'Lunch Box: 18'), 'Sub BigLetters()\r\n    ActiveDocument.Content.Font.Size = 36\r\nEnd Sub\r\n')],
   'Window screen.pptm': ['2026-11-27', withMacros(makeSlides([{ lines: ['Now in the window', 'Telescopes from 15', 'A star atlas that needs no battery'], notes: 'Runs on the screen in the window, all day.' }]), 'Sub StartAgain()\r\n    ActivePresentation.SlideShowSettings.Run\r\nEnd Sub\r\n')],
+
+  // From before 2007, or from programs that still saved like that.
+  ...Object.fromEntries(Object.entries({
+    'Lease 2009.doc': '2009-08-20', 'Hot chocolate recipe.doc': '2008-12-03', 'Minutes team meeting 2010.doc': '2010-02-09', 'Reminder letter.doc': '2011-05-16', 'Contract weekend help.doc': '2011-02-28',
+    'Stock 2008.xls': '2008-06-30', 'Budget 2010.xls': '2010-01-04', 'Club members.xls': '2010-10-11', 'Old order form with a macro.xls': '2009-03-17', 'Cash box 2011.xls': '2011-12-24',
+    'Opening party 2007.ppt': '2007-09-01', 'Telescopes for schools.ppt': '2009-04-22', 'How the Moon moves.ppt': '2010-11-02', 'Shop tour 2012.ppt': '2012-04-19', 'Business plan 2007.ppt': '2007-01-15',
+  }).map(([name, day]) => [name, [day, old(name)] as [string, Buffer]])),
 
   'Opening hours.md': ['2026-10-20', '# Opening hours\n\n| Day | Open |\n| --- | --- |\n| Monday | closed |\n| Tuesday to Friday | 10 to 18 |\n| Saturday | 9 to 16 |\n\nIn December we\'re also open on Mondays.\n'],
   'How to clean a lens.md': ['2026-10-12', '# How to clean a lens\n\n1. **Blow** the dust off. Never wipe a dry lens.\n2. Put *one drop* of cleaner on a soft cloth, not on the glass.\n3. Wipe from the middle to the edge.\n\n> Less is more: a little dust doesn\'t matter at night.\n'],
@@ -148,11 +171,11 @@ export const MORE: Record<string, [day: string, data: string | Buffer]> = {
   'Battery cover.step': ['2026-10-20', makeStep([42, 60, 3], 'Battery cover')],
   'Shelf board.step': ['2026-10-20', makeStep([800, 200, 18], 'Shelf board')],
   'Label holder.step': ['2026-10-21', makeStep([70, 40, 5], 'Label holder')],
-  'Dice.3mf': ['2026-10-22', box3mf([16, 16, 16])],
-  'Ruler.3mf': ['2026-10-22', box3mf([150, 25, 3])],
-  'Book end.3mf': ['2026-10-23', box3mf([90, 100, 12])],
-  'Pen tray.3mf': ['2026-10-23', box3mf([180, 70, 20])],
-  'Test cube.3mf': ['2026-10-24', box3mf([20, 20, 20])],
+  'Dice.3mf': ['2026-10-22', box3mf('Dice', [16, 16, 16])],
+  'Ruler.3mf': ['2026-10-22', box3mf('Ruler', [150, 25, 3])],
+  'Book end.3mf': ['2026-10-23', box3mf('Book end', [90, 100, 12])],
+  'Pen tray.3mf': ['2026-10-23', box3mf('Pen tray', [180, 70, 20])],
+  'Window planets.3mf': ['2026-12-12', planets()],
 
   'Till log.txt': ['2026-12-19', lines('10:02 opened by Mia', '10:41 Star Atlas 32.00 card', '11:15 Toy Telescope 15.00 cash', '12:30 closed for lunch', '13:05 opened by Omar', '17:58 closed, 214.50')],
   'Shopping list.txt': ['2026-12-14', lines('Hot chocolate, a lot', 'Paper stars', 'Batteries', 'Gift paper without snowmen')],

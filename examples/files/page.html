@@ -7,7 +7,7 @@
 <style>
   :root { color-scheme: light dark; --line: light-dark(#ddd, #3a3a3a); --quiet: light-dark(#666, #a0a0a0); --chosen: light-dark(#e8effa, #26344a); --back: light-dark(#fff, #1b1b1b); --desk: light-dark(#f3f3f3, #111) }
   * { box-sizing: border-box }
-  body { margin: 0; height: 100vh; display: grid; grid-template: auto auto 1fr / minmax(260px, 360px) 1fr; font: 15px/1.4 system-ui, sans-serif; background: var(--back) }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 210px minmax(240px, 330px) 1fr; font: 15px/1.4 system-ui, sans-serif; background: var(--back) }
   header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line) }
   input[type=search] { flex: 1; max-width: 520px; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px }
   .add[aria-pressed=true] { background: var(--chosen) } .add { font: inherit; color: inherit; background: none; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; white-space: nowrap }
@@ -16,15 +16,17 @@
   dialog { border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(560px, 90vw) }
   dialog input { width: 100%; font: inherit; padding: 8px 12px; margin: 8px 0 14px; border: 1px solid var(--line); border-radius: 8px }
   #said { color: var(--quiet); overflow-wrap: anywhere }
-  #types { grid-column: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line) }
-  #types button { font: inherit; font-size: 13px; color: inherit; background: none; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; cursor: pointer }
-  #types button[aria-pressed=true] { background: var(--chosen); border-color: currentColor }
-  #list { overflow: auto; border-right: 1px solid var(--line); grid-column: 1 }
+  #facets { grid-column: 1; grid-row: 2; overflow: auto; border-right: 1px solid var(--line); padding: 4px 8px 16px }
+  #facets h2 { font-size: 13px; margin: 14px 8px 4px; color: var(--quiet); font-weight: 600 }
+  #facets button { display: flex; gap: 8px; width: 100%; font: inherit; font-size: 14px; text-align: left; color: inherit; background: none; border: 0; border-radius: 6px; padding: 3px 8px; cursor: pointer }
+  #facets button span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } #facets button span + span { color: var(--quiet); font-size: 13px; font-variant-numeric: tabular-nums }
+  #facets button:hover { background: var(--desk) } #facets button[aria-pressed=true] { background: var(--chosen); font-weight: 600 } #facets button.more { color: var(--quiet); font-size: 13px }
+  #list { overflow: auto; border-right: 1px solid var(--line); grid-column: 2; grid-row: 2 }
   #list button { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; cursor: pointer }
   #list button[aria-current=true] { background: var(--chosen) }
   #list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   #list span { color: var(--quiet); font-size: 13px }
-  main { grid-column: 2; grid-row: 2 / 4; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+  main { grid-column: 3; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
   #about { padding: 14px 16px; border-bottom: 1px solid var(--line) }
   #about h1 { font-size: 19px; margin: 0 0 4px; overflow-wrap: anywhere }
   #about p { margin: 2px 0; color: var(--quiet); font-size: 13px }
@@ -56,13 +58,18 @@
   @container (max-width: 619px) { .explain .animation { display: flex; flex-direction: column } .explain .side { display: contents } .explain :is(h1, .says, figure, .steps) { flex: none } .explain .says { min-height: 4.4em } .explain figure { order: 1; width: 100%; margin: 12px auto 0 } .explain p.quiet { order: 2 } .explain .steps { grid-template-columns: auto repeat(4, auto) } .explain .toggle { grid-row: 1 } .explain .parts { margin-bottom: 14px } .explain .parts button { flex: auto; padding: 7px 4px; font-size: 13px } }
   body.over { outline: 3px dashed Highlight; outline-offset: -6px }
   [hidden] { display: none !important }
-  @media (max-width: 700px) { body { grid-template: auto auto 34% 1fr / 1fr } #list, #types { border-right: 0 } #list { border-bottom: 1px solid var(--line) } #types { flex-wrap: nowrap; overflow-x: auto } #types button { flex: none } main { grid-column: 1; grid-row: 4 } header { flex-wrap: wrap }
-    body:has(.explain) { grid-template: auto 1fr / 1fr } body:has(.explain) :is(#list, #types) { display: none } body:has(.explain) main { grid-row: 2 } }
+  @media (min-width: 1051px) { body:has(#facets:empty) { grid-template-columns: 0 minmax(240px, 330px) 1fr } #facets:empty { padding: 0; border: 0 } }
+  /* Without room for three columns, a button shows the choices in place of the results. */
+  @media (min-width: 1051px) { #narrow { display: none } }
+  @media (max-width: 1050px) { body { grid-template: auto 1fr / minmax(240px, 340px) 1fr } #list, #facets { grid-column: 1 } main { grid-column: 2 } body:not(.narrowing) #facets, body.narrowing #list { display: none } }
+  @media (max-width: 700px) { body { grid-template: auto 38% 1fr / 1fr } #list, #facets { border-right: 0; border-bottom: 1px solid var(--line) } main { grid-column: 1; grid-row: 3 } header { flex-wrap: wrap }
+    body:has(.explain) { grid-template: auto 1fr / 1fr } body:has(.explain) :is(#list, #facets) { display: none } body:has(.explain) main { grid-row: 2 } }
 </style>
 <header>
   <input type="search" id="q" placeholder="Search files" aria-label="Search files" autofocus>
   <label class="add" hidden>Add files<input type="file" id="files" multiple></label>
   <button class="add" id="linked" hidden>Add a link</button>
+  <button class="add" id="narrow" aria-pressed="false" aria-controls="facets">Narrow down</button>
   <button class="add" id="how" aria-pressed="false">How search works</button>
   <span id="said" role="status"></span>
 </header>
@@ -70,7 +77,7 @@
   <label>Link to a file<input type="url" id="link" placeholder="https://" required></label>
   <button class="add">Add</button> <button class="add" type="button" id="cancel">Cancel</button>
 </form></dialog>
-<div id="types" role="group" aria-label="Types of files"></div>
+<div id="facets" role="group" aria-label="Narrow down"></div>
 <nav id="list" aria-label="Files"></nav>
 <main>
   <div id="about" hidden><h1></h1><p id="who"></p><p id="with"></p><p id="note"></p><p id="actions"></p></div>
@@ -87,8 +94,10 @@ const size = (n) => n === undefined ? '' : n < 1000 ? `${n} bytes` : n < 1e6 ? `
 const people = (list) => list.map((p) => p.name).join(', ');
 /** People know mail, appointments and contacts by what's in them, and other files by their name. */
 const nameOf = (r) => (['mail', 'event', 'contact'].includes(r.kind) && r.title) || r.file;
-const chosen = new Set();
-let onlyReal = false; // Without the made-up records of a demo.
+/** What's picked next to the results, such as `type=msg`. */
+const chosen = new URLSearchParams();
+const unfolded = new Set(); // The facets that show all their values.
+const NAMES = { small: 'Under 10 kB', medium: '10 to 100 kB', large: '100 kB to 1 MB', huge: 'Over 1 MB', attachments: 'Attachments', password: 'A password', macros: 'Macros', file: 'A file' };
 let latest = 0;
 let canExact = false;
 let canChange = false;
@@ -100,24 +109,42 @@ async function ask(url, options) {
   return answer;
 }
 
+/** The choices, each with how many files it leaves. */
+function narrow(facets, total) {
+  const several = 6;
+  $('facets').replaceChildren(...facets.flatMap(({ name, label, values }) => {
+    const mine = chosen.getAll(name);
+    // What's picked stays, so that it can be taken back. How many it leaves isn't known when it's not in the list.
+    const all = [...values, ...mine.filter((value) => !values.some((v) => v.value === value)).map((value) => ({ value, count: name === 'person' ? undefined : 0 }))]
+      .filter(({ value, count }) => mine.includes(value) || !(name === 'has' && value === 'file' && count === total)); // Without a demo's made-up records, all of them have one.
+    if (!all.length || (all.length === 1 && !mine.length && name !== 'has')) return [];
+    const shown = unfolded.has(name) || all.length <= several + 1 ? all : all.filter(({ value }, i) => i < several || mine.includes(value));
+    const rows = shown.map(({ value, count }) => {
+      const b = make('button', { onclick: () => { if (chosen.has(name, value)) chosen.delete(name, value); else chosen.append(name, value); search(); } },
+        make('span', {}, name === 'type' ? typeOf(value) : NAMES[value] ?? value), make('span', {}, count === undefined ? '' : count.toLocaleString()));
+      b.dataset.choice = `${name}=${value}`;
+      b.setAttribute('aria-pressed', mine.includes(value));
+      return b;
+    });
+    if (all.length > several + 1) rows.push(make('button', { className: 'more', onclick: () => { unfolded.delete(name) || unfolded.add(name); narrow(facets, total); } }, unfolded.has(name) ? 'Fewer' : `${all.length - shown.length} more`));
+    return [make('h2', {}, label), ...rows];
+  }));
+  if (chosen.size) $('facets').prepend(make('button', { className: 'more', onclick: () => { for (const name of [...chosen.keys()]) chosen.delete(name); search(); } }, 'Show everything again'));
+  $('narrow').textContent = chosen.size ? `Narrow down (${chosen.size})` : 'Narrow down';
+}
+
 async function search() {
   const mine = ++latest;
   try {
-    const { total, took, types, real, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...[...chosen].map((type) => ['type', type]), ...(onlyReal ? [['real', '1']] : [])]));
+    const { total, took, facets, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...chosen]));
     if (mine !== latest) return; // A newer search has been typed since.
     canExact = exact;
     canChange = !readOnly;
     for (const e of [$('files').parentElement, $('linked')]) e.hidden = readOnly;
     $('said').textContent = `${total === 1 ? '1 file' : `${total.toLocaleString()} files`} in ${took} ms`;
-    const counts = [...types, ...[...chosen].filter((type) => !types.some((c) => c.value === type)).map((value) => ({ value, count: 0 }))];
-    $('types').hidden = counts.length < 2 && real === undefined;
-    const all = make('button', { onclick: () => { onlyReal = !onlyReal; search(); }, title: 'The others are made up to fill the index' }, `With a file ${(real ?? 0).toLocaleString()}`);
-    all.setAttribute('aria-pressed', onlyReal);
-    $('types').replaceChildren(...(real === undefined ? [] : [all]), ...counts.map(({ value, count }) => {
-      const b = make('button', { onclick: () => { chosen.delete(value) || chosen.add(value); search(); } }, `${typeOf(value)} ${count.toLocaleString()}`);
-      b.setAttribute('aria-pressed', chosen.has(value));
-      return b;
-    }));
+    const focus = document.activeElement?.dataset?.choice;
+    narrow(facets, total);
+    if (focus) $('facets').querySelector(`[data-choice="${CSS.escape(focus)}"]`)?.focus(); // They're new buttons, and people use the keyboard too.
     $('list').replaceChildren(...hits.map(({ id, record, password }) => {
       if (password) record.password = password;
       const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [typeOf(record.ending), record.from?.name, when(record.date)].filter(Boolean).join(' · ')));
@@ -209,37 +236,60 @@ const leave = () => { history.pushState(null, '', location.pathname); how(); };
 
 const notes = (record, macros = record.macros) => [record.made && 'Made up to fill the index, so there\'s no file behind it.', record.note && `${record.note}.`, macros && 'It has macros. They don\'t run here, but they can if you open the original in Office.'].filter(Boolean).join(' ');
 
-/** Asks for the password of a file, and shows what's in it until something else is opened. */
-function locked(record, at) {
+/**
+ * Files with a password that were opened in this tab. The server keeps what's in them for some minutes, and only this tab
+ * knows where: another one asks for the password again.
+ */
+const opened = { of: (id) => JSON.parse(sessionStorage.getItem(`open ${id}`)), keep: (id, file) => sessionStorage.setItem(`open ${id}`, JSON.stringify(file)), forget: (id) => sessionStorage.removeItem(`open ${id}`) };
+
+function reveal(id, record, { address, pdf: paper, macros, minutes }) {
+  view(paper ? pdf(address) : sandboxed(address));
+  $('note').textContent = [minutes && `This tab can open it without the password until ${minutes === 1 ? 'a minute' : `${minutes} minutes`} after you last opened it.`, notes({}, macros)].filter(Boolean).join(' ');
+  if (!minutes) return;
+  const lock = make('button', { onclick: async () => {
+    opened.forget(id);
+    view(locked(id, record));
+    $('note').textContent = notes(record);
+    lock.remove();
+    await ask(address, { method: 'DELETE' }).catch((e) => { $('said').textContent = e.message; });
+  } }, 'Lock it now');
+  $('actions').append(lock);
+}
+
+/** Asks for the password of a file, unless this tab had it a moment ago. */
+function locked(id, record) {
   const word = make('input', { type: 'password', autocomplete: 'off', required: true, autofocus: true });
   const said = make('p', { role: 'alert' });
   const go = make('button', { className: 'add' }, 'Open');
-  const form = make('form', { className: 'card' }, make('b', {}, record.ending || 'File'), make('p', {}, 'It\'s protected with a password. What\'s in it is only shown to you, and nothing of it is saved.'), make('label', {}, 'Password ', word), ' ', go, ...(record.password ? [make('p', {}, 'The password of this example is ', make('b', { className: 'word' }, record.password))] : []), said);
+  const form = make('form', { className: 'card' }, make('b', {}, record.ending || 'File'), make('p', {}, 'It\'s protected with a password. What\'s in it is only shown to you, and it isn\'t saved or searched.'), make('label', {}, 'Password ', word), ' ', go, ...(record.password ? [make('p', {}, 'The password of this example is ', make('b', { className: 'word' }, record.password))] : []), said);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const mine = views;
     go.disabled = true;
     said.textContent = 'Opening it…';
     try {
-      const { page: address, pdf: paper, macros } = await ask(`${at}/unlock`, { method: 'POST', body: word.value });
-      if (mine !== views) return; // Something else is open by now.
-      if (paper) {
-        const src = URL.createObjectURL(new Blob([Uint8Array.from(atob(paper), (c) => c.charCodeAt(0))], { type: 'application/pdf' }));
-        view(pdf(src));
-        stop = () => URL.revokeObjectURL(src);
-      } else view(sandboxed(address));
-      $('note').textContent = notes({}, macros);
+      const file = await ask(`/files/${id}/unlock`, { method: 'POST', body: word.value });
+      if (file.minutes) opened.keep(id, file);
+      if (mine === views) reveal(id, record, file); // Or something else is open by now.
     } catch (e) {
       said.textContent = `${e.message}.`;
       go.disabled = false;
       word.select();
     }
   };
-  return form;
+  const before = opened.of(id);
+  if (!before) return form;
+  const waiting = make('div', { className: 'card' }, 'Opening it…');
+  fetch(before.address, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
+    if (!ok) opened.forget(id);
+    if (!waiting.isConnected) return; // Something else is open by now.
+    if (ok) reveal(id, record, before); else { view(form); word.focus(); }
+  });
+  return waiting;
 }
 
 function show(record, { at, original, paper, link }) {
-  if (record.locked && (canExact || !record.exact)) return locked(record, at);
+  if (record.locked && (canExact || !record.exact)) return locked(current, record);
   if (record.show === 'page') return page(at);
   if (record.show === 'pdf' || (record.show === 'none' && record.exact)) return canExact ? pdf(paper) : card(record, 'It takes LibreOffice to show this file, and that isn\'t running.');
   if (record.show === 'none') return card(record, 'There is no preview of this file.');
@@ -272,7 +322,7 @@ async function add(all) {
     const [what, body] = typeof one === 'string' ? [{ link: one }] : [{ name: one.name, date: one.lastModified }, one];
     try { last = (await ask('/files?' + new URLSearchParams(what), { method: 'POST', body })).id; } catch (e) { wrong.push(`${what.name ?? what.link}: ${e.message}`); }
   }
-  if (all.length === 1 && last) { $('q').value = ''; chosen.clear(); }
+  if (all.length === 1 && last) { $('q').value = ''; for (const name of [...chosen.keys()]) chosen.delete(name); }
   const hits = await search();
   const added = all.length === 1 && hits?.find((h) => h.id === last);
   if (added) open(added.id, added.record);
@@ -282,6 +332,7 @@ async function add(all) {
 let typing;
 $('q').oninput = () => { if (location.hash) leave(); clearTimeout(typing); typing = setTimeout(search, 80); };
 $('files').onchange = (e) => { add([...e.target.files]); e.target.value = ''; };
+$('narrow').onclick = () => $('narrow').setAttribute('aria-pressed', document.body.classList.toggle('narrowing'));
 $('how').onclick = () => { if ($('how').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'words'; };
 window.onhashchange = how;
 $('linked').onclick = () => { $('link').value = ''; $('ask').showModal(); };

@@ -120,7 +120,9 @@ function isLockedOpenDocument(file: Buffer): boolean {
 function lockOf(file: Buffer): Opened['only'] {
   const old = isOld(file) ? read(file) : undefined;
   if (!old) return undefined;
-  if (CFB.find(old, '/EncryptedSummary')) return 'powerpoint';
+  // PowerPoint starts with a number that's different when the rest is encrypted.
+  const slides = streamOf(old, '/Current User');
+  if (CFB.find(old, '/EncryptedSummary') || (slides && slides.length >= 16 && slides.readUInt32LE(12) === 0xf3d1c4df)) return 'powerpoint';
   const word = streamOf(old, '/WordDocument');
   if (word && word.length > 12 && word.readUInt16LE(10) & 0x100) return 'libreoffice';
   const excel = streamOf(old, '/Workbook') ?? streamOf(old, '/Book');

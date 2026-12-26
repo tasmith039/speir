@@ -18,9 +18,14 @@ export interface Part {
   colors?: Uint8Array;
   /** For what's printed: how many corners there are up to each layer. */
   layers?: number[];
+  /** Which of the plates it's on. */
+  plate?: number;
 }
+/** What's printed at once. */
+export interface Plate { name: string; facts?: string }
 export interface Model {
   parts: Part[];
+  plates?: Plate[];
   title?: string;
   facts?: string;
   text: string;
@@ -51,7 +56,7 @@ export async function readModel(name: string, file: Buffer): Promise<Model> {
 }
 
 /** Everything the page needs in one piece: how long the description is, the description, and then all the numbers. */
-export function pack({ parts, legend }: Model): Buffer {
+export function pack({ parts, legend, plates }: Model): Buffer {
   const rest: Buffer[] = [];
   let at = 0;
   const put = (a: Float32Array | Uint32Array | Uint8Array | undefined) => {
@@ -61,7 +66,7 @@ export function pack({ parts, legend }: Model): Buffer {
     at += Math.ceil(a.byteLength / 4) * 4;
     return [from, a.length];
   };
-  const head = JSON.stringify({ size: sizeOf(parts), legend, parts: parts.map(({ points, index, colors, ...part }) => ({ ...part, points: put(points), index: put(index), colors: put(colors) })) });
+  const head = JSON.stringify({ size: sizeOf(parts), legend, plates: plates?.map((p, i) => ({ ...p, size: sizeOf(parts.filter((part) => part.plate === i)) })), parts: parts.map(({ points, index, colors, ...part }) => ({ ...part, points: put(points), index: put(index), colors: put(colors) })) });
   const start = Buffer.from(head.padEnd(Math.ceil(Buffer.byteLength(head) / 4) * 4 + head.length - Buffer.byteLength(head)));
   const length = Buffer.alloc(4);
   length.writeUInt32LE(start.length);
@@ -80,12 +85,12 @@ export function measured(parts: Part[], unit: string): string {
 }
 
 /** What all of them have in common. */
-function made(parts: Part[], unit: string, names: Iterable<string | undefined> = [], more: Partial<Model> & { also?: (string | undefined | false)[] } = {}): Model {
+function made(parts: Part[], unit: string | undefined, names: Iterable<string | undefined> = [], more: Partial<Model> & { also?: (string | undefined | false)[] } = {}): Model {
   const { also = [], ...rest } = more;
   parts = parts.filter((p) => p.points.length);
   if (!parts.length) throw new Error('There are no shapes in it');
   for (const { points } of parts) for (let i = 0; i < points.length; i++) if (!Number.isFinite(points[i])) throw new Error('It has a point that isn\'t a number');
-  return { ...rest, parts, facts: [measured(parts, unit), ...also].filter(Boolean).join(' · '), text: [...new Set([rest.title, rest.text, ...names].filter((n): n is string => !!n?.trim()))].join('\n') };
+  return { ...rest, parts, facts: [unit !== undefined && measured(parts, unit), ...also].filter(Boolean).join(' · '), text: [...new Set([rest.title, rest.text, ...names].filter((n): n is string => !!n?.trim()))].join('\n') };
 }
 
 const tooLarge = () => Object.assign(new Error('Too large'), { officeIssue: { code: 'LIMIT' } });
@@ -223,9 +228,10 @@ function eachTag(xml: Buffer | string, open: (tag: string, a: Attributes) => voi
   parser.end(xml.toString('utf8'));
 }
 
-function unpack(file: Buffer, wanted: RegExp): Record<string, Buffer> {
+function unpack(file: Buffer, wanted: RegExp, see: (name: string) => void = () => {}): Record<string, Buffer> {
   let total = 0;
   const all = unzipSync(file, { filter: ({ name, originalSize }) => {
+    see(name);
     if (!wanted.test(name)) return false;
     if ((total += originalSize) > UNPACKED) throw tooLarge();
     return true;
@@ -235,7 +241,9 @@ function unpack(file: Buffer, wanted: RegExp): Record<string, Buffer> {
 
 const MM: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, feet: 304.8, meter: 1000 };
 const isColor = (c?: string) => (c && /^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7).toLowerCase() : undefined);
-const textOf = (html: string) => html.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/<br\s*\/?>|<\/(p|li|h\d)>/g, '\n').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim();
+/** Descriptions are web pages, and Bambu Studio writes them as text twice. */
+const textOf = (html: string) => html.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/<br\s*\/?>|<\/(p|li|h\d)>/g, '\n').replace(/<[^>]*>/g, '')
+  .replace(/&(?:nbsp|quot|lt|gt|amp|#(\d{2,5}));/g, (all, n) => (n ? String.fromCharCode(n) : { '&nbsp;': ' ', '&quot;': '"', '&lt;': '<', '&gt;': '>', '&amp;': '&' }[all]!)).replace(/\n\s*\n/g, '\n').trim();
 
 /** Three directions and a place, as twelve numbers. */
 type Place = number[];
@@ -248,10 +256,31 @@ const then = (a: Place, b: Place): Place => {
   return out;
 };
 
-interface Thing { name?: string; color?: string; corners: number[]; faces: number[]; beams: number[]; paint: (string | undefined)[]; inside: { id: string; path: string; place: Place }[] }
+interface Thing { name?: string; color?: string; corners: number[]; faces: number[]; beams: number[]; paint: (string | undefined)[]; brush: Map<number, string>; inside: { id: string; path: string; place: Place }[] }
+
+/**
+ * Bambu Studio, OrcaSlicer and PrusaSlicer let people paint on a part. A triangle then has a code, read from its end: it's
+ * all of one filament, or split into two to four smaller ones that each have a code. 0 is the filament of the part.
+ */
+function brushed(code: string, corners: Corner3[], put: (corners: Corner3[], filament: number) => void) {
+  let at = code.length;
+  const next = () => (at > 0 ? parseInt(code[--at]!, 16) : 0);
+  const half = (a: Corner3, b: Corner3): Corner3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  const go = (t: Corner3[], depth: number) => {
+    const n = next();
+    const sides = n & 3; // That have a new corner in the middle.
+    if (!sides || depth > 12) return put(t, sides ? 0 : n >> 2 === 3 ? next() + 3 : n >> 2);
+    const [a, b, c] = [0, 1, 2].map((i) => t[(i + (n >> 2)) % 3]!) as [Corner3, Corner3, Corner3];
+    const [ab, bc, ca] = [half(a, b), half(b, c), half(c, a)];
+    for (const piece of sides === 1 ? [[bc, c, a], [a, b, bc]] : sides === 2 ? [[b, c, ca], [ab, b, ca], [a, ab, ca]] : [[ab, bc, ca], [bc, c, ca], [ab, b, bc], [a, ab, ca]]) go(piece, depth + 1);
+  };
+  go(corners, 0);
+}
+type Corner3 = [number, number, number];
 
 function threeMf(file: Buffer): Model {
-  const all = unpack(file, /\.(model|rels|config|gcode)$|^\/?(metadata\/(thumbnail|plate_1)|thumbnails\/[^/]*)\.png$/i);
+  const extra: string[] = []; // Instructions and pictures that somebody put in it.
+  const all = unpack(file, /\.(model|rels|config|gcode)$|^\/?(metadata\/(thumbnail|plate_1)|thumbnails\/[^/]*)\.png$/i, (name) => { if (/^\/?Auxiliaries\/(?!\.)[^.]+\./.test(name)) extra.push(name.slice(name.lastIndexOf('/') + 1)); });
   const main = Object.keys(all).find((n) => n.toLowerCase() === '3d/3dmodel.model') ?? Object.keys(all).find((n) => n.endsWith('.model'));
   const slicer = slicerSettings(all);
   const picture = Object.entries(all).find(([n]) => n.endsWith('.png'))?.[1];
@@ -273,11 +302,13 @@ function threeMf(file: Buffer): Model {
       if (tag === 'vertex') { if (thing && a.z !== undefined) thing.corners.push(Number(a.x), Number(a.y), Number(a.z)); } else if (tag === 'triangle') {
         if (!thing || a.v1 === undefined) return;
         const [v1, v2, v3] = [Number(a.v1), Number(a.v2), Number(a.v3)];
+        const brush = a.paint_color ?? a['slic3rpe:mmu_segmentation'];
+        if (brush && slicer.filaments.length) thing.brush.set(thing.faces.length, brush);
         thing.faces.push(v1, v2, v3);
         thing.paint.push(a.p1 !== undefined || a.pid !== undefined ? palettes.get(a.pid ?? pid)?.[Number(a.p1 ?? start)] : undefined);
       } else if (tag === 'beam') thing?.beams.push(Number(a.v1), Number(a.v2));
       else if (tag === 'object') {
-        thing = { name: a.name ?? a.partnumber, corners: [], faces: [], beams: [], paint: [], inside: [] };
+        thing = { name: a.name ?? a.partnumber, corners: [], faces: [], beams: [], paint: [], brush: new Map(), inside: [] };
         [pid, start] = [a.pid ?? '', Number(a.pindex ?? 0)];
         thing.color = palettes.get(pid)?.[start];
         hidden = a.type === 'other' || a.type === 'support';
@@ -292,11 +323,17 @@ function threeMf(file: Buffer): Model {
   }
 
   // The same thing can be there many times, in things that are there many times.
-  const colors = new Map<string, Numbers>();
+  const colors = new Map<string, { plate: number; color: string; points: Numbers }>();
   const beams = new Numbers(); // A lattice of bars, drawn as lines.
   const names = new Set<string>();
   let [full, parts] = [false, 0];
-  const put = (id: string, path: string, place: Place, color: string | undefined, depth: number) => {
+  const into = (color: string, plate: number) => {
+    const key = `${plate} ${color}`;
+    let to = colors.get(key);
+    if (!to) { if (colors.size > 500) to = colors.values().next().value!; else colors.set(key, to = { plate, color, points: new Numbers() }); }
+    return to.points;
+  };
+  const put = (id: string, path: string, place: Place, color: string | undefined, plate: number, depth: number) => {
     const thing = things.get(`${path}#${id}`);
     if (!thing || depth > 20 || full) return;
     const from = slicer.things.get(id);
@@ -305,15 +342,18 @@ function threeMf(file: Buffer): Model {
     if (thing.faces.length) parts++;
     for (let i = 0; i < thing.faces.length; i += 3) {
       const c = thing.paint[i / 3] ?? color ?? '';
-      let to = colors.get(c);
-      if (!to) { if (colors.size > 500) to = colors.values().next().value!; else colors.set(c, to = new Numbers()); }
+      const to = into(c, plate);
       if (to.length > CORNERS * 3) { full = true; return; }
+      const brush = thing.brush.get(i);
+      const corners: Corner3[] = [];
       for (let k = 0; k < 3; k++) {
         const v = thing.faces[i + k]! * 3;
         const [x, y, z] = [thing.corners[v]! * unit, thing.corners[v + 1]! * unit, thing.corners[v + 2]! * unit];
         if (z === undefined) throw new Error('A face has a corner that isn\'t there');
-        to.push(x * place[0]! + y * place[3]! + z * place[6]! + place[9]! * unit, x * place[1]! + y * place[4]! + z * place[7]! + place[10]! * unit, x * place[2]! + y * place[5]! + z * place[8]! + place[11]! * unit);
+        const corner: Corner3 = [x * place[0]! + y * place[3]! + z * place[6]! + place[9]! * unit, x * place[1]! + y * place[4]! + z * place[7]! + place[10]! * unit, x * place[2]! + y * place[5]! + z * place[8]! + place[11]! * unit];
+        if (brush) corners.push(corner); else to.push(...corner);
       }
+      if (brush) brushed(brush, corners, (piece, filament) => { const on = into(slicer.filaments[filament - 1]?.color ?? c, plate); if (on.length <= CORNERS * 3) for (const p of piece) on.push(...p); });
     }
     for (const b of thing.beams) {
       const [x, y, z] = thing.corners.slice(b * 3, b * 3 + 3).map((n) => n * unit) as [number, number, number];
@@ -323,13 +363,21 @@ function threeMf(file: Buffer): Model {
       const part = from?.parts.get(c.id);
       if (part?.hidden) continue; // Settings for the slicer that have a shape, such as "no supports here".
       if (part?.name) names.add(part.name);
-      put(c.id, c.path, then(c.place, place), part?.color ?? color, depth + 1);
+      put(c.id, c.path, then(c.place, place), part?.color ?? color, plate, depth + 1);
     }
   };
-  for (const { id, path, place } of build) put(id, path, place, undefined, 0);
+  const seen = new Map<string, number>(); // The same thing can be on several plates.
+  for (const { id, path, place } of build) {
+    const nth = seen.get(id) ?? 0;
+    seen.set(id, nth + 1);
+    put(id, path, place, undefined, slicer.on.get(`${id} ${nth}`) ?? slicer.plates.length, 0);
+  }
+  // Only the plates that have something on them, and what's next to them.
+  const used = slicer.plates.length ? [...new Set([...colors.values()].filter((c) => c.points.length).map((c) => c.plate))].sort((a, b) => a - b) : [];
+  const plates = used.length > 1 ? used.map((i): Plate => slicer.plates[i] ?? { name: 'Not on a plate' }) : undefined;
 
   const title = about.Title || undefined;
-  const text = [about.Designer, about.Description, about.Copyright, about.LicenseTerms ?? about.License, about.Application, ...slicer.names].filter(Boolean).join('\n');
+  const text = [about.Designer, about.Description, about.Copyright, about.LicenseTerms ?? about.License, about.Application, ...slicer.names, ...slicer.plates.map((p) => p.name), ...extra].filter((t) => t && t !== '[]').join('\n');
   // A file that's ready to print has what the printer does instead of the shapes.
   if (!colors.size && !beams.length) {
     const print = Object.keys(all).filter((n) => n.endsWith('.gcode')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
@@ -339,7 +387,12 @@ function threeMf(file: Buffer): Model {
     }
     if (picture) return { parts: [], title, picture, text: [title, text].filter(Boolean).join('\n'), facts: slicer.facts.join(' · ') || undefined };
   }
-  return made([...[...colors].map(([color, points]): Part => ({ kind: 'mesh', ...(color && { color }), points: points.done() })), { kind: 'lines', points: beams.done() }], 'mm', names, { title, text, also: [parts > 1 && `${parts.toLocaleString('en')} parts`, ...slicer.facts], ...(full && { note: 'It\'s too large to show all of it' }) });
+  const papers = extra.filter((name) => !/\.(png|jpe?g|webp|gif|bmp)$/i.test(name));
+  const shown = new Set([...colors.values()].filter((c) => c.points.length).map((c) => c.color));
+  const legend = slicer.filaments.filter((f, i, list) => shown.has(f.color) && list.findIndex((o) => o.color === f.color && o.name === f.name) === i);
+  return made([...[...colors.values()].map(({ plate, color, points }): Part => ({ kind: 'mesh', ...(color && { color }), points: points.done(), ...(plates && { plate: used.indexOf(plate) }) })), { kind: 'lines', points: beams.done() }], plates ? undefined : 'mm', names, {
+    title, text, ...(plates && { plates }), ...(legend.length && { legend }), ...(papers.length && { note: `Also in it: ${papers.slice(0, 3).join(', ')}${papers.length > 3 ? ` and ${papers.length - 3} more` : ''}` }),
+    also: [plates && `${plates.length} plates`, parts > 1 && `${parts.toLocaleString('en')} parts`, ...slicer.facts], ...(full && { note: 'It\'s too large to show all of it' }) });
 }
 
 /** What Bambu Studio, OrcaSlicer and PrusaSlicer save next to the shapes: which filament a part gets, and what a print takes. */
@@ -348,34 +401,51 @@ function slicerSettings(all: Record<string, Buffer>) {
   const things = new Map<string, Setting>();
   const names = new Set<string>();
   const facts: string[] = [];
+  const plates: Plate[] = [];
+  /** Which plate something is on, by its number and which one of it. */
+  const on = new Map<string, number>();
   let settings: any = {};
   try { settings = JSON.parse(all['Metadata/project_settings.config']?.toString('utf8') ?? '{}'); } catch { /* Then without. */ }
   const filaments = ([] as string[]).concat(settings.filament_colour ?? []);
   const older = Object.fromEntries([...(all['Metadata/Slic3r_PE.config']?.toString('utf8') ?? '').matchAll(/^; ([\w ]+) = (.*)$/gm)].map((m) => [m[1], m[2]] as [string, string]));
   if (!filaments.length && older.extruder_colour) filaments.push(...older.extruder_colour.split(';').map((c: string, i: number) => c || older.filament_colour?.split(';')[i] || ''));
 
+  const types = ([] as string[]).concat(settings.filament_type ?? older.filament_type?.split(';') ?? []);
+  // Such as "Bambu PLA Basic @BBL P2S". One that lets all light through is shown as light gray.
+  const kinds = ([] as string[]).concat(settings.filament_settings_id ?? older.filament_settings_id?.split(';') ?? []).map((k: string) => k.replace(/^"|"$/g, '').replace(/ @.*/, ''));
+  const colorOf = (n: number) => { const c = String(filaments[n] ?? ''); return /^#[0-9a-f]{6}00$/i.test(c) ? '#e4e4e4' : isColor(c); };
+  const spools = filaments.map((_, i) => ({ name: kinds[i] || types[i] || `Filament ${i + 1}`, color: colorOf(i) ?? '' }));
+
   for (const xml of [all['Metadata/model_settings.config'], all['Metadata/Slic3r_PE_model.config']]) {
     if (!xml) continue;
     let [thing, part]: (Setting | undefined)[] = [];
+    let copy: Record<string, string> | undefined;
     eachTag(xml, (tag, a) => {
       if (tag === 'object') { things.set(a.id!, thing = { hidden: false, parts: new Map() }); part = undefined; } else if (tag === 'part') thing?.parts.set(a.id!, part = { hidden: !!a.subtype && a.subtype !== 'normal_part', parts: new Map() });
-      else if (tag === 'plate' || tag === 'volume') thing = part = undefined;
+      else if (tag === 'plate' || tag === 'volume') { thing = part = undefined; if (tag === 'plate') plates.push({ name: `Plate ${plates.length + 1}` }); } else if (tag === 'model_instance') copy = {};
+      else if (tag === 'metadata' && copy && a.key) copy[a.key] = a.value ?? '';
+      else if (tag === 'metadata' && !thing && a.key === 'plater_name' && a.value && plates.length) plates.at(-1)!.name = a.value;
       else if (tag === 'metadata' && thing) {
         const to = part ?? thing;
         if (a.key === 'name') to.name = a.value;
-        if (a.key === 'extruder') to.color = isColor(filaments[Number(a.value) - 1]);
+        if (a.key === 'extruder') to.color = colorOf(Number(a.value) - 1);
       }
-    }, (tag) => { if (tag === 'part') part = undefined; });
+    }, (tag) => {
+      if (tag === 'part') part = undefined;
+      if (tag === 'model_instance' && copy) { on.set(`${copy.object_id} ${Number(copy.instance_id ?? 0)}`, plates.length - 1); copy = undefined; }
+    });
   }
-  for (const v of [settings.printer_model ?? older.printer_model, ...new Set([].concat(settings.filament_type ?? older.filament_type?.split(';') ?? []))]) if (v) { names.add(v); if (facts.length < 4) facts.push(v); }
+  for (const v of [settings.printer_model ?? older.printer_model, ...new Set(types)]) if (v) { names.add(v); if (facts.length < 4) facts.push(v); }
   const slices = all['Metadata/slice_info.config'];
   if (slices) {
-    let [seconds, grams] = [0, 0];
-    eachTag(slices, (tag, a) => { if (tag !== 'metadata') return; if (a.key === 'prediction') seconds += Number(a.value) || 0; if (a.key === 'weight') grams += Number(a.value) || 0; });
-    if (seconds) facts.push(lasting(seconds));
-    if (grams) facts.push(`${Number(grams.toFixed(1))} g`);
+    const each: Record<string, number>[] = [];
+    eachTag(slices, (tag, a) => { if (tag === 'plate') each.push({}); else if (tag === 'metadata' && a.key && each.length) each.at(-1)![a.key] = Number(a.value) || 0; });
+    const sum = (key: string, of = each) => of.reduce((n, p) => n + (p[key] ?? 0), 0);
+    const takes = (of: typeof each) => [sum('prediction', of) && lasting(sum('prediction', of)), sum('weight', of) && `${Number(sum('weight', of).toFixed(1))} g`].filter((f): f is string => !!f);
+    facts.push(...takes(each));
+    for (const p of each) { const plate = plates[(p.index ?? 0) - 1]; if (plate) plate.facts = takes([p]).join(' · ') || undefined; }
   }
-  return { things, names, facts };
+  return { things, names, facts, plates, on, filaments: spools };
 }
 export const lasting = (seconds: number) => { const m = Math.round(seconds / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.max(1, m)} min`; };
 
