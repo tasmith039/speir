@@ -66,12 +66,12 @@ def query():
     return rnd.choice(kinds)
 
 
-def request():
+def request(scores):
     q = query()
     if rnd.random() < .4: q = {'bool': {rnd.choice(['must', 'should', 'must_not']): [q, query()], 'filter': [query()] if rnd.random() < .5 else []}}
     r = {'query': q, 'size': 50, '_source': False, 'docvalue_fields': list(TYPES), 'aggs': {}}
     sorting = rnd.choice([f for f, t in TYPES.items() if t != 'geo_point'])
-    r['sort'] = [{sorting: rnd.choice(['asc', 'desc'])}, {'_script': {'type': 'number', 'order': 'asc', 'script': "Integer.parseInt(doc['id'].value)"}}] if rnd.random() < .5 else ['_score', {'id': 'asc'}]
+    r['sort'] = [{sorting: rnd.choice(['asc', 'desc'])}, {'_script': {'type': 'number', 'order': 'asc', 'script': "Integer.parseInt(doc['id'].value)"}}] if not scores or rnd.random() < .5 else ['_score', {'id': 'asc'}]
     for f, t in TYPES.items():
         r['aggs'][f] = {'geo_bounds': {'field': f}} if t == 'geo_point' else {'terms': {'field': f, 'size': 20}} if t == 'keyword' or rnd.random() < .5 else {'value_count': {'field': f}}
     return r
@@ -96,8 +96,11 @@ def main():
     def compare(times):
         nonlocal wrong, searches
         c('POST', '/filled,sent/_refresh')
-        for _ in range(times):
-            q = request(); searches += 1
+        for n in range(times):
+            # Until its file is merged, a record that was replaced still counts in how common a word is, as in Elasticsearch.
+            # That doesn't happen in both indexes at the same time, so scores are only the same after merging.
+            if n == times // 3: s, r = c('POST', '/filled,sent/_forcemerge?max_num_segments=1'); assert s == 200, r
+            q = request(n >= times // 3); searches += 1
             (a, x), (b, y) = c('POST', '/filled/_search', q), c('POST', '/sent/_search', q)
             for r in (x, y):
                 for h in r.get('hits', {}).get('hits', []): del h['_index']; h.pop('_ignored', None)
