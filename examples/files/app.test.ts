@@ -10,6 +10,7 @@ import { after, before, test } from 'node:test';
 import { Speir } from '../../node/src/index.ts';
 import { freePort, Server } from '../../node/test/server.ts';
 import type { Facet } from './facets.ts';
+import { DEFAULTS, type Settings } from './settings.ts';
 import { dxfLine, dxfText, makeDxf, makeExcel, makeLocked, lockOldSlides, makePdf, makeStl, makeWord, paragraph, PICTURE, withMacros } from './sample.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'speir-files-'));
@@ -351,9 +352,120 @@ test('a search can be narrowed down, and what is picked does not change its own 
   assert.equal(await files(), before + 1);
 });
 
+/** A search with settings that somebody tries. */
+const trying = async (query: string, change: Partial<Settings>, where = at) => (await fetch(`${where}/search?${query}`, { method: 'POST', body: JSON.stringify({ settings: { ...DEFAULTS, ...change } }) })).json() as Promise<any>;
+const names = ({ hits, error }: any): string[] => { assert.equal(error, undefined); return hits.map((h: any) => h.record.file); };
+
+test('the normal settings find what the library finds', async () => {
+  const index = new Speir(speir.address, { password: 'secret' }).index<any>('files-example');
+  for (const text of ['slates', 'plan', 'quetzl', 'zelda quil', 'q', 'about & quetzal', 'yorick@example.com', 'eml', '&']) {
+    const { hits, total } = await index.search({ text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true, size: 100 });
+    const ours = await search(new URLSearchParams({ q: text }).toString());
+    assert.deepEqual([ours.total, ours.hits.map((h: any) => [h.id, h.score])], [total, hits.map((h) => [h.id, h.score])], text);
+    assert.deepEqual((await trying(new URLSearchParams({ q: text }).toString(), {})).hits, ours.hits, text);
+  }
+});
+
+/** Of the files these tests add. Others can have words that are spelled nearly the same. */
+const three = (answer: any) => names(answer).filter((name) => ['gnomon.txt', 'sundial.txt', 'garden.txt'].includes(name));
+
+test('settings change what is found, and what comes first', async () => {
+  const day = (year: number) => String(Date.UTC(year, 0, 1));
+  await add({ name: 'gnomon.txt', date: day(2005) }, 'a part of a sundial');
+  await add({ name: 'sundial.txt', date: day(2006) }, 'it has a gnomon, and a gnomon needs sun');
+  await add({ name: 'garden.txt', date: String(Date.now()) }, 'one gnomon next to the big old pear tree');
+  assert.deepEqual(three(await trying('q=gnomon', {})), ['gnomon.txt', 'sundial.txt', 'garden.txt']);
+
+  // Weights: with 0, words aren't looked for there.
+  const weights = (change: object) => ({ weights: { ...DEFAULTS.weights, ...change } });
+  assert.deepEqual(three(await trying('q=gnomon', weights({ name: 0, file: 0, title: 0 }))).sort(), ['garden.txt', 'sundial.txt']);
+  assert.deepEqual(three(await trying('q=gnomon', weights({ text: 0 }))), ['gnomon.txt']);
+  assert.equal(three(await trying('q=gnomon', weights({ text: 10, name: 0.1, file: 0.1 })))[2], 'gnomon.txt');
+
+  // Newer files first, but only among those that fit.
+  assert.deepEqual(three(await trying('q=gnomon', { newer: 'lot', ...weights({ name: 0, file: 0 }) })), ['garden.txt', 'sundial.txt']);
+  assert.deepEqual(three(await trying('q=gnomon', { newer: 'off', ...weights({ name: 0, file: 0 }) })), ['sundial.txt', 'garden.txt']);
+
+  assert.deepEqual([three(await trying('q=gnomoon', {})).length, three(await trying('q=gnomoon', { typos: false })).length], [3, 0]);
+  assert.deepEqual([three(await trying('q=gnomon+pear', {})), three(await trying('q=gnomon+pear', { match: 'any' })).length], [['garden.txt'], 3]);
+  assert.equal(three(await trying('q=gnomon+pear', { match: 'any', ...weights({ name: 0, file: 0 }) }))[0], 'garden.txt'); // The one with both.
+});
+
+test('words that mean the same find each other, at once', async () => {
+  const synonyms = [['zygoxal', 'gnomon'], ['fruit', 'big old pear'], ['needle', 'pin', 'gnomon']];
+  assert.deepEqual(three(await trying('q=zygoxal', {})), []);
+  assert.deepEqual(three(await trying('q=zygoxal', { synonyms })).sort(), ['garden.txt', 'gnomon.txt', 'sundial.txt']);
+  assert.equal(three(await trying('q=Zygoxal,', { synonyms })).length, 3); // However it's written.
+  assert.equal(three(await trying('q=pin', { synonyms })).length, 3);
+  assert.deepEqual(three(await trying('q=fruit', { synonyms })), ['garden.txt']); // Several words, in this order.
+  assert.deepEqual(three(await trying('q=fruit', { synonyms: [['fruit', 'old big pear']] })), []);
+  assert.deepEqual(three(await trying('q=big+old+pear+zygoxal', { synonyms })), ['garden.txt']);
+  assert.deepEqual(three(await trying('q=fruit+sundial', { synonyms })), []); // It still needs both.
+  assert.equal(three(await trying('q=fruit+sundial', { synonyms, match: 'any' })).length, 3);
+  // Typos are only forgiven in what somebody typed.
+  assert.deepEqual([three(await trying('q=zygoxl', { synonyms: [['zygoxl', 'gnomom']] })), three(await trying('q=gnomom', {})).length], [[], 3]);
+  // One line for each word would be hundreds of searches in one.
+  const many = Array.from({ length: 10 }, (_, i) => Array.from({ length: 10 }, (_, k) => `w${i}x${k}`));
+  assert.match((await trying(`q=${many.map((m) => m[0]).join('+')}`, { synonyms: many })).error, /too many synonyms/);
+});
+
+test('settings say which facets there are, in which order', async () => {
+  const facets = [{ name: 'year' as const, values: 3 }, { name: 'type' as const, values: 12 }];
+  for (const query of ['q=', 'q=gnomon', 'q=&year=2005', 'q=gnomon&size=small']) assert.deepEqual((await trying(query, { facets })).facets.map((f: any) => [f.name, f.label, f.several, f.values.length > 0]), [['year', 'Year', 3, true], ['type', 'Type', 12, true]], query);
+  assert.deepEqual((await search('q=')).facets.map((f: any) => f.name), ['type', 'has', 'year', 'size', 'person']); // Nobody else got those.
+  assert.deepEqual((await search('q=gnomon&alone')).facets, []);
+  assert.equal((await trying('q=gnomon&type=pdf', { facets: [] })).total, 0); // What's picked still counts.
+});
+
+test('settings that nobody can make are refused', async () => {
+  const w = DEFAULTS.weights;
+  for (const [change, why] of [
+    [{ other: 1 }, /can't have "other"/], [{ newer: 'very' }, /one of off, little, lot/], [{ typos: 'yes' }, /true or false/], [{ match: undefined }, /must have "match"/],
+    [{ weights: { ...w, text: 11 } }, /0 to 10/], [{ weights: { ...w, text: '1' } }, /0 to 10/], [{ weights: { ...w, 'text^9': 1 } }, /can't have/], [{ weights: Object.fromEntries(Object.keys(w).map((k) => [k, 0])) }, /more than 0/], [{ weights: [] }, /an object/],
+    [{ facets: [{ name: 'constructor', values: 3 }] }, /one of type/], [{ facets: [{ name: 'type', values: 21 }] }, /1 to 20/], [{ facets: [{ name: 'type', values: 3 }, { name: 'type', values: 3 }] }, /only be there once/], [{ facets: 'type' }, /a list/],
+    [{ synonyms: [['alone']] }, /"alone" is alone/], [{ synonyms: [['Same', 'same ']] }, /at least two/], [{ synonyms: [['a', '&']] }, /a letter or a number/], [{ synonyms: [['a', 'x'.repeat(61)]] }, /too long/], [{ synonyms: [['a', 3]] }, /must be text/], [{ synonyms: Array(201).fill(['a', 'b']) }, /200/],
+  ] as [any, RegExp][]) assert.match((await trying('q=x', change)).error, why);
+  for (const [body, why] of [['', /isn't JSON/], ['null', /an object/], ['{"settings":[]}', /an object/], [`{"settings":"${'x'.repeat(300_000)}"}`, /too much/]] as const) {
+    const answer = await fetch(`${at}/search?q=x`, { method: 'POST', body });
+    assert.deepEqual([answer.status, why.test(((await answer.json()) as any).error)], [400, true], body.slice(0, 30));
+  }
+});
+
+test('settings are saved for everybody by whoever has the password', async () => {
+  const env = { INDEX: 'files-settings-test', ORIGINALS: join(dir, 'other') };
+  const open = async (where: string) => (await fetch(`${where}/settings`)).json() as Promise<any>;
+  const save = async (where: string, password: string | undefined, version: number, change: Partial<Settings>, headers = {}) => { const answer = await fetch(`${where}/settings`, { method: 'POST', headers, body: JSON.stringify({ password, version, settings: { ...DEFAULTS, ...change } }) }); return [answer.status, ((await answer.json()) as any).error] as const; };
+
+  // Without a password nobody can, and trying works anyway, also when nobody can add files.
+  const shown = await start('app.ts', { ...env, READ_ONLY: '1' });
+  assert.deepEqual(await open(shown), { settings: DEFAULTS, defaults: DEFAULTS, version: 0, versions: [], canSave: false, facets: { type: 'Type', has: 'Has', year: 'Year', size: 'Size', person: 'Person' } });
+  assert.deepEqual(await save(shown, undefined, 0, { newer: 'lot' }), [400, 'Settings can\'t be saved here']);
+  assert.deepEqual(names(await trying('q=gnomon', {}, shown)), []);
+
+  const one = await start('app.ts', { ...env, READ_ONLY: '1', SETTINGS_PASSWORD: 'correct horse' });
+  const two = await start('app.ts', { ...env, SETTINGS_PASSWORD: 'correct horse' });
+  assert.equal((await open(one)).canSave, true);
+  assert.equal((await save(one, 'correct horse', 0, { newer: 'lot' }, { 'sec-fetch-site': 'cross-site' }))[0], 403);
+  assert.deepEqual(await save(one, 'correct horse', 0, { newer: 'lot' }), [200, undefined]);
+  assert.match((await save(one, 'correct horse', 0, { newer: 'off' }))[1]!, /Somebody else saved/);
+  assert.match((await save(two, 'correct horse', 0, { newer: 'off' }))[1]!, /Somebody else saved/); // The other copy didn't know yet, and does now.
+  assert.equal((await open(two)).settings.newer, 'lot');
+  assert.match((await save(one, 'correct horse', 1, { weights: {} as any }))[1]!, /must have/);
+  for (let i = 1; i < 14; i++) assert.deepEqual(await save(one, 'correct horse', i, { synonyms: [[`word ${i}`, 'other']] }), [200, undefined]);
+
+  // They're there after a start, with the ten before them.
+  const again = await open(await start('app.ts', { ...env, SETTINGS_PASSWORD: 'correct horse' }));
+  assert.deepEqual([again.version, again.versions.map((v: any) => v.version), again.settings.synonyms], [14, [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4], [['word 13', 'other']]]);
+  assert.equal(await new Speir(speir.address, { password: 'secret' }).index('files-settings-test-settings').count(), 11);
+
+  // Nobody can guess for long, and then the right one has to wait too.
+  for (let i = 0; i < 10; i++) assert.deepEqual(await save(one, i % 2 ? 'wrong' : undefined, 14, {}), [400, 'That isn\'t the password']);
+  assert.match((await save(one, 'correct horse', 14, {}))[1]!, /too many wrong passwords/);
+});
+
 test('the page asks for its scripts by their version', async () => {
   const page = await (await get('/')).text();
-  for (const name of ['viewer', 'explain']) {
+  for (const name of ['viewer', 'explain', 'settings']) {
     const [address] = page.match(new RegExp(`/${name}\\.js\\?v=[0-9a-f]{12}`)) ?? [];
     assert.ok(address, name);
     assert.equal(await (await get(address)).text(), readFileSync(join(import.meta.dirname, `${name}.js`), 'utf8'));

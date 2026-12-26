@@ -44,7 +44,7 @@ These are the files of a small shop that doesn't exist: mail, sheets, drawings, 
 
 **Narrow it down** with the choices next to the results: by type, year, size or person, or to files with attachments, a password or macros. Some records are only made up to fill the index, and say so. *A file*, under *Has*, leaves them out.
 
-How does it find things that fast? *How search works*, at the top, explains it with three short animations.
+How does it find things that fast? *How search works*, at the top, explains it with three short animations. *Settings* lets you change what comes first, and shows what that does. Only you see your changes.
 `],
   'Telescope order.eml': ['2026-12-14', lines('From: Ann Lee <ann@example.com>', 'To: Shop <orders@example.com>', 'Subject: Is the travel telescope still in stock?', 'Date: Mon, 14 Dec 2026 09:12:00 +0000', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '',
     '<p>Hello,</p><p>I\'d like <b>two travel telescopes</b> and a star atlas, as a stargazing gift for my nieces. Can they be here before the 24th?</p><p>And does the lens cap come with it, or do I need to order that too?</p><p>Thank you,<br>Ann Lee</p>')],

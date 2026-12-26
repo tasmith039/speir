@@ -45,7 +45,7 @@ services:
   app:
     build: { context: ../.., dockerfile: examples/files/Dockerfile }
     command: node app.ts
-    environment: { HOST: 0.0.0.0, SPEIR_URL: "http://speir:9200", PROCESSOR: "http://files:8080/", ORIGINALS: /originals, UNLOCKED_MINUTES: "${UNLOCKED_MINUTES:-5}" }
+    environment: { HOST: 0.0.0.0, SPEIR_URL: "http://speir:9200", PROCESSOR: "http://files:8080/", ORIGINALS: /originals, UNLOCKED_MINUTES: "${UNLOCKED_MINUTES:-5}", SETTINGS_PASSWORD: "${SETTINGS_PASSWORD:-}" }
     ports: ["127.0.0.1:3000:3000"]
     volumes: [originals:/originals]
     networks: [inside, outside]

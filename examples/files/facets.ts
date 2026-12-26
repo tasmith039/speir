@@ -1,8 +1,10 @@
 // The ways to narrow down a search, next to the results: by type, year, size, person, and what a file has.
-import type { Find, Index, Query, Search } from '../../node/src/index.ts';
+import { type Index, Page, type Query, type Speir } from '../../node/src/index.ts';
 import type { Saved } from './record.ts';
+import { type FacetName, FACETS, type Settings } from './settings.ts';
+import { queryFor } from './words.ts';
 
-export interface Facet { name: string; label: string; values: { value: string; count: number }[] }
+export interface Facet { name: string; label: string; values: { value: string; count: number }[]; /** How many to show at first. */ several: number }
 
 interface Kind {
   label: string;
@@ -22,7 +24,7 @@ const HAS: Record<string, Query> = {
   macros: { term: { macros: true } },
 };
 
-const KINDS: Record<string, Kind> = {
+export const KINDS: Record<FacetName, Kind> = {
   type: { label: 'Type', count: { terms: { field: 'ending', size: 50 } }, is: (value) => ({ term: { ending: value } }) },
   has: { label: 'Has', count: { filters: { filters: HAS } }, is: (value) => (Object.hasOwn(HAS, value) ? HAS[value] : undefined), all: true },
   year: {
@@ -33,17 +35,17 @@ const KINDS: Record<string, Kind> = {
     label: 'Size', count: { range: { field: 'size', ranges: Object.entries(SIZES).map(([key, range]) => ({ key, ...range })) } },
     is: (value) => { const { from, to } = (Object.hasOwn(SIZES, value) && SIZES[value]) || {}; return from === undefined && to === undefined ? undefined : { range: { size: { ...(from !== undefined && { gte: from }), ...(to !== undefined && { lt: to }) } } }; },
   },
-  person: { label: 'Person', count: { terms: { field: 'people', size: 12 } }, is: (value) => ({ term: { people: value } }) }, // Their address, because names change.
+  person: { label: 'Person', count: { terms: { field: 'people', size: 20 } }, is: (value) => ({ term: { people: value } }) }, // Their address, because names change.
 };
 
 /** What somebody picked, from an address such as `?type=msg&type=eml&year=2026`. */
-export type Chosen = Map<string, string[]>;
-export const chosenIn = (query: URLSearchParams): Chosen => new Map(Object.keys(KINDS).map((name) => [name, query.getAll(name).slice(0, 50)] as const).filter(([, values]) => values.length));
+export type Chosen = Map<FacetName, string[]>;
+export const chosenIn = (query: URLSearchParams): Chosen => new Map(FACETS.map((name) => [name, query.getAll(name).slice(0, 50)] as const).filter(([, values]) => values.length));
 
 /** A choice nobody can make finds nothing, instead of everything. */
 const NOTHING: Query = { bool: { must_not: [{ match_all: {} }] } };
-const filterFor = (chosen: Chosen, except?: string): Query[] => [...chosen].filter(([name]) => name !== except).flatMap(([name, values]) => {
-  const kind = KINDS[name]!;
+const filterFor = (chosen: Chosen, except?: FacetName): Query[] => [...chosen].filter(([name]) => name !== except).flatMap(([name, values]) => {
+  const kind = KINDS[name];
   const each = values.map((v) => kind.is(v) ?? NOTHING);
   return kind.all ? each : [{ bool: { should: each } }];
 });
@@ -54,25 +56,38 @@ const valuesOf = (name: string, { buckets }: { buckets: Record<string, any>[] | 
     .filter(({ count }) => count);
 
 /** Counting everything takes longest, and it's what the page starts with. So it's kept for a minute, or until something changes. */
-const everything = new WeakMap<object, { facets: Facet[]; until: number }>();
-export const changed = (files: Index<Saved, any>) => void everything.delete(files);
+const everything = new WeakMap<Speir, { counts: Map<FacetName, Facet['values']>; until: number }>();
+export const changed = (speir: Speir) => void everything.delete(speir);
+/** The index is made when it's used first. */
+const there = new WeakMap<Speir, Promise<unknown>>();
+
+export interface Asked { text?: string; chosen: Chosen; settings: Settings; select: readonly (keyof Saved & string)[]; size: number; /** Without the facets, for a list alone. */ alone?: boolean }
 
 /**
  * Searches, and counts what's left for each facet. What's picked in a facet doesn't change its own counts, or the other
  * choices would be gone. That takes one more search for each facet with a choice, all at the same time.
  */
-export async function searchWithFacets<K extends keyof Saved>(files: Index<Saved, any>, search: Search<Saved, K>, chosen: Chosen) {
-  const find: Find<Saved> = { text: search.text, fields: search.fields, asYouType: search.asYouType } as Find<Saved>;
+export async function searchWithFacets(speir: Speir, files: Index<Saved, any>, { text, chosen, settings, select, size, alone }: Asked) {
+  if (!there.has(speir)) there.set(speir, files.search({ size: 0 }).catch((e) => { there.delete(speir); throw e; }));
+  await there.get(speir);
   const started = performance.now();
-  const kept = search.text === undefined && !chosen.size ? everything.get(files) : undefined;
-  const fresh = kept && kept.until > Date.now() ? kept.facets : undefined;
-  const own = [...chosen.keys()].filter((name) => !KINDS[name]!.all);
+  const send = async (body: object) => new Page<Pick<Saved, typeof select[number]>>(await speir.request('POST', `/${files.name}/_search`, body));
+  const query = text ? [queryFor(text, settings)] : [];
+  const look = (filter: Query[]): Query => ({ bool: { ...(query.length && { must: query }), filter } });
+
+  const all = !query.length && !chosen.size;
+  const kept = all ? everything.get(speir) : undefined;
+  const fresh = kept && kept.until > Date.now() ? kept.counts : undefined;
+  // What's kept is for everybody, whichever facets they see.
+  const wanted = alone || fresh ? [] : all ? [...FACETS] : settings.facets.map((f) => f.name);
+  const own = wanted.filter((name) => chosen.has(name) && !KINDS[name].all);
   const [page, ...others] = await Promise.all([
-    files.search({ ...search, filter: filterFor(chosen), ...(!fresh && { aggs: Object.fromEntries(Object.entries(KINDS).filter(([name]) => !own.includes(name)).map(([name, kind]) => [name, kind.count])) }) }),
-    ...own.map((name) => files.search({ ...(search.text !== undefined && find), size: 0, filter: filterFor(chosen, name), aggs: { [name]: KINDS[name]!.count } })),
+    send({ query: look(filterFor(chosen)), size, _source: select, ...(!query.length && { sort: [{ date: 'desc' }] }), aggs: Object.fromEntries(wanted.filter((name) => !own.includes(name)).map((name) => [name, KINDS[name].count])) }),
+    ...own.map((name) => send({ query: look(filterFor(chosen, name)), size: 0, aggs: { [name]: KINDS[name].count } })),
   ]);
   const aggs = Object.assign({}, page.aggs, ...others.map((o) => o.aggs));
-  const facets = fresh ?? Object.entries(KINDS).map(([name, { label }]): Facet => ({ name, label, values: valuesOf(name, aggs[name]) }));
-  if (!fresh && search.text === undefined && !chosen.size) everything.set(files, { facets, until: Date.now() + 60_000 });
+  const counts = fresh ?? new Map(wanted.map((name) => [name, valuesOf(name, aggs[name])] as const));
+  if (all && !alone && !fresh) everything.set(speir, { counts, until: Date.now() + 60_000 });
+  const facets = alone ? [] : settings.facets.map(({ name, values }): Facet => ({ name, label: KINDS[name].label, values: counts.get(name)!, several: values }));
   return { page, facets, took: Math.round(performance.now() - started) };
 }

@@ -56,6 +56,16 @@
   .explain figure svg { display: block; width: 100%; max-height: max(320px, calc(100cqh - 150px)); overflow: visible; font-size: 14px; fill: var(--ink) } .explain svg .quiet { font-size: 13px } .explain svg .in { fill: var(--back); font-size: 13px; font-weight: 600; text-anchor: middle }
   @container (min-width: 620px) { .explain .animation { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 32px } }
   @container (max-width: 619px) { .explain .animation { display: flex; flex-direction: column } .explain .side { display: contents } .explain :is(h1, .says, figure, .steps) { flex: none } .explain .says { min-height: 4.4em } .explain figure { order: 1; width: 100%; margin: 12px auto 0 } .explain p.quiet { order: 2 } .explain .steps { grid-template-columns: auto repeat(4, auto) } .explain .toggle { grid-row: 1 } .explain .parts { margin-bottom: 14px } .explain .parts button { flex: auto; padding: 7px 4px; font-size: 13px } }
+  .settings { position: absolute; inset: 0; display: grid; grid-template: 1fr auto / minmax(330px, 420px) 2fr; background: var(--back) } body:has(.settings) { grid-template: auto 1fr / 1fr } body:has(.settings) :is(#list, #facets, #narrow) { display: none } body:has(.settings) main { grid-column: 1; grid-row: 2 }
+  .settings .quiet { color: var(--quiet); font-size: 13px; margin: 4px 0 } .settings h1 { font-size: 22px; margin: 0 } .settings h2 { font-size: 15px; margin: 0 } .settings :is(.knobs, .preview) { overflow: auto; padding: 16px } .settings .knobs { border-right: 1px solid var(--line) }
+  .settings fieldset { border: 0; border-top: 1px solid var(--line); margin: 16px 0 0; padding: 10px 0 0 } .settings legend { font-weight: 600; padding: 0 8px 0 0 } .settings .choice { display: flex; flex-wrap: wrap; gap: 4px 18px } .settings fieldset > label { display: block; margin-top: 6px }
+  .settings fieldset > .weight { display: grid; grid-template-columns: 1fr 96px 80px; gap: 10px; align-items: center; margin: 3px 0 } .settings .weight input { width: 100%; margin: 0 } .settings output { color: var(--quiet); font-size: 13px }
+  .settings textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical } .settings ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px } .settings ul .add, .settings .facet .add { padding: 3px 10px; font-size: 14px }
+  .settings .facet { display: flex; gap: 8px; align-items: center; min-height: 34px } .settings .facet label { flex: 1 } .settings .facet input[type=number] { width: 60px; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px } .settings .add:disabled { opacity: .45; cursor: default }
+  .settings .preview input { width: 100% } .settings .both { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 12px } .settings section { min-width: 0 } .settings ol { margin: 8px 0 0; padding: 0; list-style: none; counter-reset: n }
+  .settings ol li { counter-increment: n; display: grid; grid-template-columns: 22px 1fr auto; gap: 0 8px; padding: 7px 0; border-top: 1px solid var(--line) } .settings ol li::before { content: counter(n); color: var(--quiet); font-variant-numeric: tabular-nums } .settings ol b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .settings ol .quiet { grid-column: 2; grid-row: 2; margin: 0 } .settings ol :is(.up, .down) { grid-column: 3; grid-row: 1; font-size: 13px; font-weight: 600; white-space: nowrap } .settings .up { color: light-dark(#1b7a3d, #6fd08c) } .settings .down { color: light-dark(#a34a12, #f0a06a) }
+  .settings .bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line) } .settings .bar p { margin: 0 } .settings .bar input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px }
+  @media (max-width: 800px) { .settings { display: block; overflow: auto } .settings .knobs { border: 0 } .settings :is(.knobs, .preview) { overflow: visible } .settings .preview { border-top: 1px solid var(--line) } .settings .both { gap: 14px } .settings .bar { position: sticky; bottom: 0; background: var(--back) } }
   body.over { outline: 3px dashed Highlight; outline-offset: -6px }
   [hidden] { display: none !important }
   @media (min-width: 1051px) { body:has(#facets:empty) { grid-template-columns: 0 minmax(240px, 330px) 1fr } #facets:empty { padding: 0; border: 0 } }
@@ -71,6 +81,8 @@
   <button class="add" id="linked" hidden>Add a link</button>
   <button class="add" id="narrow" aria-pressed="false" aria-controls="facets">Narrow down</button>
   <button class="add" id="how" aria-pressed="false">How search works</button>
+  <button class="add" id="set" aria-pressed="false">Settings</button>
+  <button class="add" id="tried" hidden>Stop using your own settings</button>
   <span id="said" role="status"></span>
 </header>
 <dialog id="ask"><form method="dialog">
@@ -111,8 +123,7 @@ async function ask(url, options) {
 
 /** The choices, each with how many files it leaves. */
 function narrow(facets, total) {
-  const several = 6;
-  $('facets').replaceChildren(...facets.flatMap(({ name, label, values }) => {
+  $('facets').replaceChildren(...facets.flatMap(({ name, label, values, several }) => {
     const mine = chosen.getAll(name);
     // What's picked stays, so that it can be taken back. How many it leaves isn't known when it's not in the list.
     const all = [...values, ...mine.filter((value) => !values.some((v) => v.value === value)).map((value) => ({ value, count: name === 'person' ? undefined : 0 }))]
@@ -133,10 +144,19 @@ function narrow(facets, total) {
   $('narrow').textContent = chosen.size ? `Narrow down (${chosen.size})` : 'Narrow down';
 }
 
+/** Settings that somebody tries, which only count in this tab. */
+const tried = {
+  now: () => JSON.parse(sessionStorage.getItem('settings')),
+  keep: (settings) => { sessionStorage.setItem('settings', JSON.stringify(settings)); search(); },
+  forget: () => { sessionStorage.removeItem('settings'); search(); },
+};
+
 async function search() {
   const mine = ++latest;
+  const settings = tried.now();
+  $('tried').hidden = !settings;
   try {
-    const { total, took, facets, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...chosen]));
+    const { total, took, facets, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...chosen]), settings ? { method: 'POST', body: JSON.stringify({ settings }) } : {});
     if (mine !== latest) return; // A newer search has been typed since.
     canExact = exact;
     canChange = !readOnly;
@@ -158,7 +178,7 @@ async function search() {
 
 function open(id, record) {
   if (location.hash) history.pushState(null, '', location.pathname);
-  $('how').setAttribute('aria-pressed', false);
+  for (const b of ['how', 'set']) $(b).setAttribute('aria-pressed', false);
   [current, last] = [id, record];
   document.querySelector('[aria-current]')?.removeAttribute('aria-current');
   document.querySelector(`[data-id="${id}"]`)?.setAttribute('aria-current', 'true');
@@ -215,18 +235,23 @@ async function viewer(record, at) {
   } catch (e) { if (mine === views) view(card(record, /webgl/i.test(e.message) ? 'This browser can\'t show 3D.' : e.message)); }
 }
 
-/** The animations have addresses of their own, such as /#ranking, so they can be sent to somebody. */
+/** The animations and the settings have addresses of their own, such as /#ranking, so they can be sent to somebody. */
 async function how() {
   const name = location.hash.slice(1);
-  const { explain, TITLES } = name ? await import('/explain.js') : {};
+  const { settings } = name === 'settings' ? await import('/settings.js') : {};
+  const { explain, TITLES } = name && !settings ? await import('/explain.js') : {};
   if (name !== location.hash.slice(1)) return;
-  if (!TITLES?.[name]) {
-    if ($('how').getAttribute('aria-pressed') === 'false') return;
-    $('how').setAttribute('aria-pressed', false);
-    return last ? open(current, last) : view();
-  }
-  $('how').setAttribute('aria-pressed', true);
+  const were = ['how', 'set'].some((b) => $(b).getAttribute('aria-pressed') === 'true');
+  $('how').setAttribute('aria-pressed', !!TITLES?.[name]);
+  $('set').setAttribute('aria-pressed', !!settings);
+  if (!settings && !TITLES?.[name]) return were && (last ? open(current, last) : view());
   $('about').hidden = true;
+  if (settings) {
+    const place = make('div', { className: 'settings' });
+    view(place);
+    stop = settings(place, { ask, tried, nameOf, typeOf, leave, query: $('q').value || (canChange ? '' : 'telescope') }); // The demo has some.
+    return;
+  }
   const parts = make('div', { className: 'parts' }, ...Object.entries(TITLES).map(([part, title]) => { const b = make('button', { onclick: () => { location.hash = part; } }, title); b.setAttribute('aria-pressed', part === name); return b; }));
   const animation = make('div', { className: 'animation' });
   view(make('div', { className: 'explain' }, parts, animation));
@@ -334,6 +359,8 @@ $('q').oninput = () => { if (location.hash) leave(); clearTimeout(typing); typin
 $('files').onchange = (e) => { add([...e.target.files]); e.target.value = ''; };
 $('narrow').onclick = () => $('narrow').setAttribute('aria-pressed', document.body.classList.toggle('narrowing'));
 $('how').onclick = () => { if ($('how').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'words'; };
+$('set').onclick = () => { if ($('set').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'settings'; };
+$('tried').onclick = () => { tried.forget(); how(); };
 window.onhashchange = how;
 $('linked').onclick = () => { $('link').value = ''; $('ask').showModal(); };
 $('cancel').onclick = () => $('ask').close();

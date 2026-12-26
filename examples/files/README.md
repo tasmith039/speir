@@ -75,6 +75,20 @@ Without Docker, `node demo.ts shop` makes the files, `READ_ONLY=1 DEMO_PASSWORDS
 
 *How search works*, at the top of the page, shows three short animations: how words are found, what comes first, and how vector search finds things by their meaning. `/#words`, `/#ranking` and `/#vectors` open them directly.
 
+## Change how it searches
+
+*Settings*, at the top of the page, changes how much a word counts in the title, the name, the sender and so on, whether newer files come first, whether typos are forgiven and all words are needed, which words mean the same, and which choices are next to the results. A search next to it shows what each change does before it counts for anybody.
+
+Everybody can try settings of their own in one browser tab. To save them for everybody, start the app with a password of at least 8 characters:
+
+```bash
+SETTINGS_PASSWORD=… node app.ts        # with Docker: SETTINGS_PASSWORD=… docker compose up
+```
+
+- They count from the next search on, and no file has to be saved again. Synonyms too: the app asks for the other words as well. Those have to be spelled exactly like that, so list "telescopes" if you want it next to "telescope".
+- The last 11 versions are kept in an index of their own, such as `files-example-settings`, and the page can bring back an earlier one.
+- Everyone who can open the page can see the settings, also the synonyms and the earlier versions.
+
 ## Links instead of files
 
 If the files already have a place, such as a document store, save the link. The processor opens it while it's being saved, and what you search and read is the same as with a file.
@@ -107,6 +121,7 @@ originals/                    saves only that
 - **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts`, `pictures.ts`, `drawing.ts`, `model.ts` or `gcode.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
 - **`facets.ts`** counts what's next to the results: types, years, sizes, people, and what has attachments, a password or macros. What you pick in one of them doesn't change its own counts, so you can still pick another.
+- **`settings.ts`** checks and saves the settings, **`words.ts`** makes the query from them, and **`settings.js`** is their page.
 - **`unlocked.ts`** keeps what's in files with a password for the tab that opened them.
 - **`locked.ts`** opens files with a password, and looks for macros. **`old-ppt.ts`** does the first for PowerPoint files from before 2007.
 - **`convert.ts`** asks LibreOffice for a PDF, one file at a time, and **`dwg.ts`** asks LibreDWG for a DXF.
@@ -117,13 +132,14 @@ After changing how something is read, add the files again. The id comes from the
 
 ## Give people only their own files
 
-It has no login. To add one, let `filesFor` in `app.ts` return an index that was opened with that person's own key:
+It has no login. To add one, let `speirFor` in `app.ts` return a `Speir` that was opened with that person's own key. Keep one for each person:
 
 ```ts
 const { key } = await files.createKey({ name: 'Ann', where: { people: 'ann@example.com' } });
+const hers = new Speir(SPEIR_URL, { apiKey: key });
 ```
 
-Every address asks that index first, so the other files don't exist for Ann: not in the search, not as a page, a PDF, a drawing or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, such as `team`, and add it to the fields of the index. The processor keeps what it doesn't know.
+Every address asks that one first, so the other files don't exist for Ann: not in the search, not as a page, a PDF, a drawing or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, such as `team`, and add it to the fields of the index. The processor keeps what it doesn't know.
 
 `SPEIR_KEY=… node app.ts` runs the whole app with such a key.
 

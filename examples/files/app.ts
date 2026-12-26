@@ -19,13 +19,14 @@ import { TABS } from './grid.ts';
 import { typeOf } from './kinds.ts';
 import type { Upload } from './processor.ts';
 import type { Preview } from './read.ts';
-import { changed, chosenIn, searchWithFacets } from './facets.ts';
+import { changed, chosenIn, KINDS, searchWithFacets } from './facets.ts';
 import { FIELDS, INDEX, type Saved } from './record.ts';
 import { escape } from './safe.ts';
+import { checked, DEFAULTS, Saved as SavedSettings, Wrong } from './settings.ts';
 import { readTable } from './text.ts';
 import { Unlocked } from './unlocked.ts';
 
-const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS, UNLOCKED_MINUTES = '5' } = process.env;
+const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS, UNLOCKED_MINUTES = '5', SETTINGS_PASSWORD } = process.env;
 
 /** Only for a demo: a JSON file with the names of files and their passwords, which the page tells everybody. */
 const passwords = new Map<string, string>(DEMO_PASSWORDS ? Object.entries(JSON.parse(await readFile(DEMO_PASSWORDS, 'utf8'))) : []);
@@ -33,14 +34,15 @@ const passwords = new Map<string, string>(DEMO_PASSWORDS ? Object.entries(JSON.p
 // Reading a batch of files can take minutes.
 const speir = new Speir(SPEIR_URL, { ...(SPEIR_KEY ? { apiKey: SPEIR_KEY } : { password: SPEIR_PASSWORD }), timeout: 600_000 });
 
-// What goes in is a file or a link to one, and the processor makes a page of it.
-const files = speir.index<Saved, Upload>(INDEX, FIELDS, { pipeline: 'files' });
-
 /**
- * The files somebody may see. Everything below asks for a file here before it shows any of it. When your app has a
- * login, return an index that was opened with that person's own key, and the other files don't exist for them.
+ * What somebody sees the files with. Everything below asks here before it shows any of a file. When your app has a login,
+ * return a Speir that was opened with that person's own key, and the other files don't exist for them.
  */
-const filesFor = (_request: IncomingMessage) => files;
+const speirFor = (_request: IncomingMessage) => speir;
+// What goes in is a file or a link to one, and the processor makes a page of it.
+const filesOf = (speir: Speir) => speir.index<Saved, Upload>(INDEX, FIELDS, { pipeline: 'files' });
+
+const settings = new SavedSettings(speir, SETTINGS_PASSWORD);
 
 /** Larger files are found by their name only. Speir takes 100 MB at a time, and base64 adds a third. */
 const READ = 50_000_000;
@@ -187,16 +189,16 @@ async function look(response: ServerResponse, id: string, record: Saved, sheet: 
   }).end(packed);
 }
 
-/** What the page needs to show drawings and 3D files, and to explain search. It only asks for them when somebody looks. */
+/** What the page needs to show drawings and 3D files, to explain search, and to change its settings. It only asks for them when somebody looks. */
 const SCRIPTS: Record<string, string> = {
-  '/viewer.js': 'viewer.js', '/explain.js': 'explain.js', '/three.module.js': 'node_modules/three/build/three.module.js', '/three.core.js': 'node_modules/three/build/three.core.js',
+  '/viewer.js': 'viewer.js', '/explain.js': 'explain.js', '/settings.js': 'settings.js', '/three.module.js': 'node_modules/three/build/three.module.js', '/three.core.js': 'node_modules/three/build/three.core.js',
   '/OrbitControls.js': 'node_modules/three/examples/jsm/controls/OrbitControls.js',
 };
 
 /** Browsers keep the scripts for a while. A new version has another address, so that nobody gets an old one with a new page. */
-const own = ['viewer.js', 'explain.js'];
-const VERSION = createHash('sha256').update(Buffer.concat(await Promise.all(own.map((f) => readFile(join(import.meta.dirname, f)))))).digest('hex').slice(0, 12);
-const pageHtml = async () => own.reduce((html, f) => html.replaceAll(`'/${f}'`, `'/${f}?v=${VERSION}'`), await readFile(join(import.meta.dirname, 'page.html'), 'utf8'));
+const scripts = ['viewer.js', 'explain.js', 'settings.js'];
+const VERSION = createHash('sha256').update(Buffer.concat(await Promise.all(scripts.map((f) => readFile(join(import.meta.dirname, f)))))).digest('hex').slice(0, 12);
+const pageHtml = async () => scripts.reduce((html, f) => html.replaceAll(`'/${f}'`, `'/${f}?v=${VERSION}'`), await readFile(join(import.meta.dirname, 'page.html'), 'utf8'));
 
 let office: { ready: Promise<boolean>; until: number } | undefined;
 const officeReady = () => {
@@ -208,7 +210,8 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url!, 'http://localhost');
   const json = (status: number, body: object) => void response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   const [, part, id = '', view = '', key = ''] = url.pathname.split('/');
-  const files = filesFor(request);
+  const speir = speirFor(request);
+  const files = filesOf(speir);
 
   if (request.method === 'GET' && url.pathname === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }).end(await pageHtml());
@@ -224,15 +227,24 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!fromHere(request)) return json(403, { error: 'Not from here' });
     unlocked.lock(id, key);
     json(200, { id });
-  } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!)) {
+  } else if (request.method === 'GET' && url.pathname === '/settings') {
+    json(200, { settings: settings.now, defaults: DEFAULTS, version: settings.version, versions: settings.versions, canSave: settings.canSave, facets: Object.fromEntries(Object.entries(KINDS).map(([name, { label }]) => [name, label])) });
+  } else if (request.method === 'POST' && url.pathname === '/settings') {
+    if (!fromHere(request)) return json(403, { error: 'Not from here' });
+    const { password, settings: wanted, version } = await jsonOf(request);
+    await settings.save(password, checked(wanted), version);
+    json(200, { version: settings.version });
+  } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!) && url.pathname !== '/search') {
     json(403, { error: 'Files can\'t be added or removed here' });
-  } else if (request.method === 'GET' && url.pathname === '/search') {
-    const text = url.searchParams.get('q')?.trim();
-    const [{ page, facets, took }, exact] = await Promise.all([searchWithFacets(files, {
-      ...(text ? { text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true } : { sort: '-date' }),
+  } else if (['GET', 'POST'].includes(request.method!) && url.pathname === '/search') {
+    // With POST, somebody tries settings of their own.
+    const own = request.method === 'POST' ? checked((await jsonOf(request)).settings) : settings.now;
+    const text = url.searchParams.get('q')?.replace(/^\s+/, '');
+    const [{ page, facets, took }, exact] = await Promise.all([searchWithFacets(speir, files, {
+      text, chosen: chosenIn(url.searchParams), settings: own, alone: url.searchParams.has('alone'),
       select: ['file', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link', 'locked', 'macros', 'made'], // Not the HTML and the text of every result.
       size: 100,
-    }, chosenIn(url.searchParams)), officeReady()]);
+    }), officeReady()]);
     json(200, {
       total: page.total, took, facets, exact, readOnly: !!READ_ONLY,
       hits: page.hits.map((h) => (h.record.locked && passwords.has(h.record.file) ? { ...h, password: passwords.get(h.record.file) } : h)),
@@ -243,7 +255,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!record) throw new Problem('There is no such file');
     if (request.method === 'DELETE') {
       await files.delete(id, { refresh: true });
-      changed(files);
+      changed(speir);
       unlocked.lock(id);
       await Promise.all(['', '.pdf', ...(record.sheets ?? ['']).map((_, i) => `.look${i}`)].map((end) => original(id) + end).map((f) => rm(f, { force: true })));
       return json(200, { id });
@@ -267,9 +279,16 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       if (!link && !(await files.has(saved.id).catch(() => true))) await rm(original(saved.id), { force: true });
       throw e;
     }
-    changed(files);
+    changed(speir);
     json(201, { id: saved.id });
   } else json(404, { error: 'There is nothing here' });
+}
+
+/** Settings are small, so nobody needs to send more. */
+async function jsonOf(request: IncomingMessage): Promise<any> {
+  let body = '';
+  for await (const part of request.setEncoding('utf8')) if ((body += part).length > 200_000) throw new Wrong('That\'s too much');
+  try { return Object(JSON.parse(body)); } catch { throw new Wrong('That isn\'t JSON'); }
 }
 
 /** Another website open in the same browser could send things here too. */
@@ -277,12 +296,13 @@ const fromHere = (request: IncomingMessage) => ['same-origin', undefined].includ
 
 await mkdir(ORIGINALS, { recursive: true });
 await speir.ready();
+await settings.read();
 if (process.argv[2]) {
   const started = Date.now();
   const ids = new WeakMap<Upload, string>();
   const everything = async function* () { for await (const { id, upload } of everythingIn(process.argv[2]!)) { ids.set(upload, id); yield upload; } };
   // Few at a time, because LibreOffice needs seconds for each old Office file.
-  const saved = await files.putMany(everything(), { id: (u) => ids.get(u)!, batch: 20, refresh: true }).catch((e) => {
+  const saved = await filesOf(speir).putMany(everything(), { id: (u) => ids.get(u)!, batch: 20, refresh: true }).catch((e) => {
     if (!(e instanceof BulkError)) throw e;
     for (const { record, error } of e.failed as { record: Upload; error: Error }[]) console.log(`Not saved: ${record.link ?? record.file}: ${error instanceof SpeirError ? error.reason : error.message}`);
     return e.saved;
@@ -291,7 +311,7 @@ if (process.argv[2]) {
 }
 createServer((request, response) => {
   answer(request, response).catch((e) => {
-    const known = e instanceof Problem || (e instanceof SpeirError && e.status < 500) || /isn't in a folder|Can't open|answered with status/.test(e.message);
+    const known = e instanceof Problem || e instanceof Wrong || (e instanceof SpeirError && e.status < 500) || /isn't in a folder|Can't open|answered with status/.test(e.message);
     if (!known) console.error(e);
     if (response.headersSent) return void response.destroy();
     const error = !known ? 'Something went wrong. The log has the details' : e instanceof SpeirError ? e.reason : e.message;
