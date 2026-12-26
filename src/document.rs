@@ -4,9 +4,11 @@ use crate::dates;
 use crate::error::{EsError, Res};
 use crate::features;
 use crate::mapping::*;
+use crate::scripts::records::Unsaved;
 use crate::vectors::{Element, Space, Wrong};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use tantivy::TantivyDocument;
 use tantivy::schema::Schema;
@@ -14,10 +16,10 @@ use tantivy::schema::Schema;
 impl Mapping {
     /// Parse a record. When it has fields the mapping doesn't, the second value is what to add to the mapping before
     /// parsing it again.
-    pub fn document(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<(TantivyDocument, Option<Value>)> { self.parsed(schema, id, routing, source, false) }
+    pub fn document(self: &Arc<Self>, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<(TantivyDocument, Option<Value>)> { self.parsed(schema, id, routing, source, false) }
     /// The same for a record that was accepted before. Fields may since have been told to copy what it has to others that can't take it.
-    pub fn accepted(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<TantivyDocument> { Ok(self.parsed(schema, id, routing, source, true)?.0) }
-    fn parsed(&self, schema: &Schema, id: &str, routing: Option<&str>, source: &Value, before: bool) -> Res<(TantivyDocument, Option<Value>)> {
+    pub fn accepted(self: &Arc<Self>, schema: &Schema, id: &str, routing: Option<&str>, source: &Value) -> Res<TantivyDocument> { Ok(self.parsed(schema, id, routing, source, true)?.0) }
+    fn parsed(self: &Arc<Self>, schema: &Schema, id: &str, routing: Option<&str>, source: &Value, before: bool) -> Res<(TantivyDocument, Option<Value>)> {
         let Some(obj) = source.as_object() else { return Err(EsError::doc("the record must be a JSON object")) };
         if obj.contains_key("_doc_count") { return Err(EsError::unsupported("[_doc_count] in a record")) }
         if let Some(k) = obj.keys().find(|k| METADATA.contains(&k.as_str())) { return Err(EsError::doc(format!("Field [{k}] is a metadata field and cannot be added inside a document. Use the index API request parameters."))) }
@@ -40,6 +42,7 @@ impl Mapping {
             if !text.tokens.is_empty() { p.doc.add_pre_tokenized_text(schema.get_field(slot)?, text) }
             for s in spans { p.doc.add_i64(schema.get_field(side)?, s) }
         }
+        if self.fields().any(|f| f.filled.is_some()) { p.fill(self, source)? }
         for (slot, words) in &p.words { let f = schema.get_field(slot)?; for w in words { p.doc.add_text(f, w) } }
         for (path, (_, words)) in std::mem::take(&mut p.weights) {
             let def = self.own(&path).expect("weights are of mapped fields");
@@ -119,6 +122,10 @@ impl Parser<'_> {
         // What's in a runtime field stays in the record alone, and nothing is said about it here.
         let made = child.is_null() && self.m.makes(&full);
         if made && !value.is_object() && !value.is_array() { return Ok(()) }
+        if let Some(def) = self.m.own(&full).filter(|d| d.filled.is_some()) {
+            if self.before.is_some() || value.as_array().is_some_and(Vec::is_empty) && !matches!(def.ty, Type::Point { .. }) { return Ok(()) }
+            return Err(self.only_filled(def))
+        }
         if let Some(def) = self.m.own(&full) { match def.ty { Type::Completion { .. } => return self.leaf(def, value), Type::Point { height } => return self.points(def, value, height), Type::Vector(space) => return self.vector(def, space, value), _ => {} } }
         if let Value::Array(items) = value && child.is_null() && !made && dynamic == Dynamic::True && self.is_vector(&full, items) { let n = numbers(items).count(); return self.add(&full, json!({"type": "dense_vector", "dims": n})) }
         if let Value::Array(items) = value {
@@ -331,6 +338,28 @@ impl Parser<'_> {
         self.no_copies(def)
     }
 
+    fn only_filled(&self, def: &FieldDef) -> EsError { EsError::doc(format!("failed to parse field [{}] of type [{}] in document with id '{}'", def.path, def.type_name(), self.id)).with(json!({"caused_by": {"type": "illegal_argument_exception", "reason": "Cannot index data directly into a field with a [script] parameter"}})) }
+    /// Run the scripts of the mapped fields that have one, which see all of the other fields, and each other.
+    fn fill(&mut self, m: &Arc<Mapping>, source: &Value) -> Res<()> {
+        let record = Rc::new(Unsaved::new(m, self.schema, std::mem::take(&mut self.doc), std::mem::take(&mut self.words), source));
+        let done: Vec<_> = m.fields().filter(|f| f.filled.is_some()).map(|f| (f, record.fill(f))).collect();
+        (self.doc, self.words) = record.back();
+        for (def, filled) in done {
+            for v in &filled.0 {
+                // A keyword can be too long, or have a normalizer.
+                match v { Typed::Str(s) if matches!(def.ty, Type::Keyword { .. }) => self.leaf(def, &json!(s))?, v => self.keep(def, v.clone())? }
+                for (i, _) in def.path.match_indices('.') { self.names.insert(def.path[..i].into()); }
+            }
+            match &filled.1 {
+                None => {}
+                // (One that was accepted before didn't have this field yet, or did without.)
+                Some(e) if e.forgivable && (self.before.is_some() || def.filled.as_ref().is_some_and(|f| f.forgives)) => { self.ignored.insert(def.path.clone()); }
+                Some(e) => return Err(EsError::doc(format!("Error executing script on field [{}]", def.path)).with(json!({"caused_by": e.why.body()}))),
+            }
+        }
+        Ok(())
+    }
+
     fn leaf_and_copies(&mut self, def: &Arc<FieldDef>, v: &Value) -> Res<()> {
         self.leaf_and_multi_fields(def, v)?;
         if v.is_null() { Ok(()) } else { self.copies(def, v) }
@@ -344,6 +373,7 @@ impl Parser<'_> {
         for to in &def.copy_to {
             let parent = to.rsplit_once('.').map(|p| p.0);
             match self.m.own(to).cloned() {
+                Some(target) if target.filled.is_some() => if self.before.is_none() { return Err(self.only_filled(&target)) },
                 Some(target) => {
                     let own = |o: &&(String, i64)| target.nested.as_ref() == Some(&o.0);
                     let into = self.object.iter().chain(&self.around).find(own).cloned();
@@ -399,6 +429,9 @@ impl Parser<'_> {
             Err(e) => return Err(e),
         };
         if matches!(def.ty, Type::Feature { .. }) && !self.first(def) { return Err(EsError::doc(format!("failed to parse field [{}] of type [rank_feature] in document: [rank_feature] fields do not support indexing multiple values for the same field [{}] in the same document", def.path, def.path))) }
+        self.keep(def, value)
+    }
+    fn keep(&mut self, def: &FieldDef, value: Typed) -> Res<()> {
         let Some(slot) = &def.slot else { return Ok(()) };
         match value {
             Typed::Str(s) if def.kind() == Kind::Text && def.nested.is_some() => {

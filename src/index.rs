@@ -387,7 +387,15 @@ impl Index {
     fn build(&self, state: &mut State, id: &str, routing: Option<&str>, value: &Value) -> Res<TantivyDocument> {
         loop {
             let before = self.mapping();
-            let (mut doc, new) = before.document(&self.core().schema, id, routing, value)?;
+            let (mut doc, new) = match before.document(&self.core().schema, id, routing, value) {
+                // It was accepted before the crash, when the mapping was another one.
+                Err(_) if state.replaying => {
+                    let (mut doc, kept) = again(&before, &self.core().schema, id, routing, value.clone())?;
+                    doc.add_bytes(self.field(mapping::SOURCE), kept.to_string().as_bytes());
+                    return Ok(doc)
+                }
+                parsed => parsed?,
+            };
             // A template can say that a new object is of a type that treats what's in it differently, so look again.
             let Some(new) = new else {
                 if let Some(slim) = take_out(&before, value) { doc.add_bytes(self.field(mapping::SOURCE), slim.to_string().as_bytes()) }
@@ -553,7 +561,7 @@ impl Index {
     fn grow(&self, state: &mut State, m: Mapping) -> Res<()> { self.rebuild(state, m, false) }
     /// With `repair`, only the last version of each record: 0.1.0 could leave an earlier one beside it.
     fn rebuild(&self, state: &mut State, m: Mapping, repair: bool) -> Res<()> {
-        let started = Instant::now();
+        let (started, m) = (Instant::now(), Arc::new(m));
         self.commit(state)?;
         if let Some(w) = state.writer.take() { w.wait_merging_threads()?; }
         let old = self.core();
@@ -593,7 +601,7 @@ impl Index {
         self.save_meta(&m, &data)?;
         eprintln!("[{}] made room for more fields in {:.1}s ({} records)", self.name, started.elapsed().as_secs_f32(), searcher.num_docs());
         *self.core.write().unwrap() = Arc::new(core);
-        *self.mapping.write().unwrap() = Arc::new(m);
+        *self.mapping.write().unwrap() = m;
         let _ = fs::remove_dir_all(self.dir.join(&old.data));
         Ok(())
     }
@@ -839,7 +847,7 @@ pub fn conflict(index: &str, why: String) -> EsError { EsError::new(409, "versio
 pub fn needs_routing(index: &str, id: &str) -> EsError { EsError::new(400, "routing_missing_exception", format!("routing is required for [{index}]/[{id}]")) }
 /// A record that was accepted before, for other fields than there were then, and what to store of it. One of them can be new
 /// to a value that it had already, and not be able to take it. Then what's under that name isn't in the index, as before.
-fn again(m: &Mapping, schema: &Schema, id: &str, routing: Option<&str>, source: Value) -> Res<(TantivyDocument, Value)> {
+fn again(m: &Arc<Mapping>, schema: &Schema, id: &str, routing: Option<&str>, source: Value) -> Res<(TantivyDocument, Value)> {
     if let Ok(doc) = m.accepted(schema, id, routing, &source) { return Ok((doc, take_out(m, &source).unwrap_or(source))) }
     let fits = |k: &str, v: &Value| m.accepted(schema, id, routing, &json!({k: v})).is_ok();
     let some: Value = source.as_object().into_iter().flatten().filter(|(k, v)| fits(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();

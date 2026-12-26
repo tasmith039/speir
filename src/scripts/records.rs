@@ -1,26 +1,30 @@
 //! What scripts see of a record: `doc`, `field()` and `params._source`.
 use crate::columns;
-use crate::error::EsError;
+use crate::error::{EsError, Res};
 use crate::geo::{self, Point};
 use crate::index::Index;
-use crate::mapping::{self, FieldDef, Mapping, Precision, Type};
+use crate::mapping::{self, FieldDef, Mapping, Precision, Type, Typed};
 use crate::painless::{Going, List, Obj, Order, Run, Thing, Ty, V, argument, cast, moment, thrown, unsupported};
-use crate::runtime::{Got, Maker};
+use crate::runtime::{Got, Maker, Unfilled};
 use crate::vectors::{Stored, Vector};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 use tantivy::columnar::Column;
-use tantivy::{DocAddress, DocId, Searcher, SegmentReader, TERMINATED};
+use tantivy::schema::{Schema, Value as _};
+use tantivy::{DocAddress, DocId, Searcher, SegmentReader, TERMINATED, TantivyDocument};
 
 /// Which record it is, and which of the objects in it if it's about those.
 type At = Rc<Cell<(DocId, i64)>>;
 const NOWHERE: (DocId, i64) = (TERMINATED, 0);
 /// The records of one segment, of which it's at one at a time. Or the objects that they have at `path`: then a script sees
 /// one object, as if it were all there is in its record.
-pub struct Records { pub index: Arc<Index>, pub mapping: Arc<Mapping>, searcher: Searcher, segment: u32, path: Option<Arc<str>>, at: At, fields: RefCell<HashMap<String, V>>, pub source: Rc<Source>, /** The runtime fields whose scripts led to this one, each of which reads the next. */ chain: Vec<String>, /** What went wrong last with the script of a runtime field. */ pub wrong: Wrong }
+pub struct Records { home: Home, pub mapping: Arc<Mapping>, path: Option<Arc<str>>, at: At, fields: RefCell<HashMap<String, V>>, pub source: Rc<Source>, /** The runtime fields whose scripts led to this one, each of which reads the next. */ chain: Vec<String>, /** What went wrong last with the script of a runtime field. */ pub wrong: Wrong }
+/// Where the records are.
+#[derive(Clone)]
+enum Home { Segment { index: Arc<Index>, searcher: Searcher, segment: u32 }, Unsaved(Rc<Unsaved>) }
 type Wrong = Rc<RefCell<Option<EsError>>>;
 /// What a script throws when it's because of another one. What that was is kept in `wrong`.
 pub const INNER: &str = "ScriptException";
@@ -28,16 +32,23 @@ pub const INNER: &str = "ScriptException";
 const DEEPEST: usize = 5;
 
 /// A record as it was sent.
-pub struct Source { index: Arc<Index>, mapping: Arc<Mapping>, searcher: Searcher, segment: u32, path: Option<Arc<str>>, at: At, now: RefCell<Option<((DocId, i64), Rc<Value>)>>, map: RefCell<Option<((DocId, i64), V)>> }
+pub struct Source { home: Home, mapping: Arc<Mapping>, path: Option<Arc<str>>, at: At, now: RefCell<Option<((DocId, i64), Rc<Value>)>>, map: RefCell<Option<((DocId, i64), V)>> }
 impl Source {
     pub fn json(&self) -> Run<Rc<Value>> {
         let at = self.at.get();
         if let Some((d, v)) = &*self.now.borrow() && *d == at { return Ok(v.clone()) }
-        let (_, v) = self.index.source(&self.mapping, &self.searcher, DocAddress::new(self.segment, at.0), &|_| true).or_else(|e| thrown("IllegalStateException", e.reason))?;
-        let v = if self.mapping.keeps_all() { v } else { self.mapping.kept(&v).unwrap_or(serde_json::json!({})) };
+        // (One that's being saved still has everything.)
+        let v = match &self.home { Home::Unsaved(u) => u.source.clone(), Home::Segment { .. } if self.mapping.keeps_all() => self.whole()?, Home::Segment { .. } => self.mapping.kept(&self.whole()?).unwrap_or(serde_json::json!({})) };
         let v = Rc::new(match &self.path { Some(p) => crate::search::object_alone(&v, p, at.1 as usize), None => v });
         *self.now.borrow_mut() = Some((at, v.clone()));
         Ok(v)
+    }
+    /// All of it, also what the index doesn't keep of it.
+    fn whole(&self) -> Run<Value> {
+        match &self.home {
+            Home::Unsaved(u) => Ok(u.source.clone()),
+            Home::Segment { index, searcher, segment } => index.source(&self.mapping, searcher, DocAddress::new(*segment, self.at.get().0), &|_| true).map(|s| s.1).or_else(|e| thrown("IllegalStateException", e.reason)),
+        }
     }
     pub fn map(&self) -> Run<V> {
         let at = self.at.get();
@@ -51,11 +62,14 @@ impl Source {
 impl Records {
     pub fn new(index: &Arc<Index>, mapping: &Arc<Mapping>, searcher: &Searcher, segment: u32, path: Option<&str>) -> Rc<Records> { Self::after(index, mapping, searcher, segment, path, vec![]) }
     /// What makes the values of a runtime field, for these records.
-    pub fn maker(&self, f: &Arc<FieldDef>) -> Maker { Maker::new(f, Self::after(&self.index, &self.mapping, &self.searcher, self.segment, None, self.chain.iter().cloned().chain([f.path.clone()]).collect())) }
+    pub fn maker(&self, f: &Arc<FieldDef>) -> Maker { Maker::new(f, Self::at_home(self.home.clone(), &self.mapping, None, self.chain.iter().cloned().chain([f.path.clone()]).collect())) }
     fn after(index: &Arc<Index>, mapping: &Arc<Mapping>, searcher: &Searcher, segment: u32, path: Option<&str>, chain: Vec<String>) -> Rc<Records> {
+        Self::at_home(Home::Segment { index: index.clone(), searcher: searcher.clone(), segment }, mapping, path, chain)
+    }
+    fn at_home(home: Home, mapping: &Arc<Mapping>, path: Option<&str>, chain: Vec<String>) -> Rc<Records> {
         let (at, path) = (Rc::new(Cell::new(NOWHERE)), path.map(Arc::<str>::from));
-        let source = Rc::new(Source { index: index.clone(), mapping: mapping.clone(), searcher: searcher.clone(), segment, path: path.clone(), at: at.clone(), now: RefCell::default(), map: RefCell::default() });
-        Rc::new(Records { index: index.clone(), mapping: mapping.clone(), searcher: searcher.clone(), segment, path, at, fields: RefCell::default(), source, chain, wrong: Rc::default() })
+        let source = Rc::new(Source { home: home.clone(), mapping: mapping.clone(), path: path.clone(), at: at.clone(), now: RefCell::default(), map: RefCell::default() });
+        Rc::new(Records { home, mapping: mapping.clone(), path, at, fields: RefCell::default(), source, chain, wrong: Rc::default() })
     }
     /// The records of a segment that's known by its reader.
     pub fn of(index: &Arc<Index>, mapping: &Arc<Mapping>, searcher: &Searcher, reader: &SegmentReader, path: Option<&str>) -> Rc<Records> {
@@ -64,8 +78,13 @@ impl Records {
     }
     pub fn go(&self, doc: DocId, object: i64) { self.at.set((doc, object)) }
     pub fn doc_id(&self) -> DocId { self.at.get().0 }
-    fn reader(&self) -> &SegmentReader { self.searcher.segment_reader(self.segment) }
+    /// The name of their index, if they're in one.
+    pub fn index(&self) -> &str { match &self.home { Home::Segment { index, .. } => &index.name, Home::Unsaved(_) => "" } }
+    /// What `params._fields` is.
+    pub fn stored(self: &Rc<Self>) -> V { V::thing(Stores(self.clone())) }
     pub fn doc(self: &Rc<Self>) -> V { V::thing(Doc(self.clone())) }
+    /// Whether scripts can ask for this field.
+    fn has(&self, name: &str) -> bool { match &self.home { Home::Unsaved(u) => u.field(name).is_some(), Home::Segment { .. } => self.mapping.field(name).is_some() } }
 
     /// What `doc['name']` is.
     fn values(&self, name: &str) -> Run<V> {
@@ -77,9 +96,9 @@ impl Records {
     fn open(&self, name: &str) -> Run<Values> {
         let e = |e: tantivy::TantivyError| crate::painless::Thrown { class: "IllegalStateException", why: e.to_string() };
         let values = |kept| Ok(Values { kept, whose: None, at: self.at.clone(), now: RefCell::new((NOWHERE, vec![])) });
-        let r = self.reader();
+        let r = match &self.home { Home::Unsaved(u) => return values(u.open(name)?), Home::Segment { searcher, segment, .. } => searcher.segment_reader(*segment) };
         match name {
-            mapping::INDEX => return values(Kept::Always(V::text(&self.index.name))),
+            mapping::INDEX => return values(Kept::Always(V::text(self.index()))),
             mapping::SEQ | mapping::VERSION => return values(Kept::Whole(r.fast_fields().u64(name).map_err(e)?)),
             mapping::ROUTING | mapping::SOURCE => return argument(format!("Fielddata is not supported on field [{name}] of type [{name}]")),
             mapping::ID => return argument("Fielddata access on the _id field is disallowed, you can re-enable it by updating the dynamic cluster setting: indices.id_field_data.enabled"),
@@ -100,12 +119,12 @@ impl Records {
         if self.path.is_some() && whose.is_none() { return values(Kept::None) }
         let values = |kept| Ok(Values { whose: whose.clone(), ..values(kept)? });
         if let Some(space) = f.space() { return values(Kept::Vector(Stored::open(r, &f, space).map_err(e)?.map(Rc::new))) }
-        let slot = f.values().or_else(|e| argument(e.of(&self.index.name).reason))?;
+        let slot = f.values().or_else(|e| argument(e.of(self.index()).reason))?;
         values(match &f.ty {
             Type::Range(_) | Type::Shape { .. } => return unsupported(format!("[{}] fields in scripts", f.type_name())),
             Type::Float(_) => columns::floats(r, slot, &f.ty).map_err(e)?.map_or(Kept::None, Kept::Floats),
             Type::Keyword { .. } | Type::Flattened { .. } | Type::Ip | Type::Binary => columns::Words::open(r, &f, slot).map_err(e)?.map_or(Kept::None, |w| Kept::Words(w, f.ty == Type::Ip)),
-            ty => r.fast_fields().column_opt::<i64>(slot).map_err(e)?.map_or(Kept::None, |c| Kept::Ints(c, match ty { Type::Bool => As::Bool, Type::Unsigned => As::Unsigned, Type::Date(_) => As::Date, Type::DateNanos(_) => As::Nanos, Type::Point { .. } => As::Point, _ => As::Long })),
+            ty => r.fast_fields().column_opt::<i64>(slot).map_err(e)?.map_or(Kept::None, |c| Kept::Ints(c, As::of(ty))),
         })
     }
     /// What `field('name')` is.
@@ -113,6 +132,7 @@ impl Records {
         let (f, of) = match self.mapping.field(name) {
             None if mapping::METADATA.contains(&name) => (None, self.values(name)?),
             None => (None, V::Null),
+            Some(f) if f.filled.is_some() && f.values().is_err() => return unsupported(format!("[field] on [{name}], which a script fills in, without [doc_values]")),
             // Without columns it's read from the record, which `doc['name']` doesn't do.
             Some(f) if matches!(f.ty, Type::Text { .. }) || f.made.is_none() && f.values().is_err() && matches!(f.ty, Type::Bool | Type::Int { .. } | Type::Float(_) | Type::Keyword { .. } | Type::Point { .. }) => (Some(f.clone()), V::thing(Values { kept: Kept::Text(self.source.clone(), f), whose: None, at: self.at.clone(), now: RefCell::new((NOWHERE, vec![])) })),
             Some(f) => (Some(f), self.values(name)?),
@@ -133,8 +153,14 @@ pub fn empty_vector<T>() -> Run<T> { argument("A document doesn't have a value f
 
 #[derive(Clone, Copy, PartialEq)]
 enum As { Long, Unsigned, Bool, Date, Nanos, Point }
-enum Kept { None, Always(V), Whole(Column<u64>), Ints(Column<i64>, As), Floats(Column<f64>), Words(columns::Words, bool), Vector(Option<Rc<Stored>>), Text(Rc<Source>, Arc<FieldDef>), Made(Maker, Wrong) }
+impl As {
+    fn of(ty: &Type) -> As { match ty { Type::Bool => As::Bool, Type::Unsigned => As::Unsigned, Type::Date(_) => As::Date, Type::DateNanos(_) => As::Nanos, Type::Point { .. } => As::Point, _ => As::Long } }
+    fn show(self, n: i64) -> V { match self { As::Long => V::Long(n), As::Bool => V::Bool(n != 0), As::Unsigned => V::Long(mapping::signed(n) as i64), As::Date => moment(n, 0), As::Nanos => moment(n.div_euclid(1_000_000), n.rem_euclid(1_000_000) as u32), As::Point => V::obj(Obj::Point(Point::of(n))) } }
+}
+enum Kept { None, Always(V), Whole(Column<u64>), Ints(Column<i64>, As), Floats(Column<f64>), Words(columns::Words, bool), Vector(Option<Rc<Stored>>), Text(Rc<Source>, Arc<FieldDef>), Made(Maker, Wrong), /** Those of a record that isn't in a segment yet. */ Given(Vec<V>, Arc<FieldDef>) }
 impl Kept {
+    /// The field, when its values were made or given.
+    fn field(&self) -> Option<&Arc<FieldDef>> { match self { Kept::Made(m, _) => Some(m.field()), Kept::Given(_, f) => Some(f), _ => None } }
     /// The values of a record, or of one object in it: `whose` has the number of the object that each is of.
     fn read(&self, (doc, object): (DocId, i64), whose: Option<&Column<i64>>, out: &mut Vec<V>) -> Run<()> {
         let mine: Option<Vec<bool>> = whose.map(|w| w.values_for_doc(doc).map(|o| o == object).collect());
@@ -142,10 +168,11 @@ impl Kept {
         let bad = |e: std::io::Error| crate::painless::Thrown { class: "IllegalStateException", why: e.to_string() };
         match self {
             Kept::None => {}
+            Kept::Given(all, _) => out.extend(all.iter().cloned()),
             Kept::Always(v) => out.push(v.clone()),
             Kept::Whole(c) => out.extend(c.values_for_doc(doc).map(|n| V::Long(n as i64))),
             Kept::Ints(c, how) => {
-                let show = |n: i64| match how { As::Long => V::Long(n), As::Bool => V::Bool(n != 0), As::Unsigned => V::Long(mapping::signed(n) as i64), As::Date => moment(n, 0), As::Nanos => moment(n.div_euclid(1_000_000), n.rem_euclid(1_000_000) as u32), As::Point => V::obj(Obj::Point(Point::of(n))) };
+                let show = |n: i64| how.show(n);
                 if !c.get_cardinality().is_multivalue() && whose.is_none() { out.extend(c.first(doc).map(show)); return Ok(()) }
                 let mut all: Vec<i64> = c.values_for_doc(doc).enumerate().filter(|(i, _)| mine(*i)).map(|v| v.1).collect();
                 all.sort_unstable();
@@ -197,10 +224,108 @@ impl Thing for Doc {
         Some(match (name, args) {
             ("[]" | "get", [V::Str(f)]) => self.0.values(f),
             ("[]" | "get", [v]) => argument(format!("No field found for [{v}] in mapping")),
-            ("containsKey", [V::Str(f)]) => Ok(V::Bool(self.0.mapping.field(f).is_some() || mapping::METADATA.contains(&&**f))),
+            ("containsKey", [V::Str(f)]) => Ok(V::Bool(self.0.has(f) || mapping::METADATA.contains(&&**f))),
             _ => thrown("UnsupportedOperationException", "null"),
         })
     }
+}
+
+/// What `params._fields` is: the fields with [store].
+struct Stores(Rc<Records>);
+impl Stores {
+    fn open(&self, name: &str) -> Run<V> {
+        let r = &self.0;
+        if r.path.is_some() || mapping::METADATA.contains(&name) { return unsupported(format!("[{name}] in [_fields] {}", if r.path.is_some() { "of a nested object" } else { "in scripts" })) }
+        let Some(f) = r.mapping.field(name).filter(|_| r.has(name)) else { return argument(format!("No field found for [{name}] in mapping")) };
+        let all = if f.stored { crate::fields::stored(&r.mapping, name, &f, &r.source.whole()?).or_else(|e| argument(e.reason))? } else { vec![] };
+        Ok(V::thing(Store(all.iter().map(|v| Ok(match (&f.ty, v) {
+            (Type::Int { name: "long", .. }, v) if let Some(n) = v.as_i64() => V::Long(n),
+            (Type::Float(Precision::Single | Precision::Half), v) if let Some(n) = v.as_f64() => V::Float(n as f32),
+            (Type::Float(_), v) if let Some(n) = v.as_f64() => V::Double(n),
+            (Type::Int { .. } | Type::Bool, v) | (Type::Text { .. } | Type::Keyword { .. } | Type::Date(_) | Type::Ip, v @ Value::String(_)) => V::of(v, Order::Linked),
+            _ => return unsupported(format!("[{name}] of type [{}] in [_fields] in scripts", f.type_name())),
+        })).collect::<Run<_>>()?)))
+    }
+}
+impl Thing for Stores {
+    fn class(&self) -> &'static str { "org.elasticsearch.search.lookup.LeafStoredFieldsLookup" }
+    fn get(&self, name: &str) -> Option<Run<V>> { Some(self.open(name)) }
+    fn call(&self, name: &str, args: &[V]) -> Option<Run<V>> {
+        Some(match (name, args) {
+            ("[]" | "get", [v]) => self.open(&v.to_string()),
+            ("containsKey", [v]) => Ok(V::Bool(self.0.has(&v.to_string()))),
+            _ => thrown("UnsupportedOperationException", "null"),
+        })
+    }
+}
+/// One of those fields in a record.
+struct Store(Vec<V>);
+impl Thing for Store {
+    fn class(&self) -> &'static str { "org.elasticsearch.search.lookup.FieldLookup" }
+    fn get(&self, name: &str) -> Option<Run<V>> { Some(Ok(match name { "value" => self.0.first().cloned().unwrap_or(V::Null), "values" => List::new(self.0.clone()), "empty" => V::Bool(self.0.is_empty()), _ => return None })) }
+    fn call(&self, name: &str, args: &[V]) -> Option<Run<V>> { match (name, args) { ("getValue", []) => self.get("value"), ("getValues", []) => self.get("values"), ("isEmpty", []) => self.get("empty"), _ => None } }
+}
+
+/// A record that's being saved, as the scripts of mapped fields see it. It isn't in the index yet.
+pub struct Unsaved { mapping: Arc<Mapping>, schema: Schema, doc: RefCell<TantivyDocument>, words: RefCell<Words>, source: Value, done: RefCell<HashMap<String, Rc<Filled>>>, /** The fields whose scripts are running. */ going: RefCell<Vec<String>> }
+/// The different values of keyword fields, by slot.
+type Words = BTreeMap<String, BTreeSet<String>>;
+/// What the script of a field gave, and why it stopped.
+pub type Filled = (Vec<Typed>, Option<Unfilled>);
+impl Unsaved {
+    pub fn new(mapping: &Arc<Mapping>, schema: &Schema, doc: TantivyDocument, words: Words, source: &Value) -> Unsaved { Unsaved { mapping: mapping.clone(), schema: schema.clone(), doc: doc.into(), words: words.into(), source: source.clone(), done: RefCell::default(), going: RefCell::default() } }
+    /// What it was made from, when all scripts have run.
+    pub fn back(&self) -> (TantivyDocument, Words) { (self.doc.take(), self.words.take()) }
+    /// The values for a field with a script, which runs once.
+    pub fn fill(self: &Rc<Self>, f: &Arc<FieldDef>) -> Rc<Filled> {
+        if let Some(done) = self.done.borrow().get(&f.path) { return done.clone() }
+        self.going.borrow_mut().push(f.path.clone());
+        let filled = Rc::new(Maker::new(f, Records::at_home(Home::Unsaved(self.clone()), &self.mapping, None, vec![])).filled());
+        self.going.borrow_mut().pop();
+        self.done.borrow_mut().insert(f.path.clone(), filled.clone());
+        filled
+    }
+    /// Runtime fields aren't there yet.
+    fn field(&self, name: &str) -> Option<Arc<FieldDef>> { self.mapping.valued(name).filter(|f| f.made.is_none()).or_else(|| self.mapping.own(name).cloned()) }
+    /// The values of a field, as a column would have them.
+    fn open(self: &Rc<Self>, name: &str) -> Run<Kept> {
+        if name.starts_with('_') { return unsupported(format!("[{name}] in the script of a mapped field")) }
+        let Some(f) = self.field(name) else { return argument(format!("No field found for [{name}] in mapping")) };
+        if f.nested.is_some() { return Ok(Kept::None) }
+        let slot = f.values().or_else(|e| argument(e.reason))?;
+        let typed = if f.filled.is_some() {
+            if let Some(at) = self.going.borrow().iter().position(|p| *p == f.path) { return thrown("IllegalStateException", format!("Loop in field resolution detected: {}->{}", self.going.borrow()[at..].join("->"), f.path)) }
+            let filled = self.fill(&f);
+            if let Some(e) = &filled.1 { return thrown(INNER, e.why.reason.clone()) }
+            filled.0.iter().filter_map(|v| match v { Typed::Str(s) if f.ty != Type::Ip => self.mapping.convert(&f, &serde_json::json!(s)).ok()?, v => Some(v.clone()) }).collect()
+        } else {
+            let field = self.schema.get_field(slot).or_else(|e| argument(e.to_string()))?;
+            let doc = self.doc.borrow();
+            let all = doc.get_all(field);
+            match &f.ty {
+                Type::Keyword { .. } | Type::Ip => self.words.borrow().get(slot).into_iter().flatten().cloned().map(Typed::Str).collect(),
+                Type::Float(_) => all.filter_map(|v| v.as_f64()).map(|n| Typed::Float(columns::scale(&f.ty).map_or(n, |s| columns::steps(n, s)))).collect(),
+                Type::Int { .. } | Type::Unsigned | Type::Bool | Type::Date(_) | Type::DateNanos(_) | Type::Point { .. } => all.filter_map(|v| v.as_i64()).map(Typed::Int).collect(),
+                _ => return unsupported(format!("[{name}] of type [{}] in the script of a mapped field", f.type_name())),
+            }
+        };
+        Ok(Kept::Given(as_in_columns(typed).into_iter().map(|v| match v { Typed::Str(w) => V::text(if f.ty == Type::Ip { crate::ip::text(&w) } else { w }), Typed::Int(n) => As::of(&f.ty).show(n), Typed::Float(n) => V::Double(n) }).collect(), f))
+    }
+}
+/// In order, and each word once.
+fn as_in_columns(mut all: Vec<Typed>) -> Vec<Typed> {
+    all.sort_by(|a, b| match (a, b) { (Typed::Str(a), Typed::Str(b)) => a.cmp(b), (Typed::Int(a), Typed::Int(b)) => a.cmp(b), (Typed::Float(a), Typed::Float(b)) => a.total_cmp(b), _ => std::cmp::Ordering::Equal });
+    if let Some(Typed::Str(_)) = all.first() { all.dedup() }
+    all
+}
+/// The values that the index has of a field that a script filled in.
+pub fn in_columns(searcher: &Searcher, at: DocAddress, f: &FieldDef) -> Res<Vec<Typed>> {
+    let (r, slot) = (searcher.segment_reader(at.segment_ord), f.values()?);
+    Ok(as_in_columns(match &f.ty {
+        Type::Keyword { .. } | Type::Ip => match columns::Words::open(r, f, slot)? { Some(w) => w.of(at.doc_id).map(|o| Ok(Typed::Str(w.text(o)?))).collect::<Res<_>>()?, None => vec![] },
+        Type::Float(_) => columns::floats(r, slot, &f.ty)?.into_iter().flat_map(|c| c.values_for_doc(at.doc_id).collect::<Vec<_>>()).map(Typed::Float).collect(),
+        _ => r.fast_fields().column_opt::<i64>(slot)?.into_iter().flat_map(|c| c.values_for_doc(at.doc_id).collect::<Vec<_>>()).map(Typed::Int).collect(),
+    }))
 }
 
 /// What `doc['field']` is: a list of its values in this record, in order.
@@ -222,7 +347,7 @@ impl Values {
         self.with(|v| usize::try_from(i).ok().and_then(|i| v.get(i)).cloned())?.map_or_else(|| thrown("IndexOutOfBoundsException", format!("A document doesn't have a value for a field at position [{i}]!")), Ok)
     }
     fn no_value<T>(&self) -> Run<T> { thrown("UnsupportedOperationException", "accessing a vector field's value through 'get' or 'value' is not supported, use 'vectorValue' or 'magnitude' instead.") }
-    fn is_points(&self) -> bool { match &self.kept { Kept::Ints(_, As::Point) => true, Kept::Made(m, _) => matches!(m.field().ty, Type::Point { .. }), _ => false } }
+    fn is_points(&self) -> bool { match &self.kept { Kept::Ints(_, As::Point) => true, k => k.field().is_some_and(|f| matches!(f.ty, Type::Point { .. })) } }
     fn points(&self) -> Run<Vec<Point>> { self.with(|v| v.iter().filter_map(point).collect()) }
     /// How far the first point is, for those methods of a place.
     fn far(&self, name: &str, args: &[V]) -> Run<Option<V>> {
@@ -241,7 +366,7 @@ pub fn point(v: &V) -> Option<Point> { if let V::Obj(o) = v && let Obj::Point(p)
 impl Thing for Values {
     fn class(&self) -> &'static str {
         match &self.kept {
-            Kept::Made(m, _) => match m.field().ty { Type::Bool => "org.elasticsearch.index.fielddata.ScriptDocValues.Booleans", Type::Date(_) => "org.elasticsearch.index.fielddata.ScriptDocValues.Dates", Type::Point { .. } => "org.elasticsearch.index.fielddata.ScriptDocValues.GeoPoints", Type::Float(_) => "org.elasticsearch.index.fielddata.ScriptDocValues.Doubles", Type::Int { .. } => "org.elasticsearch.index.fielddata.ScriptDocValues.Longs", _ => "org.elasticsearch.index.fielddata.ScriptDocValues.Strings" },
+            k if let Some(f) = k.field() => match f.ty { Type::Bool => "org.elasticsearch.index.fielddata.ScriptDocValues.Booleans", Type::Date(_) | Type::DateNanos(_) => "org.elasticsearch.index.fielddata.ScriptDocValues.Dates", Type::Point { .. } => "org.elasticsearch.index.fielddata.ScriptDocValues.GeoPoints", Type::Float(_) => "org.elasticsearch.index.fielddata.ScriptDocValues.Doubles", Type::Int { .. } | Type::Unsigned => "org.elasticsearch.index.fielddata.ScriptDocValues.Longs", _ => "org.elasticsearch.index.fielddata.ScriptDocValues.Strings" },
             Kept::Ints(_, As::Bool) => "org.elasticsearch.index.fielddata.ScriptDocValues.Booleans", Kept::Ints(_, As::Date | As::Nanos) => "org.elasticsearch.index.fielddata.ScriptDocValues.Dates", Kept::Ints(_, As::Point) => "org.elasticsearch.index.fielddata.ScriptDocValues.GeoPoints",
             Kept::Floats(..) => "org.elasticsearch.index.fielddata.ScriptDocValues.Doubles", Kept::Words(..) | Kept::Always(_) | Kept::Text(..) => "org.elasticsearch.index.fielddata.ScriptDocValues.Strings", Kept::Vector(_) => "org.elasticsearch.index.mapper.vectors.DenseVectorScriptDocValues", _ => "org.elasticsearch.index.fielddata.ScriptDocValues.Longs",
         }

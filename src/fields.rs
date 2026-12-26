@@ -7,7 +7,7 @@ use crate::numbers::{Decimal, java_number};
 use crate::ranges::Span;
 use crate::shapes::{self, P, Shape};
 use crate::mapping::*;
-use crate::runtime::{Got, Making, inside_nested};
+use crate::runtime::{Got, Making, Told, inside_nested};
 use crate::scripts::hits::{self, Worked};
 use crate::search::glob;
 use crate::vectors::Space;
@@ -201,15 +201,7 @@ impl Fetch {
         for name in self.stored.iter().flatten() {
             for (name, f) in m.matching(name) {
                 if !f.stored || f.is_weighed() || within.is_some() && f.nested.as_deref() != within { continue }
-                if f.is_special() {
-                    if !matches!(f.ty, Type::Point { .. }) { return Err(EsError::unsupported(format!("[stored_fields] on [{name}] of type [{}]", f.type_name()))) }
-                    let found: Vec<Value> = points(m, &f, whole, None, true).into_iter().map(|p| json!(format!("{}, {}", java_number(p.lat), java_number(p.lon)))).collect();
-                    if !found.is_empty() { out[name] = json!(found) }
-                    continue
-                }
-                let (mut all, mut found) = (vec![], vec![]);
-                for path in m.sources(&f) { values_at(whole, &path, &mut all) }
-                for v in all { found.extend(m.seen(&f, v, None).ok().flatten()) }
+                let found = stored(m, &name, &f, whole)?;
                 if !found.is_empty() { out[name] = json!(found) }
             }
         }
@@ -238,7 +230,7 @@ impl Fetch {
                 if !v.is_empty() { out[name] = json!(v) }
                 continue
             }
-            let (kept, ignored) = collect(m, f, source, None, w.formats.as_ref());
+            let (kept, ignored) = if f.filled.is_some() { (told(f, about, w.formats.as_ref())?, vec![]) } else { collect(m, f, source, None, w.formats.as_ref()) };
             if !kept.is_empty() { out[name] = json!(kept) }
             if !ignored.is_empty() { left_out[name] = json!(ignored) }
         }
@@ -271,6 +263,27 @@ impl Fetch {
         if w.unmapped { unmapped(m, &w.pattern, source, "", out) }
         Ok(())
     }
+}
+
+/// The values of a field with [store] in a record.
+pub fn stored(m: &Mapping, name: &str, f: &FieldDef, whole: &Value) -> Res<Vec<Value>> {
+    if f.is_special() {
+        if !matches!(f.ty, Type::Point { .. }) { return Err(EsError::unsupported(format!("[stored_fields] on [{name}] of type [{}]", f.type_name()))) }
+        return Ok(points(m, f, whole, None, true).into_iter().map(|p| json!(format!("{}, {}", java_number(p.lat), java_number(p.lon)))).collect())
+    }
+    let mut all = vec![];
+    for path in m.sources(f) { values_at(whole, &path, &mut all) }
+    Ok(all.into_iter().filter_map(|v| m.seen(f, v, None).ok().flatten()).collect())
+}
+/// What the script of a mapped field says about a record that's shown. Elasticsearch runs it again for that.
+fn told(f: &Arc<FieldDef>, about: &About, formats: Option<&Shown>) -> Res<Vec<Value>> {
+    let Some((all, at)) = about.made else { return Ok(vec![]) };
+    Ok(all.maker(f, at.segment_ord).told(at.doc_id)?.into_iter().map(|v| match v {
+        Told::At(p) => { let s = Shape::Point(P { x: p.lon, y: p.lat, z: None }); if formats.is_some_and(|f| f.name == "wkt") { json!(s.text()) } else { s.json() } }
+        Told::Is(Typed::Str(w)) => if f.ty == Type::Ip { json!(crate::ip::text(&w)) } else { json!(w) },
+        Told::Is(Typed::Float(n)) => json!(n),
+        Told::Is(Typed::Int(n)) => match &f.ty { Type::Bool => json!(n != 0), Type::Date(own) => json!(dates::show(n, 0, formats.map_or(&own[..], |f| &f.dates))), _ => json!(n) },
+    }).collect())
 }
 
 /// What's wrong with asking for vectors in a format.
@@ -365,6 +378,7 @@ fn made(f: &Arc<FieldDef>, about: &About, formats: Option<&Shown>, column: bool)
 }
 /// The same as text, for `highlight`.
 pub fn made_text(f: &Arc<FieldDef>, all: &Making, at: DocAddress) -> Res<Vec<String>> {
+    if f.filled.is_some() { return Ok(all.maker(f, at.segment_ord).told(at.doc_id)?.into_iter().filter_map(|t| if let Told::Is(Typed::Str(w)) = t { Some(w) } else { None }).collect()) }
     match all.maker(f, at.segment_ord).of(at.doc_id)? { Got::Words(w) => Ok(w), _ => Err(EsError::unsupported(format!("[highlight] on the runtime field [{}] of type [{}]", f.path, f.type_name()))) }
 }
 
@@ -376,8 +390,9 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
         return Ok(m.vectors_in(f, source).into_iter().filter_map(|v| vector_in(space, &kept(v)?, formats)).collect())
     }
     let (formats, number) = (formats.map(|f| &f.dates[..]), formats.and_then(|f| f.number.as_ref()));
+    let filled = match about.made.filter(|_| f.filled.is_some()) { Some((all, at)) => Some(crate::scripts::records::in_columns(all.searcher, at, f)?), None => None };
     if let Type::Point { .. } = f.ty {
-        let mut codes: Vec<i64> = points(m, f, source, None, true).into_iter().map(Point::code).collect();
+        let mut codes: Vec<i64> = match &filled { Some(all) => all.iter().filter_map(|v| if let Typed::Int(n) = v { Some(*n) } else { None }).collect(), None => points(m, f, source, None, true).into_iter().map(Point::code).collect() };
         codes.sort_unstable();
         let mut shown: Vec<String> = codes.into_iter().map(|c| { let p = Point::of(c); format!("{}, {}", java_number(p.lat), java_number(p.lon)) }).collect();
         // They are sorted as text.
@@ -402,7 +417,7 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
         let found: BTreeSet<Vec<u8>> = all.into_iter().filter_map(bytes_of).collect();
         return Ok(found.into_iter().map(|b| json!(base64::engine::general_purpose::STANDARD.encode(b))).collect())
     }
-    let mut typed: Vec<Typed> = all.into_iter().filter_map(|v| m.convert(f, f.or_null(v)?).ok().flatten()).collect();
+    let mut typed: Vec<Typed> = if let Some(filled) = filled { filled } else { all.into_iter().filter_map(|v| m.convert(f, f.or_null(v)?).ok().flatten()).collect() };
     typed.sort_by(|a, b| match (a, b) { (Typed::Str(a), Typed::Str(b)) => a.cmp(b), (Typed::Int(a), Typed::Int(b)) => a.cmp(b), (Typed::Float(a), Typed::Float(b)) => a.total_cmp(b), _ => std::cmp::Ordering::Equal });
     if f.kind() == Kind::Keyword { typed.dedup() }
     Ok(typed.into_iter().map(|t| match (&f.ty, t) {

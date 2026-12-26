@@ -120,6 +120,8 @@ pub struct FieldDef {
     pub parent: Option<String>,
     /// For a runtime field, how its values are made. It has no slot.
     pub made: Option<Arc<Made>>,
+    /// For a mapped field with a script, how that fills it in when a record is saved.
+    pub filled: Option<Arc<Made>>,
 }
 /// Slots that aren't fields of their own: which nested object each value came from, how many objects there are, and
 /// the keys of a `flattened` field.
@@ -137,7 +139,7 @@ const OURS: [&str; 9] = ["_around:", "_words:", "_object:", "_objects:", "_keys:
 
 impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
-        FieldDef { path: path.into(), ty, slot: None, lengths: None, words: None, counts: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None, made: None }
+        FieldDef { path: path.into(), ty, slot: None, lengths: None, words: None, counts: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None, made: None, filled: None }
     }
     /// A runtime field.
     pub fn made(path: &str, ty: Type, made: Made) -> Self { FieldDef { made: Some(made.into()), indexed: false, ..Self::new(path, ty) } }
@@ -307,6 +309,8 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
     let only = |allowed: bool| if flag(v, key)? == allowed { Ok(None) } else { Err(EsError::mapping(format!("Speir doesn't support [{key}: {}] on [{ty}] field [{path}]", !allowed))) };
     match (key, ty) {
         ("type", _) => Ok(Some(v.clone())),
+        ("script", _) if runtime::FILLED.contains(&ty) => runtime::script_of(path, v),
+        ("on_script_error", _) if runtime::FILLED.contains(&ty) => match v.as_str() { Some("fail") => Ok(None), Some("continue") => Ok(Some(v.clone())), _ => Err(EsError::mapping(format!("Failed to parse mapping: Unknown value [{}] for field [on_script_error] - accepted values are [fail, continue]", plain_text(v).unwrap_or_else(|| v.to_string())))) },
         ("meta", _) if v.is_object() => Ok((v != &json!({})).then_some(v.clone())),
         ("fields", _) if plain && !range && ty != "binary" && v.is_object() => Ok(v.as_object().filter(|o| !o.is_empty()).map(|_| v.clone())),
         ("copy_to", _) if plain && !range => Ok(Some(json!(strings(v, key)?)).filter(|l| l != &json!([]))),
@@ -395,6 +399,14 @@ fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value
         return Err(EsError::mapping(format!("Speir doesn't support a [search_quote_analyzer] that differs from the search analyzer, on [{path}]")));
     }
     if ty == "dense_vector" { return vectors::definition(path, def, out) }
+    if out.contains_key("script") {
+        let bad = |why: &str| Err(EsError::mapping(format!("Failed to parse mapping: {why}")));
+        if sub { return Err(EsError::mapping(format!("Speir doesn't support [script] on the multi-field [{path}]"))) }
+        if out.contains_key("copy_to") { return bad("Cannot define copy_to parameter on a field with a script") }
+        if out.contains_key("fields") { return bad("Cannot define multifields on a field with a script") }
+        if out.get("index") == Some(&json!(false)) && out.get("doc_values") == Some(&json!(false)) { return bad("Cannot define script on field with index:false and doc_values:false") }
+        if let Some(k) = ["null_value", "ignore_malformed", "coerce", "ignore_z_value", "store"].iter().find(|k| out.contains_key(**k)) { return Err(EsError::mapping(format!("Speir doesn't support [{k}] on [{path}], a field with a [script]"))) }
+    } else if def.contains_key("on_script_error") { return Err(EsError::mapping("Failed to parse mapping: Field [on_script_error] requires field [script] to be configured")) }
     if ty == "completion" {
         // Elasticsearch shows these even when nobody asked for them.
         let analyzer = out.get("analyzer").cloned().unwrap_or(json!("simple"));
@@ -738,6 +750,11 @@ impl Mapping {
         if is_number(name) || ["boolean", "date", "date_nanos", "ip", "geo_point", "geo_shape"].contains(&name) || matches!(f.ty, Type::Range(_)) { (f.ignore_malformed, f.coerce) = (by_default("ignore_malformed", false), by_default("coerce", true)) }
         f.null_value = def.get("null_value").cloned();
         if name == "binary" { f.doc_values = def["doc_values"] == true }
+        if def.get("script").is_some() {
+            if nested.is_some() { return Err(EsError::mapping(format!("Speir doesn't support [script] on [{path}], in a nested field"))) }
+            // One that stays as it was isn't read again.
+            f.filled = match self.fields.get(path).and_then(|old| old.filled.clone()).filter(|_| self.definition(path)["script"] == def["script"]) { Some(old) => Some(old), None => Some(runtime::filling(name, def)?.into()) };
+        }
         if name == "token_count" { f.counts = def["analyzer"].as_str().map(|a| (a.into(), yes("enable_position_increments"))) }
         if def["fielddata"] == true { if nested.is_some() { return Err(EsError::mapping(format!("Speir doesn't support [fielddata: true] on [{path}], in a nested field"))) } f.words = Some(String::new()) }
         if let Some(v) = &f.null_value { if f.ty == Type::Ip { crate::ip::parse(&plain_text(v).unwrap_or_default()).map(|_| None) } else { self.convert(&FieldDef { ignore_malformed: false, ..f.clone() }, v) }.map_err(|e| EsError::mapping(format!("Error parsing [null_value] on field [{path}]: {}", e.reason)))?; }

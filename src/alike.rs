@@ -105,6 +105,7 @@ impl Ctx<'_> {
         let strict = flag("fail_on_unsupported_field", true)?;
         let odd = |n: &String| self.mapping.field(n).is_some_and(|f| !has_words(&f) || f.made.is_some() || f.path == IGNORED || f.path == ROUTING);
         if let Some(n) = fields.iter().find(|n| odd(n)).filter(|_| strict) { return Err(cant(format!("more_like_this only supports text/keyword fields: [{n}]"))) }
+        if let Some(f) = self.mapping.fields().find(|f| f.filled.is_some() && has_words(f) && (every || fields.contains(&f.path))) { return Err(EsError::unsupported(format!("[more_like_this] on [{}], which a script fills in", f.path))) }
         fields.retain(|n| !odd(n));
         if !every && fields.is_empty() { return Ok(none()) }
 

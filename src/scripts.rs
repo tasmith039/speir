@@ -28,6 +28,8 @@ const TEXT: Ty = Ty::Class("String");
 type Calls = &'static [(&'static str, &'static [Ty])];
 const FIELD: Calls = &[("field", &[TEXT]), ("$", &[TEXT, Ty::Def])];
 impl Context {
+    /// Whether [params] has the record in it too: [_source], [doc] and [_fields].
+    fn shows(self) -> bool { matches!(self, Context::Score | Context::Field | Context::Aggs | Context::Map | Context::Emit(_) | Context::SortNumber | Context::SortText) }
     fn names(self) -> Names {
         match self {
             Context::Test | Context::Bucket | Context::Select | Context::Heuristic => &[("params", MAP)],
@@ -125,7 +127,7 @@ impl Script {
         Script::of(&said.source, said.params, context)
     }
     pub fn of(text: &str, params: Value, context: Context) -> Res<Script> {
-        if text.contains("_fields") && ["['_fields']", "[\"_fields\"]", "params._fields"].iter().any(|f| text.contains(f)) { return Err(EsError::unsupported("[_fields] in scripts; use [doc] or [params._source]")) }
+        if !context.shows() && text.contains("_fields") && ["['_fields']", "[\"_fields\"]", "params._fields"].iter().any(|f| text.contains(f)) { return Err(EsError::unsupported("[_fields] in scripts; use [doc] or [params._source]")) }
         // Elasticsearch puts more in there than what the request gives.
         if context.names().iter().any(|n| n.0 == "doc") && ["size(", "isEmpty(", "keySet(", "entrySet(", "values(", "forEach(", "containsValue("].iter().any(|m| text.contains(&format!("params.{m}"))) { return Err(EsError::unsupported("going through all of [params] in scripts")) }
         if context == Context::Score && ["_termStats", "explanation."].iter().any(|n| text.contains(n)) { return Err(EsError::unsupported("[_termStats] and [explanation] in scripts")) }
@@ -196,10 +198,11 @@ impl Runner {
     fn with(script: &Script, records: Option<Rc<Records>>, emits: Option<(&'static str, String)>) -> Runner {
         let params = match V::of(&script.params, Order::Hash) { V::Map(m) => m, _ => Rc::new(Dict::of(Order::Hash)) };
         let text = script.text();
-        let shown = matches!(script.context, Context::Score | Context::Field | Context::Aggs | Context::Map | Context::Emit(_) | Context::SortNumber | Context::SortText);
+        let shown = script.context.shows();
         // A script that changes records can't change what it's given with them.
         let params = if script.context == Context::Update { Dict::fixed(Order::Hash, params.pairs()) } else { params };
         if let Some(r) = records.as_ref().filter(|_| shown) { for k in ["doc", "_doc"] { if text.contains(&format!("params.{k}")) || text.contains(&format!("params['{k}']")) { params.put(V::text(k), r.doc()); } } }
+        if let Some(r) = records.as_ref().filter(|_| shown && text.contains("_fields")) { params.put(V::text("_fields"), r.stored()); }
         let names = script.context.names().iter().map(|(n, _)| match *n {
             "params" => Slot::Kept(V::Map(params.clone())),
             "doc" => Slot::Kept(records.as_ref().map_or(V::Null, |r| r.doc())),

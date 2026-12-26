@@ -90,7 +90,7 @@ impl Here {
     }
     fn random(&self, r: &Rc<Records>, args: &[V]) -> Run<V> {
         let seed = args[0].int()?;
-        let salt = java_hash(&r.index.name) << 10;
+        let salt = java_hash(r.index()) << 10;
         let seed = finish((seed ^ salt) as u32);
         let field = args.get(1).map(V::str).transpose()?;
         let of = r.doc();

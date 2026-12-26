@@ -8,7 +8,7 @@ use crate::fields::{values_at, whole_values_at};
 use crate::geo::{self, Point};
 use crate::index::Index;
 use crate::late::{Check, Late, Ready, Tell, When};
-use crate::mapping::{FieldDef, Mapping, Precision, Type, plain_text};
+use crate::mapping::{FieldDef, Mapping, Precision, Type, Typed, plain_text};
 use crate::numbers::java_number;
 use crate::painless::{Obj, Order, V};
 use crate::query::{Ctx, Q, all, cant, constant};
@@ -34,6 +34,24 @@ pub struct Made {
     /// For a part of a composite field, which one.
     part: Option<String>,
     pub meta: Option<Value>,
+    /// For a mapped field, whether a record is saved without a value when the script fails.
+    pub forgives: bool,
+}
+
+/// The types of mapped fields that a script can fill in.
+pub const FILLED: [&str; 7] = ["boolean", "date", "double", "geo_point", "ip", "keyword", "long"];
+/// The script of a mapped field, checked and in the form that Elasticsearch shows it.
+pub fn script_of(path: &str, v: &Value) -> Res<Option<Value>> {
+    if v.is_null() { return Ok(None) }
+    if v.get("id").is_some() { return Err(EsError::mapping(format!("Failed to parse mapping: stored scripts are not supported on field [{path}]"))) }
+    let shown = shown(path, &json!({"script": v})).map_err(|e| EsError::mapping(format!("Failed to parse mapping: {}", e.reason)))?;
+    Ok(Some(shown["script"].clone()))
+}
+/// How the script of a mapped field fills it in.
+pub fn filling(ty: &str, def: &Value) -> Res<Made> {
+    let ty = FILLED.into_iter().find(|t| *t == ty).expect("others can't have a script");
+    let script = Script::parse(&def["script"], Context::Emit(ty)).map_err(|e| EsError::mapping(format!("Failed to parse mapping: {}", e.reason)).with(json!({"caused_by": e.body()})))?;
+    Ok(Made { script: Some(script), lenient: false, part: None, meta: None, forgives: def["on_script_error"] == "continue" })
 }
 
 const TYPES: [&str; 8] = ["boolean", "composite", "date", "double", "geo_point", "ip", "keyword", "long"];
@@ -92,7 +110,7 @@ fn read(name: &str, def: &Value) -> Res<Vec<FieldDef>> {
         Some(v) if v == "fail" || v == "continue" => { if script.is_none() { return Err(EsError::bad("Field [on_script_error] requires field [script] to be configured")) } v == "continue" }
         Some(v) => return Err(EsError::mapping(format!("Unknown value [{}] for field [on_script_error] - accepted values are [fail, continue]", plain_text(v).unwrap_or_else(|| v.to_string())))),
     };
-    if ty != "composite" { return Ok(vec![one(name, ty, o, Made { script, lenient, part: None, meta: meta(name, o)? })?]) }
+    if ty != "composite" { return Ok(vec![one(name, ty, o, Made { script, lenient, part: None, meta: meta(name, o)?, forgives: false })?]) }
     if script.is_none() { return Err(EsError::bad(format!("composite runtime field [{name}] must declare a [script]"))) }
     let parts = o.get("fields").and_then(Value::as_object).filter(|p| !p.is_empty()).ok_or_else(|| EsError::bad(format!("composite runtime field [{name}] must declare its [fields]")))?;
     parts.iter().map(|(part, def)| {
@@ -102,7 +120,7 @@ fn read(name: &str, def: &Value) -> Res<Vec<FieldDef>> {
         if o.contains_key("script") { return Err(EsError::bad(format!("Cannot use [script] parameter on sub-field [{part}] of composite field [{name}]"))) }
         if o.contains_key("on_script_error") { return Err(EsError::bad("Field [on_script_error] requires field [script] to be configured")) }
         known(name, ty, o, &[])?;
-        one(&format!("{name}.{part}"), ty, o, Made { script: script.clone(), lenient, part: Some(part.clone()), meta: meta(part, o)? })
+        one(&format!("{name}.{part}"), ty, o, Made { script: script.clone(), lenient, part: Some(part.clone()), meta: meta(part, o)?, forgives: false })
     }).collect()
 }
 fn meta(name: &str, o: &Map<String, Value>) -> Res<Option<Value>> {
@@ -150,14 +168,14 @@ enum One { Word(String), Int(i64), Float(f64), Place(Point) }
 pub struct Maker { f: Arc<FieldDef>, records: Rc<Records>, runner: Option<Runner> }
 impl Maker {
     pub fn new(f: &Arc<FieldDef>, records: Rc<Records>) -> Maker {
-        let made = f.made.as_ref().expect("it's a runtime field");
+        let made = how(f);
         Maker { runner: made.script.as_ref().map(|s| Runner::emitting(s, records.clone(), &f.path)), f: f.clone(), records }
     }
     pub fn field(&self) -> &Arc<FieldDef> { &self.f }
 
     /// In the order that they came in.
     fn given(&self, doc: DocId) -> Res<Vec<One>> {
-        let made = self.f.made.as_ref().expect("it's a runtime field");
+        let made = how(&self.f);
         let mut out = vec![];
         let Some(runner) = &self.runner else {
             self.records.go(doc, 0);
@@ -220,9 +238,35 @@ impl Maker {
         for d in docs { match self.of(d)? { Got::Words(w) => for w in w { col.text(d, &w) }, Got::Ints(n) => for n in n { col.whole(d, n) }, Got::Floats(f) => for f in f { col.fraction(d, f) } } }
         col.done(size)
     }
+    /// What the script of a mapped field gives for a record that's being saved, the way it's kept. And what went wrong.
+    pub fn filled(&self) -> (Vec<Typed>, Option<Unfilled>) {
+        let all = match self.given(0) { Ok(all) => all, Err(why) => return (vec![], Some(Unfilled { forgivable: forgivable(&why), why })) };
+        let mut out = vec![];
+        for o in all {
+            out.push(match o {
+                One::Word(w) => Typed::Str(w), One::Int(n) => Typed::Int(n),
+                One::Float(f) if !f.is_finite() => return (out, Some(Unfilled { why: EsError::unsupported(format!("[{}] from the script of a mapped field", java_number(f))), forgivable: false })),
+                One::Float(f) => Typed::Float(f),
+                One::Place(p) => { if let Err(why) = off_the_map(p) { return (out, Some(Unfilled { why, forgivable: true })) } Typed::Int(p.code()) }
+            });
+        }
+        (out, None)
+    }
+    /// What it gives for a record that's shown, in the order that it came in. Nothing if it fails.
+    pub fn told(&self, doc: DocId) -> Res<Vec<Told>> {
+        let mut all = match self.given(doc) { Err(e) if forgivable(&e) => vec![], all => all? };
+        if self.f.ty == Type::Bool { all.sort_by_key(|o| matches!(o, One::Int(1))) }
+        Ok(all.into_iter().map(|o| match o { One::Word(w) => Told::Is(Typed::Str(w)), One::Int(n) => Told::Is(Typed::Int(n)), One::Float(f) => Told::Is(Typed::Float(f)), One::Place(p) => Told::At(p) }).collect())
+    }
     /// The places it gives, as they came.
     pub fn places(&self, doc: DocId) -> Res<Vec<Point>> { Ok(self.given(doc)?.into_iter().filter_map(|o| if let One::Place(p) = o { Some(p) } else { None }).collect()) }
 }
+fn how(f: &FieldDef) -> &Made { f.made.as_ref().or(f.filled.as_ref()).expect("a script gives its values, or it's a runtime field") }
+/// Why there's no value for a record that's being saved, and whether Elasticsearch would forgive that.
+#[derive(Clone)]
+pub struct Unfilled { pub why: EsError, pub forgivable: bool }
+/// A value that a script gave. A place isn't rounded yet.
+pub enum Told { Is(Typed), At(Point) }
 fn off_the_map(p: Point) -> Res<()> {
     for (what, v, most) in [("latitude", p.lat, 90.0), ("longitude", p.lon, 180.0)] { if !(v.abs() <= most) { return Err(EsError::bad(format!("invalid {what} {}; must be between -{most:?} and {most:?}", java_number(v))).alone()) } }
     Ok(())
@@ -320,7 +364,7 @@ impl Place {
 }
 
 /// The runtime fields of the records that are shown.
-pub struct Making<'a> { index: &'a Arc<Index>, mapping: &'a Arc<Mapping>, searcher: &'a Searcher, open: RefCell<HashMap<(u32, String), Rc<Maker>>> }
+pub struct Making<'a> { index: &'a Arc<Index>, mapping: &'a Arc<Mapping>, pub searcher: &'a Searcher, open: RefCell<HashMap<(u32, String), Rc<Maker>>> }
 impl<'a> Making<'a> {
     pub fn new(index: &'a Arc<Index>, mapping: &'a Arc<Mapping>, searcher: &'a Searcher) -> Self { Making { index, mapping, searcher, open: RefCell::default() } }
     pub fn maker(&self, f: &Arc<FieldDef>, segment: u32) -> Rc<Maker> {
