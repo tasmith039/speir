@@ -590,6 +590,34 @@ impl Index {
         Ok(fs::remove_dir_all(trash)?)
     }
 
+    /// Keep the files that it's made of now in this folder, with everything that was saved so far.
+    pub fn keep_in(&self, folder: &Path) -> Res<()> {
+        use crate::api::backup::keep;
+        let mut state = self.lock()?;
+        // Then the log is empty, and nothing has to be replayed.
+        self.commit(&mut state)?;
+        let (core, meta) = (self.core(), Path::new("meta.json"));
+        let (from, to) = (self.dir.join(&core.data), folder.join(&core.data));
+        // Files can still be merged in the background. If that's done before they're all kept, start again.
+        for _ in 0..100 {
+            let _ = fs::remove_dir_all(folder);
+            fs::create_dir_all(&to)?;
+            fs::create_dir(folder.join("wal"))?;
+            let now = fs::read(from.join(meta))?;
+            let mut names: Vec<PathBuf> = vec![meta.into()];
+            for f in core.tantivy.load_metas()?.segments.iter().flat_map(|s| s.list_files()) {
+                // (It also names those that are only there while a file is written.)
+                match keep(&from.join(&f), &to.join(&f)) { Ok(()) => names.push(f), Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} Err(e) => return Err(e.into()) }
+            }
+            if fs::read(from.join(meta))? != now { continue }
+            fs::write(to.join(meta), now)?;
+            // Tantivy only cleans up what's in this list.
+            fs::write(to.join(".managed.json"), serde_json::to_vec(&names).map_err(EsError::internal)?)?;
+            return Ok(keep(&self.dir.join(meta), &folder.join(meta))?);
+        }
+        Err(EsError::internal(format!("the files of [{}] keep changing", self.name)))
+    }
+
     pub fn size_bytes(&self) -> u64 {
         fn walk(d: &Path) -> u64 {
             fs::read_dir(d).into_iter().flatten().flatten().map(|e| match e.metadata() { Ok(m) if m.is_dir() => walk(&e.path()), Ok(m) => m.len(), _ => 0 }).sum()

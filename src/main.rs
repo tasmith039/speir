@@ -52,6 +52,7 @@ mod vectors;
 mod zones;
 
 use api::{Body, Engine, Request};
+use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode, header};
 use base64::Engine as _;
 use error::EsError;
@@ -125,12 +126,45 @@ fn authenticate(app: &App, h: &HeaderMap) -> Option<Access> {
     (kind.eq_ignore_ascii_case("Basic") && got.len() == want.len() && got.bytes().zip(want.bytes()).fold(0, |a, (x, y)| a | (x ^ y)) == 0).then_some(Access::Full)
 }
 
+/// How long whoever downloads a backup can take none of it.
+const STALLED: Duration = Duration::from_secs(300);
+/// What's sent of it, as it comes from the thread that reads the files.
+struct Download { parts: tokio::sync::mpsc::Receiver<std::io::Result<Bytes>>, left: u64 }
+impl http_body::Body for Download {
+    type Data = Bytes;
+    type Error = std::io::Error;
+    fn poll_frame(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<std::io::Result<http_body::Frame<Bytes>>>> {
+        self.parts.poll_recv(cx).map(|p| p.map(|p| p.map(|b| { self.left -= b.len() as u64; http_body::Frame::data(b) })))
+    }
+    fn size_hint(&self) -> http_body::SizeHint { http_body::SizeHint::with_exact(self.left) }
+}
+struct Upload(tokio::sync::mpsc::Sender<std::io::Result<Bytes>>, tokio::runtime::Handle);
+impl std::io::Write for Upload {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        match self.1.block_on(async { tokio::time::timeout(STALLED, self.0.send(Ok(Bytes::copy_from_slice(b)))).await }) { Ok(Ok(())) => Ok(b.len()), _ => Err(std::io::ErrorKind::BrokenPipe.into()) }
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+/// Send a backup while it's read. When that fails halfway, less arrives than was announced, which is an error for any client.
+fn download(b: api::backup::Backup) -> axum::response::Response {
+    let ((send, parts), left) = (tokio::sync::mpsc::channel(4), b.size);
+    let name = chrono::Utc::now().format("speir-%Y-%m-%d-%H%M%S.tar");
+    let mut to = Upload(send, tokio::runtime::Handle::current());
+    std::thread::spawn(move || {
+        let done = { let mut all = std::io::BufWriter::with_capacity(256 << 10, &mut to); b.write(&mut all).and_then(|()| std::io::Write::flush(&mut all)) };
+        if let Err(e) = done { eprintln!("a backup was cut off: {e}"); let _ = to.0.try_send(Err(e)); }
+    });
+    let headers = [(header::CONTENT_TYPE, "application/x-tar".to_string()), (header::CONTENT_LENGTH, left.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))];
+    axum::response::IntoResponse::into_response((headers, axum::body::Body::new(Download { parts, left })))
+}
+
 async fn serve(app: Arc<App>, req: axum::extract::Request) -> axum::response::Response {
     let (parts, body) = req.into_parts();
     // Newer clients ask for "application/vnd.elasticsearch+json; compatible-with=9" and expect it back.
     let json_type = parts.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).filter(|a| a.starts_with("application/vnd.elasticsearch+json")).map(|a| a.split(',').next().unwrap().to_string()).unwrap_or_else(|| "application/json".into());
     let respond = |status: u16, body: Body| {
-        let (kind, bytes) = match body { Body::Json(v) => (json_type.clone(), v.to_string()), Body::Text(t) => ("text/plain; charset=UTF-8".into(), t), Body::Empty => (json_type.clone(), String::new()) };
+        if let Body::Backup(b) = body { return download(b) }
+        let (kind, bytes) = match body { Body::Json(v) => (json_type.clone(), v.to_string()), Body::Text(t) => ("text/plain; charset=UTF-8".into(), t), Body::Empty | Body::Backup(_) => (json_type.clone(), String::new()) };
         let mut b = axum::response::Response::builder().status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)).header(header::CONTENT_TYPE, kind).header("X-elastic-product", "Elasticsearch");
         if status == 401 { b = b.header(header::WWW_AUTHENTICATE, "Basic realm=\"speir\"") }
         b.body(axum::body::Body::from(bytes)).expect("valid response")

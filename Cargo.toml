@@ -12,6 +12,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 getrandom = "0.4"
+http-body = "1"
 indexmap = "2"
 levenshtein_automata = "0.2"
 libc = "0.2"

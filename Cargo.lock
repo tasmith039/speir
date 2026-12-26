@@ -1184,6 +1184,7 @@ dependencies = [
  "chrono",
  "fancy-regex",
  "getrandom",
+ "http-body",
  "indexmap",
  "jiff",
  "levenshtein_automata",

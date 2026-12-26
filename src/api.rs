@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
+pub mod backup;
 mod ingest;
 mod jobs;
 mod names;
@@ -62,7 +63,7 @@ pub struct Engine {
 
 pub struct Request { pub method: String, pub path: String, pub query: String, pub body: Vec<u8>, pub who: Access }
 pub struct Response { pub status: u16, pub body: Body }
-pub enum Body { Json(Value), Text(String), Empty }
+pub enum Body { Json(Value), Text(String), Backup(backup::Backup), Empty }
 impl Response {
     fn ok(v: Value) -> Res<Self> { Ok(Response { status: 200, body: Body::Json(v) }) }
     fn with(status: u16, v: Value) -> Res<Self> { Ok(Response { status, body: Body::Json(v) }) }
@@ -229,7 +230,7 @@ impl Engine {
         for e in std::fs::read_dir(&root)? {
             let e = e?;
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with(".new-") || name.starts_with(".deleted-") { std::fs::remove_dir_all(e.path())?; continue }
+            if name.starts_with(".new-") || name.starts_with(".deleted-") || name.starts_with(backup::FOLDER) { std::fs::remove_dir_all(e.path())?; continue }
             if !e.path().join("meta.json").exists() { continue }
             names.indexes.insert(name.clone(), Arc::new(Index::open(&root, &name)?));
         }
@@ -287,6 +288,7 @@ impl Engine {
         match (m, parts.as_slice()) {
             ("GET" | "HEAD", []) => Response::ok(json!({"name": "speir", "cluster_name": "speir", "cluster_uuid": "speir", "version": {"number": ES_VERSION, "build_flavor": "default", "build_type": "docker", "build_hash": env!("CARGO_PKG_VERSION"), "build_date": "2026-12-22T00:00:00Z", "build_snapshot": false, "lucene_version": "10.0.0", "minimum_wire_compatibility_version": "8.19.0", "minimum_index_compatibility_version": "8.0.0"}, "tagline": "You Know, for Search"})),
             ("GET", ["_cluster", "health"]) => { p.check(path, &["wait_for_status", "wait_for_no_relocating_shards", "wait_for_no_initializing_shards", "wait_for_nodes", "wait_for_events", "level"])?; let n = self.each().len(); Response::ok(json!({"cluster_name": "speir", "status": "green", "timed_out": false, "number_of_nodes": 1, "number_of_data_nodes": 1, "active_primary_shards": n, "active_shards": n, "relocating_shards": 0, "initializing_shards": 0, "unassigned_shards": 0, "active_shards_percent_as_number": 100.0})) }
+            ("GET", ["_backup"]) => { p.check(path, &[])?; who.everything("make a backup")?; Ok(Response { status: 200, body: Body::Backup(self.backup()?) }) }
             ("GET", ["_cat", "indices", rest @ ..]) if rest.len() < 2 => self.cat(who, rest.first().copied().unwrap_or("_all"), &p, path),
             ("GET", ["_cat", "aliases", rest @ ..]) if rest.len() < 2 => self.cat_aliases(who, rest.first().copied(), &p, path),
             ("GET" | "POST", ["_analyze"]) => self.analyze(None, &json_body(&r.body)?),

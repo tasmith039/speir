@@ -9,6 +9,7 @@ One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MI
 - **[Roadmap](ROADMAP.md)**: what's missing before it can replace Elasticsearch without changing an app, and how much work that is.
 - **[Who sees what](#who-sees-what)**: API keys that find only some of the records.
 - **[Processors](#processors)**: change records while saving them, or make them from files such as Outlook messages.
+- **[Backups](#backups)**: one file with everything, made while it runs.
 - **[Built with AI](#built-with-ai)**: who wrote it, and the thinking behind that.
 
 **Young.** It passes the tests below, and since December 2026 the recipe app Mealie searches 114,000 recipes with it, on one home server. Keep your data somewhere you can index it from again. A new version opens the data of the ones before it.
@@ -113,6 +114,24 @@ Speir posts `{"pipeline": "outlook", "docs": [{"_index": "mail", "_id": "1", "_s
 - To clients it's a pipeline like the others, so it works in the same places, and `_simulate` shows what it makes of a record.
 - Which programs there are is set when Speir starts, not with a request, so nobody can use it to call other addresses.
 - It runs before a record is saved. A search never finds one that's half done, and saving waits for it. Searches don't.
+
+## Backups
+
+```bash
+curl -fO -J localhost:9200/_backup
+```
+
+This saves everything as one file, such as `speir-2026-12-25-180000.tar`: all indexes as they are at that moment, with their settings, aliases, templates, synonyms, scripts, pipelines and API keys. Speir goes on searching and saving meanwhile. It takes no more space on its disk than the files that are replaced until the download is done.
+
+To restore it, unpack it into an empty data folder and start Speir on that:
+
+```bash
+docker run --rm -i -v speir-new:/data busybox tar x -C /data < speir-2026-12-25-180000.tar
+```
+
+- With a password, it needs that or an API key without limits. The file has every record in it, so keep it as safe as the server.
+- If the download is cut off, `curl` says so. Such a file is no backup.
+- This isn't Elasticsearch's `_snapshot`, which saves to a repository.
 
 ## Vectors
 
@@ -264,6 +283,7 @@ uv run --no-project --with pyyaml tests/parity.py    # Elasticsearch's own REST 
 tests/ranks.py         # rrf and linear, compared with the example in Elasticsearch's guide and with lists put together by hand
 tests/access.py        # everything a limited API key can ask, compared with a server that never had the hidden records
 tests/process.py       # processors of your own, also slow, broken and missing ones
+tests/backup.py        # backups made during writes and merges: each is restored and compared with what was confirmed
 tests/sets.py          # synonym sets that change during restarts, searches and writes
 tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
 uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
