@@ -6,7 +6,7 @@
 import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Speir } from '../../node/src/index.ts'; // In your own app: from '@sneakykiwi/speir'
-import { FILES, PASSWORDS, PROJECTS } from './demo-files.ts';
+import { FILES, PASSWORDS, PEOPLE, PROJECTS } from './demo-files.ts';
 import { thread } from './demo-thread.ts';
 import { lines, pdf } from './demo-tools.ts';
 import { FIELDS, INDEX, type Saved } from './record.ts';
@@ -37,4 +37,6 @@ for (const [project, files] of Object.entries(FILES)) {
 await writeFile(join(folder, '.projects.json'), JSON.stringify(PROJECTS));
 // With DEMO_PASSWORDS.
 await writeFile(join(folder, '.passwords.json'), JSON.stringify(PASSWORDS));
+// With VIEW_AS.
+await writeFile(join(folder, '.people.json'), JSON.stringify(PEOPLE));
 console.log(`Made ${Object.values(FILES).flatMap(Object.keys).length} files of ${Object.keys(FILES).length} projects in ${folder}`);

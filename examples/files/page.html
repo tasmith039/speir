@@ -16,6 +16,8 @@
   dialog { border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(560px, 90vw) }
   dialog input { width: 100%; font: inherit; padding: 8px 12px; margin: 8px 0 14px; border: 1px solid var(--line); border-radius: 8px }
   #project { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline } #project b { font-size: 19px } #project span { color: var(--quiet) } #project button { font: inherit; color: LinkText; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline }
+  #person { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center } #person select { font: inherit; color: inherit; background: var(--back); padding: 6px 10px; margin-left: 6px; border: 1px solid var(--line); border-radius: 8px; max-width: 100% } #person > span { color: var(--quiet) }
+  #person details { flex: 1 1 260px } #person details[open] { flex-basis: 100% } #person summary { cursor: pointer; color: var(--quiet) } #person ol { margin: 8px 0; padding-left: 22px; max-width: 760px } #person pre { margin: 6px 0 0; padding: 10px 12px; max-height: 30vh; overflow: auto; background: var(--desk); border-radius: 8px; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace }
   #said { color: var(--quiet); overflow-wrap: anywhere }
   #facets { grid-column: 1; grid-row: 2; overflow: auto; border-right: 1px solid var(--line); padding: 4px 8px 16px }
   #facets h2 { font-size: 13px; margin: 14px 8px 4px; color: var(--quiet); font-weight: 600 }
@@ -78,6 +80,12 @@
     body:has(.explain) { grid-template: auto 1fr / 1fr } body:has(.explain) :is(#list, #facets) { display: none } body:has(.explain) main { grid-row: 2 } }
 </style>
 <header>
+  <div id="person" hidden><label>See the files as <select id="as"></select></label><span></span><details hidden><summary>How it's limited</summary><ol>
+    <li>In your app, somebody logs in and sends a token (a JWT). Here, you pick who to be instead.</li>
+    <li>The app looks up their projects: <b id="theirs"></b></li>
+    <li>It asks Speir for a key that only finds what belongs to those, and uses it again until it's 10 minutes old:<pre id="key" tabindex="0" aria-label="The request for the key"></pre></li>
+    <li>Everything on this page now asks with that key: the search, the counts, and each file. To Speir, the other files don't exist.</li>
+  </ol></details></div>
   <div id="project" hidden><b></b><span></span><button>All projects</button></div>
   <input type="search" id="q" placeholder="Search files" aria-label="Search files" autofocus>
   <label class="add" hidden>Add files<input type="file" id="files" multiple></label>
@@ -106,13 +114,20 @@ const make = (tag, properties = {}, ...inside) => { const e = Object.assign(docu
 const typeOf = (ending) => ending ? `.${ending}` : 'No type';
 const when = (d) => d ? new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const size = (n) => n === undefined ? '' : n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`;
-const people = (list) => list.map((p) => p.name).join(', ');
+const namesOf = (list) => list.map((p) => p.name).join(', ');
 /** People know mail, appointments and contacts by what's in them, and other files by their name. */
 const nameOf = (r) => (['mail', 'event', 'contact'].includes(r.kind) && r.title) || r.file;
 /** What's picked next to the results, such as `type=msg`. */
 const chosen = new URLSearchParams();
 /** The project in the address, such as /?project=P-1002. Then there's nothing but its files. */
 const inProject = () => new URLSearchParams(location.search).get('project') || undefined;
+/** Who somebody sees the files as, such as /?as=peter. Only a demo has people to pick from. */
+const asWhom = () => new URLSearchParams(location.search).get('as') || undefined;
+let people = [];
+/** Where the server has something, for that person. */
+const at = (path) => (asWhom() === undefined ? path : `/as/${encodeURIComponent(asWhom())}${path}`);
+/** The address of a page here. */
+const pageAt = (what) => { const query = new URLSearchParams(Object.entries(what).filter(([, value]) => value)); return query.size ? `/?${query}` : '/'; };
 let names = {}; // What the projects are called, by their id.
 const unfolded = new Set(); // The facets that show all their values.
 const NAMES = { small: 'Under 10 kB', medium: '10 to 100 kB', large: '100 kB to 1 MB', huge: 'Over 1 MB', attachments: 'Attachments', password: 'A password', macros: 'Macros', file: 'A file' };
@@ -122,7 +137,7 @@ let canChange = false;
 let current, last; // The id and the record of the file that's open.
 
 async function ask(url, options) {
-  const answer = await fetch(url, options).then((r) => r.json());
+  const answer = await fetch(at(url), options).then((r) => r.json());
   if (answer.error) throw new Error(answer.error);
   return answer;
 }
@@ -159,13 +174,30 @@ const tried = {
 
 /** Goes to a project, or to all of them. The way back is the browser's own button. */
 function visit(project) {
-  history.pushState(null, '', project ? `/?${new URLSearchParams({ project })}` : '/');
+  history.pushState(null, '', pageAt({ as: asWhom(), project }));
   $('q').value = '';
   arrive();
 }
-let where = inProject();
+/** The same search as somebody else, to see what's different. */
+function become(as) {
+  history.pushState(null, '', pageAt({ as, project: inProject() }));
+  arrive();
+}
+function introduce() {
+  const person = people.find((p) => p.id === asWhom());
+  $('person').hidden = !people.length;
+  $('as').value = asWhom() ?? '';
+  $('person').querySelector(':scope > span').textContent = person?.about ?? '';
+  $('person').querySelector('details').hidden = !person;
+  if (!person) return;
+  $('theirs').textContent = person.projects.join(', ') || 'none';
+  $('key').textContent = `POST /_security/api_key\n${JSON.stringify(person.key, null, 2)}`;
+}
+const whereNow = () => JSON.stringify([asWhom(), inProject()]);
+let where = whereNow();
 function arrive() {
-  where = inProject();
+  where = whereNow();
+  introduce();
   for (const name of [...chosen.keys()]) chosen.delete(name);
   current = last = undefined;
   $('about').hidden = true;
@@ -223,14 +255,14 @@ function open(id, record) {
   document.querySelector('[aria-current]')?.removeAttribute('aria-current');
   document.querySelector(`[data-id="${id}"]`)?.setAttribute('aria-current', 'true');
   $('about').querySelector('h1').textContent = nameOf(record);
-  $('who').textContent = [record.from && `From ${record.from.name}`, record.to?.length && `to ${people(record.to)}`, record.title && record.title !== nameOf(record) && record.title, nameOf(record) !== record.file && !record.from && record.file, when(record.date), size(record.size)].filter(Boolean).join(' · ');
-  $('of').replaceChildren(...(record.project && !inProject() ? ['Project: ', make('a', { href: `/?${new URLSearchParams({ project: record.project })}`, onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); visit(record.project); } }, `${names[record.project]?.name ?? ''} ${record.project}`.trim())] : []));
+  $('who').textContent = [record.from && `From ${record.from.name}`, record.to?.length && `to ${namesOf(record.to)}`, record.title && record.title !== nameOf(record) && record.title, nameOf(record) !== record.file && !record.from && record.file, when(record.date), size(record.size)].filter(Boolean).join(' · ');
+  $('of').replaceChildren(...(record.project && !inProject() ? ['Project: ', make('a', { href: pageAt({ as: asWhom(), project: record.project }), onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); visit(record.project); } }, `${names[record.project]?.name ?? ''} ${record.project}`.trim())] : []));
   $('with').textContent = record.attachments?.length ? 'Attached: ' + record.attachments.map((a) => a.name).join(', ') : record.facts ?? '';
   $('note').textContent = notes(record);
-  const at = `/files/${id}`;
+  const file = `/files/${id}`;
   // Only web addresses: a link that starts with javascript: would run.
-  const original = `${at}/original/${encodeURIComponent(record.file)}`; // Only for people: the server looks at the id.
-  const paper = `${at}/exact/${encodeURIComponent(record.file)}.pdf`;
+  const original = `${at(file)}/original/${encodeURIComponent(record.file)}`; // Only for people: the server looks at the id.
+  const paper = `${at(file)}/exact/${encodeURIComponent(record.file)}.pdf`;
   const link = /^https?:/i.test(record.link ?? '') ? record.link : undefined;
   const actions = [];
   const action = (text, onclick) => { const b = make('button', { onclick }, text); actions.push(b); return b; };
@@ -238,21 +270,21 @@ function open(id, record) {
     const b = action('See it as it looks on paper', () => {
       const now = b.textContent.startsWith('See');
       b.textContent = now ? 'Back to the simple view' : 'See it as it looks on paper';
-      view(now ? pdf(paper) : page(at));
+      view(now ? pdf(paper) : page(file));
     });
   }
   if (record.show === 'page' && !record.made && (record.kind === 'mail' || /\.(x?html?|md|markdown)$/i.test(record.file))) {
-    const b = action('Load pictures from the internet', () => { b.remove(); view(page(at, '?pictures')); });
+    const b = action('Load pictures from the internet', () => { b.remove(); view(page(file, '?pictures')); });
   }
   if (!record.made) actions.push(make('a', { href: link ?? `${original}?save`, ...(link && { target: '_blank', rel: 'noopener noreferrer' }) }, link ? 'Open the original' : 'Save the original'));
   if (canChange && !record.made) action('Remove', async () => {
     if (!confirm(`Remove ${nameOf(record)}? ${link ? 'The original stays where it is.' : 'The copy that\'s kept here is deleted too.'}`)) return;
-    try { await ask(at, { method: 'DELETE' }); current = last = undefined; $('about').hidden = true; view(); await search(); } catch (e) { $('said').textContent = e.message; }
+    try { await ask(file, { method: 'DELETE' }); current = last = undefined; $('about').hidden = true; view(); await search(); } catch (e) { $('said').textContent = e.message; }
   });
   $('actions').replaceChildren(...actions);
   $('about').hidden = false;
-  if (record.show === 'drawing' || record.show === 'model') viewer(record, at);
-  else view(show(record, { at, original, paper, link }));
+  if (record.show === 'drawing' || record.show === 'model') viewer(record, at(file));
+  else view(show(record, { file, original, paper, link }));
 }
 
 let stop = () => {};
@@ -260,7 +292,7 @@ let views = 0;
 function view(...what) { views++; stop(); stop = () => {}; $('view').replaceChildren(...what); }
 
 /** Drawings and 3D files, which take a script of their own. Somebody may have opened something else before it's there. */
-async function viewer(record, at) {
+async function viewer(record, address) {
   view(make('div', { className: 'card' }, 'Opening it…'));
   const mine = views;
   const place = make('div');
@@ -269,7 +301,7 @@ async function viewer(record, at) {
     const { drawing, model } = await import('/viewer.js');
     if (mine !== views) return;
     $('view').prepend(place);
-    const done = await (record.show === 'drawing' ? drawing(place, `${at}/look`, record.sheets) : model(place, `${at}/look`));
+    const done = await (record.show === 'drawing' ? drawing(place, `${address}/look`, record.sheets) : model(place, `${address}/look`));
     if (mine !== views) return done();
     stop = done;
     $('view').querySelector('.card')?.remove();
@@ -309,7 +341,7 @@ const notes = (record, macros = record.macros) => [record.made && 'Made up to fi
 const opened = { of: (id) => JSON.parse(sessionStorage.getItem(`open ${id}`)), keep: (id, file) => sessionStorage.setItem(`open ${id}`, JSON.stringify(file)), forget: (id) => sessionStorage.removeItem(`open ${id}`) };
 
 function reveal(id, record, { address, pdf: paper, macros, minutes }) {
-  view(paper ? pdf(address) : sandboxed(address));
+  view(paper ? pdf(at(address)) : sandboxed(at(address)));
   $('note').textContent = [minutes && `This tab can open it without the password until ${minutes === 1 ? 'a minute' : `${minutes} minutes`} after you last opened it.`, notes({}, macros)].filter(Boolean).join(' ');
   if (!minutes) return;
   const lock = make('button', { onclick: async () => {
@@ -346,7 +378,7 @@ function locked(id, record) {
   const before = opened.of(id);
   if (!before) return form;
   const waiting = make('div', { className: 'card' }, 'Opening it…');
-  fetch(before.address, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
+  fetch(at(before.address), { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
     if (!ok) opened.forget(id);
     if (!waiting.isConnected) return; // Something else is open by now.
     if (ok) reveal(id, record, before); else { view(form); word.focus(); }
@@ -354,9 +386,9 @@ function locked(id, record) {
   return waiting;
 }
 
-function show(record, { at, original, paper, link }) {
+function show(record, { file, original, paper, link }) {
   if (record.locked && (canExact || !record.exact)) return locked(current, record);
-  if (record.show === 'page') return page(at);
+  if (record.show === 'page') return page(file);
   if (record.show === 'pdf' || (record.show === 'none' && record.exact)) return canExact ? pdf(paper) : card(record, 'It takes LibreOffice to show this file, and that isn\'t running.');
   if (record.show === 'none') return card(record, 'There is no preview of this file.');
   if (record.kind === 'pdf') return pdf(original);
@@ -368,7 +400,7 @@ function show(record, { at, original, paper, link }) {
 }
 
 /** The empty sandbox and the headers of this address keep everything in a file inside the frame. */
-const page = (at, how = '') => sandboxed(`${at}/page${how}`);
+const page = (file, how = '') => sandboxed(`${at(file)}/page${how}`);
 function sandboxed(src) {
   const frame = make('iframe', { title: 'Preview' });
   frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
@@ -403,7 +435,8 @@ $('how').onclick = () => { if ($('how').getAttribute('aria-pressed') === 'true')
 $('set').onclick = () => { if ($('set').getAttribute('aria-pressed') === 'true') leave(); else location.hash = 'settings'; };
 $('tried').onclick = () => { tried.forget(); how(); };
 window.onhashchange = how;
-window.onpopstate = () => { if (inProject() !== where) { $('q').value = ''; arrive(); } };
+window.onpopstate = () => { if (whereNow() === where) return; if (JSON.parse(where)[1] !== (inProject() ?? null)) $('q').value = ''; arrive(); };
+$('as').onchange = () => become($('as').value);
 $('project').querySelector('button').onclick = () => visit();
 $('linked').onclick = () => { $('link').value = ''; $('ask').showModal(); };
 $('cancel').onclick = () => $('ask').close();
@@ -411,6 +444,12 @@ $('ask').onsubmit = () => add([$('link').value]);
 document.ondragover = (e) => { e.preventDefault(); if (canChange) document.body.classList.add('over'); };
 document.ondragleave = (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); };
 document.ondrop = (e) => { e.preventDefault(); document.body.classList.remove('over'); if (canChange) add([...e.dataTransfer.files]); };
+fetch('/people').then((r) => r.json()).then((all) => {
+  people = all.people;
+  const about = ({ projects }) => (projects.length === 1 ? '1 project' : `${projects.length || 'no'} projects`);
+  $('as').replaceChildren(make('option', { value: '' }, 'Somebody who may see everything'), ...people.map((p) => make('option', { value: p.id }, `${p.name}, ${about(p)}`)));
+  introduce();
+}, () => {}); // Then there's nobody to pick.
 // The files of demo.ts come with one that says what to try.
 search().then((hits) => { const first = !canChange && !inProject() && !current && !location.hash && hits?.find((h) => h.record.file === 'Welcome.md'); if (first) open(first.id, first.record); });
 how();

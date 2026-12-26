@@ -357,6 +357,42 @@ test('a key for one project sees nothing of the others', async () => {
   assert.deepEqual([all.total, all.facets[0].values, (await seen('q=&project=P-1004')).total, (await seen('q=lighthouse')).projects], [23, [{ value: 'P-1002', count: 23 }], 0, []]);
 });
 
+test('a demo can be seen as other people, each with a key for their projects', async () => {
+  const demo = await start('app.ts', { VIEW_AS: join(DEMO, '.people.json') });
+  const ask = async (path: string, options = {}) => (await fetch(demo + path, options)).json() as Promise<any>;
+  const { people } = await ask('/people');
+  assert.deepEqual(people.map((p: any) => p.id), ['peter', 'rita', 'omar', 'mia', 'sam']);
+  const all = await ask('/search?q=');
+  for (const { id, projects } of people) {
+    const { total, facets, hits, names, readOnly } = await ask(`/as/${id}/search?q=`);
+    const seen = facets.find((f: any) => f.name === 'project')?.values ?? [];
+    const should = all.facets.find((f: any) => f.name === 'project').values.filter((v: any) => projects.includes(v.value));
+    assert.deepEqual([seen, total, readOnly], [should, should.reduce((n: number, v: any) => n + v.count, 0), true], id);
+    assert.ok(hits.every((h: any) => projects.includes(h.record.project)), id);
+    assert.deepEqual(Object.keys(names).sort(), [...projects].sort(), id);
+  }
+  assert.equal((await ask('/as/sam/search?q=')).total, 0);
+
+  // Also by its name, by its address, and by the id of a file.
+  const theirs = (await ask('/search?q=&project=P-1004')).hits[0].id;
+  const own = (await ask('/search?q=&project=P-1003')).hits[0].id;
+  assert.deepEqual([(await ask('/as/peter/search?q=lighthouse')).projects, (await ask('/as/peter/search?q=&project=P-1004')).total], [[], 0]);
+  assert.deepEqual((await ask('/as/peter/search?q=bakery')).projects.map((p: any) => p.id), ['P-1003']);
+  for (const view of ['page', 'original', 'exact', 'look']) assert.equal((await fetch(`${demo}/as/peter/files/${theirs}/${view}`)).status, 404, view);
+  assert.deepEqual([(await fetch(`${demo}/as/peter/files/${own}/original`)).status, (await fetch(`${demo}/as/mia/files/${theirs}/original`)).status], [200, 200]);
+
+  // They can't change anything, and nobody else is somebody.
+  assert.equal((await fetch(`${demo}/as/peter/files/${own}`, { method: 'DELETE' })).status, 403);
+  assert.equal((await fetch(`${demo}/as/peter/files?name=x.txt`, { method: 'POST', body: 'x' })).status, 403);
+  for (const nobody of ['ann', '', '__proto__', 'peter%2F']) assert.match((await ask(`/as/${nobody}/search?q=`)).error, /no such person/, nobody);
+
+  // One key for the same projects, however often somebody asks.
+  const { api_keys } = await new Speir(speir.address, { password: 'secret' }).request('GET', '/_security/api_key');
+  assert.equal(api_keys.filter((k: any) => k.name === 'Projects: P-1003').length, 1);
+  // Without VIEW_AS there's nobody to pick.
+  assert.deepEqual([(await (await get('/people')).json()), (await search('q=')).total > 0, (await (await get('/as/peter/search?q=')).json() as any).error], [{ people: [] }, true, 'There is no such person']);
+});
+
 test('files are counted and filtered by their type', async () => {
   const { id } = await add({ name: 'README' }, 'a readme without a type');
   const { facets } = await search('q=') as { facets: Facet[] };

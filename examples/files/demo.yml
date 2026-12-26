@@ -2,6 +2,8 @@
 # too, so it comes with LibreOffice, a download of 430 MB:
 # docker compose -f compose.yml -f demo.yml up --build, then open http://localhost:3000
 services:
+  speir:
+    environment: { SPEIR_PASSWORD: "${SPEIR_PASSWORD:-only-inside}" } # Keys for people need one. Speir can't be reached from outside.
   files:
     build: { target: plain } # It has no .dwg files.
     environment: { UNLOCK_OLD_PPT: 1 }
@@ -13,5 +15,5 @@ services:
     build: { target: plain }
     # RECORDS=3000000 also fills it with that many made-up records. That takes some minutes and 1.5 GB of disk, once.
     command: sh -c "node demo.ts /tmp/demo --fresh && (node demo-records.ts $${RECORDS:-0} &) && exec node app.ts /tmp/demo"
-    environment: { READ_ONLY: 1, DEMO_PASSWORDS: /tmp/demo/.passwords.json, RECORDS: "${RECORDS:-0}" }
+    environment: { READ_ONLY: 1, DEMO_PASSWORDS: /tmp/demo/.passwords.json, VIEW_AS: /tmp/demo/.people.json, SPEIR_PASSWORD: "${SPEIR_PASSWORD:-only-inside}", RECORDS: "${RECORDS:-0}" }
     depends_on: { files: { condition: service_healthy } }

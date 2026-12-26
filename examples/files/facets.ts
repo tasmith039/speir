@@ -57,8 +57,9 @@ const valuesOf = (name: string, { buckets }: { buckets: Record<string, any>[] | 
     .filter(({ count }) => count);
 
 /** Counting everything takes longest, and it's what the page starts with. So it's kept for a minute, or until something changes. */
-const everything = new WeakMap<Speir, { counts: Map<FacetName, Facet['values']>; until: number }>();
-export const changed = (speir: Speir) => void everything.delete(speir);
+let everything = new WeakMap<Speir, { counts: Map<FacetName, Facet['values']>; until: number }>();
+/** People with keys of their own have other counts, and those change too. */
+export const changed = () => { everything = new WeakMap(); };
 /** The index is made when it's used first. */
 const there = new WeakMap<Speir, Promise<unknown>>();
 

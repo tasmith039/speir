@@ -20,6 +20,7 @@ import { typeOf } from './kinds.ts';
 import type { Upload } from './processor.ts';
 import type { Preview } from './read.ts';
 import { changed, chosenIn, KINDS, searchWithFacets } from './facets.ts';
+import { keyFor, Keys, type Person, readPeople } from './people.ts';
 import { isProject, type Known, named, type Project, projectsLike, saveProjects } from './projects.ts';
 import { FIELDS, INDEX, type Saved } from './record.ts';
 import { escape } from './safe.ts';
@@ -27,19 +28,30 @@ import { checked, DEFAULTS, Saved as SavedSettings, Wrong } from './settings.ts'
 import { readTable } from './text.ts';
 import { Unlocked } from './unlocked.ts';
 
-const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS, UNLOCKED_MINUTES = '5', SETTINGS_PASSWORD } = process.env;
+const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS, VIEW_AS, UNLOCKED_MINUTES = '5', SETTINGS_PASSWORD } = process.env;
 
 /** Only for a demo: a JSON file with the names of files and their passwords, which the page tells everybody. */
 const passwords = new Map<string, string>(DEMO_PASSWORDS ? Object.entries(JSON.parse(await readFile(DEMO_PASSWORDS, 'utf8'))) : []);
+
+/** Only for a demo too: a JSON file with people, whom everybody can pick to see the files as they do. */
+const people = VIEW_AS ? await readPeople(VIEW_AS) : new Map<string, Person>();
+if (people.size && (!SPEIR_PASSWORD || SPEIR_KEY)) throw new Error('VIEW_AS needs SPEIR_PASSWORD, here and for Speir, and no SPEIR_KEY: only the password can make keys for people');
 
 // Reading a batch of files can take minutes.
 const speir = new Speir(SPEIR_URL, { ...(SPEIR_KEY ? { apiKey: SPEIR_KEY } : { password: SPEIR_PASSWORD }), timeout: 600_000 });
 
 /**
  * What somebody sees the files with. Everything below asks here before it shows any of a file. When your app has a login,
- * return a Speir that was opened with that person's own key, and the other files don't exist for them.
+ * return a Speir that was opened with that person's own key, and the other files don't exist for them. With `VIEW_AS`,
+ * that's who the address says. In your app, it's who the token of the request is for, after you checked that.
  */
-const speirFor = (_request: IncomingMessage) => speir;
+async function speirFor(_request: IncomingMessage, as: string | undefined): Promise<Speir> {
+  if (as === undefined) return speir;
+  const person = people.get(as);
+  if (!person) throw new Problem('There is no such person');
+  return keys.for(person.projects);
+}
+const keys = new Keys(speir, SPEIR_URL);
 // What goes in is a file or a link to one, and the processor makes a page of it.
 const filesOf = (speir: Speir) => speir.index<Saved, Upload>(INDEX, FIELDS, { pipeline: 'files' });
 
@@ -220,8 +232,12 @@ const officeReady = () => {
 async function answer(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url!, 'http://localhost');
   const json = (status: number, body: object) => void response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  // Everything somebody sees as a person has that in its address, such as /as/peter/search, also pictures and frames.
+  const [, as, rest] = /^\/as\/([^/]*)(\/.*)$/.exec(url.pathname) ?? [];
+  if (rest) url.pathname = rest;
+  const readOnly = !!READ_ONLY || as !== undefined; // A key that sees only some of the files can't write.
   const [, part, id = '', view = '', key = ''] = url.pathname.split('/');
-  const speir = speirFor(request);
+  const speir = await speirFor(request, as);
   const files = filesOf(speir);
 
   if (request.method === 'GET' && url.pathname === '/') {
@@ -245,7 +261,9 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     const { password, settings: wanted, version } = await jsonOf(request);
     await settings.save(password, checked(wanted), version);
     json(200, { version: settings.version });
-  } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!) && url.pathname !== '/search') {
+  } else if (request.method === 'GET' && url.pathname === '/people') {
+    json(200, { people: [...people].map(([id, person]) => ({ id, ...person, key: keyFor(person.projects) })) });
+  } else if (readOnly && !['GET', 'HEAD'].includes(request.method!) && url.pathname !== '/search') {
     json(403, { error: 'Files can\'t be added or removed here' });
   } else if (['GET', 'POST'].includes(request.method!) && url.pathname === '/search') {
     // With POST, somebody tries settings of their own.
@@ -260,7 +278,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     }), officeReady(), text && !alone && !chosen.has('project') ? projectsLike(speir, text) : []]);
     const names = await named(speir, [...chosen.get('project') ?? [], ...page.hits.flatMap((h) => h.record.project ?? []), ...facets.find((f) => f.name === 'project')?.values.map((v) => v.value) ?? []]);
     json(200, {
-      total: page.total, took, facets, projects, names, exact, readOnly: !!READ_ONLY,
+      total: page.total, took, facets, projects, names, exact, readOnly,
       hits: page.hits.map((h) => (h.record.locked && passwords.has(h.record.file) ? { ...h, password: passwords.get(h.record.file) } : h)),
     });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
@@ -269,7 +287,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     if (!record) throw new Problem('There is no such file');
     if (request.method === 'DELETE') {
       await files.delete(id, { refresh: true });
-      changed(speir);
+      changed();
       unlocked.lock(id);
       await Promise.all(['', '.pdf', ...(record.sheets ?? ['']).map((_, i) => `.look${i}`)].map((end) => original(id) + end).map((f) => rm(f, { force: true })));
       return json(200, { id });
@@ -295,7 +313,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       if (!link && !(await files.has(saved.id).catch(() => true))) await rm(original(saved.id), { force: true });
       throw e;
     }
-    changed(speir);
+    changed();
     json(201, { id: saved.id });
   } else json(404, { error: 'There is nothing here' });
 }
@@ -332,7 +350,7 @@ createServer((request, response) => {
     if (response.headersSent) return void response.destroy();
     const error = !known ? 'Something went wrong. The log has the details' : e instanceof SpeirError ? e.reason : e.message;
     // Views are shown in a frame, where people read them.
-    if (request.method === 'GET' && request.url!.startsWith('/files/')) response.writeHead(known ? 404 : 500, { 'content-type': 'text/plain; charset=utf-8' }).end(error);
+    if (request.method === 'GET' && /^(\/as\/[^/]*)?\/files\//.test(request.url!)) response.writeHead(known ? 404 : 500, { 'content-type': 'text/plain; charset=utf-8' }).end(error);
     else response.writeHead(known ? 400 : 500, { 'content-type': 'application/json' }).end(JSON.stringify({ error }));
   });
 }).listen(Number(PORT), HOST, () => console.log(`Open http://localhost:${PORT}`));

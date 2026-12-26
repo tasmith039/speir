@@ -1,6 +1,7 @@
 // The files of demo.ts: eight projects of a small building company that doesn't exist, with about five files of each type.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Person } from './people.ts';
 import type { Project } from './projects.ts';
 import { box3mf, boxStl, cap, contact, email, event, lines, message, page, pdf, planet, planets, rtf, shelf, solid, stars, tube, walls, word } from './demo-tools.ts';
 import { dxfText, lockOldSlides, makeDxf, makeExcel, makeLocked, makeSlides, makeStep, withMacros } from './sample.ts';
@@ -14,6 +15,15 @@ export const PROJECTS: Record<string, Project> = {
   'P-1005': { name: 'Juniper Creek footbridge', client: 'Town of Juniper', city: 'Juniper', lead: 'Omar Reyes', status: 'Planned' },
   'P-1006': { name: 'Meadow Park playground', client: 'Town of Juniper', city: 'Juniper', lead: 'Lena Fox', status: 'Under way' },
   'P-0412': { name: 'The Old Mill', client: 'Mill Street Trust', city: 'Riverside', lead: 'Omar Reyes', status: 'Finished' },
+};
+
+/** Whom the page can show the files as, with VIEW_AS. */
+export const PEOPLE: Record<string, Person> = {
+  peter: { name: 'Peter Hall', about: 'A client, who only sees his bakery', projects: ['P-1003'] },
+  rita: { name: 'Rita Moss', about: 'A client, who only sees her school', projects: ['P-1002'] },
+  omar: { name: 'Omar Reyes', about: 'Sees the projects he runs', projects: ['P-1002', 'P-1005', 'P-0412'] },
+  mia: { name: 'Mia Novak', about: 'Sees the projects she runs, and the office', projects: ['P-1000', 'P-1001', 'P-1004'] },
+  sam: { name: 'Sam Berg', about: 'Started today, and isn\'t on a project yet', projects: [] },
 };
 
 /** What to type for the files with a password. The page of the demo shows it. */

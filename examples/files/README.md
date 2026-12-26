@@ -71,9 +71,11 @@ docker compose -f compose.yml -f demo.yml up --build
 
 To see how fast it is with many more, start it with `RECORDS=3000000`. That adds 3 million made-up records of 3,000 more projects, without files, once, which takes some minutes and about 1.5 GB of disk. *A file*, under *Has*, leaves them out.
 
-Without Docker, `node demo.ts demo` makes the files, `READ_ONLY=1 DEMO_PASSWORDS=demo/.passwords.json node app.ts demo` shows them, with the passwords of the ones that have one, and `node demo-records.ts 3000000` adds the records. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
+Without Docker, `node demo.ts demo` makes the files, `READ_ONLY=1 DEMO_PASSWORDS=demo/.passwords.json node app.ts demo` shows them, with the passwords of the ones that have one (add `VIEW_AS=demo/.people.json` and a `SPEIR_PASSWORD` to see them as other people), and `node demo-records.ts 3000000` adds the records. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
 
-*How search works*, at the top of the page, shows three short animations: how words are found, what comes first, and how vector search finds things by their meaning. `/#words`, `/#ranking` and `/#vectors` open them directly.
+*See the files as*, at the top of the page, shows what [different people](#see-it-as-somebody-else) find.
+
+*How search works*, next to the search, shows three short animations: how words are found, what comes first, and how vector search finds things by their meaning. `/#words`, `/#ranking` and `/#vectors` open them directly.
 
 ## Sort files by project
 
@@ -136,6 +138,7 @@ originals/                    saves only that
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
 - **`facets.ts`** counts what's next to the results: projects, types, years, sizes, people, and what has attachments, a password or macros. What you pick in one of them doesn't change its own counts, so you can still pick another.
 - **`projects.ts`** keeps what the projects are called, and finds them.
+- **`people.ts`** makes a key for somebody's projects, and has the people a demo can be seen as.
 - **`settings.ts`** checks and saves the settings, **`words.ts`** makes the query from them, and **`settings.js`** is their page.
 - **`unlocked.ts`** keeps what's in files with a password for the tab that opened them.
 - **`locked.ts`** opens files with a password, and looks for macros. **`old-ppt.ts`** does the first for PowerPoint files from before 2007.
@@ -157,6 +160,23 @@ const hers = new Speir(SPEIR_URL, { apiKey: key });
 Every address asks that one first, so the other files don't exist for Ann: not in the search, not as a page, a PDF, a drawing or a download. `people` has everyone a message, an appointment or a contact is about. For other files, send a field of your own along with the file, as `project` is, and add it to the fields of the index. The processor keeps what it doesn't know.
 
 `SPEIR_KEY=… node app.ts` runs the whole app with such a key.
+
+### See it as somebody else
+
+A demo can show what that looks like. The page then has a list of people to pick from, such as a client with one project, somebody who runs three, and somebody new who has none. Their search, counts and files all come through a key of their own, and *How it's limited* shows the request that makes it.
+
+```bash
+node demo.ts demo
+SPEIR_PASSWORD=… VIEW_AS=demo/.people.json node app.ts demo    # Speir needs the same SPEIR_PASSWORD
+```
+
+The people are in a JSON file, so you can add your own:
+
+```json
+{ "peter": { "name": "Peter Hall", "about": "A client", "projects": ["P-1003"] } }
+```
+
+**It's not a login.** Everybody who opens the page can pick anybody, or see everything. In your app, check the token of the request in `speirFor`, look up that person's projects, and return `keys.for(projects)`. `people.ts` makes the keys: one for each set of projects, which lasts 15 minutes and is used for 10. So somebody who loses a project loses its files with the next request, if you look up the projects each time.
 
 ## Showing somebody else's files
 
