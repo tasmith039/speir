@@ -1,0 +1,43 @@
+name: Something is wrong
+description: Another answer than Elasticsearch gives, an error, a crash, or lost records
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See if it's a [known difference](https://github.com/tasmith039/speir#where-it-differs-from-elasticsearch) first. Don't report security problems here: see [SECURITY.md](https://github.com/tasmith039/speir/blob/main/SECURITY.md).
+  - type: textarea
+    id: request
+    attributes:
+      label: How to see it happen
+      description: The mapping, a record or two, and the request. Leave out anything private.
+      render: shell
+      placeholder: |
+        curl -XPUT localhost:9200/books -H 'content-type: application/json' -d '{"mappings": …}'
+        curl -XPUT 'localhost:9200/books/_doc/1?refresh=true' -H 'content-type: application/json' -d '…'
+        curl localhost:9200/books/_search -H 'content-type: application/json' -d '…'
+    validations: { required: true }
+  - type: textarea
+    id: speir
+    attributes:
+      label: What Speir does
+      description: Its answer, or what the log says.
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What it should do
+      description: Elasticsearch's answer and its version, if you tried it there. If you didn't, say so.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It's `build_hash` in the answer to `curl localhost:9200`.
+      placeholder: 0.4.0
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes:
+      label: How it runs
+      placeholder: Docker on ARM, 512 MB, 300,000 records

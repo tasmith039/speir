@@ -310,6 +310,10 @@ Claude Code wrote Speir, and I steer it. How I think about that:
 
 For a search server, working means giving the right answers, and that's what the [tests](#tests) are for.
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a wrong answer or send a change, also one made with AI. [AGENTS.md](AGENTS.md) has the instructions for AI agents, and [SECURITY.md](SECURITY.md) how to report a security problem.
+
 ## License
 
 [MIT](LICENSE): use it, change it and sell it as you like. Tantivy, which it's built on, is MIT too. The stemmers and word lists come from [Snowball and Apache Lucene](NOTICE).
