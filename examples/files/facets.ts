@@ -63,17 +63,17 @@ export const changed = () => { everything = new WeakMap(); };
 /** The index is made when it's used first. */
 const there = new WeakMap<Speir, Promise<unknown>>();
 
-export interface Asked { text?: string; chosen: Chosen; settings: Settings; select: readonly (keyof Saved & string)[]; size: number; /** Without the facets, for a list alone. */ alone?: boolean }
+export interface Asked { text?: string; chosen: Chosen; settings: Settings; select: readonly (keyof Saved & string)[]; size: number; /** Without the facets, for a list alone. */ alone?: boolean; /** Where an earlier part of the list ended: its `next`. */ after?: unknown[] }
 
 /**
  * Searches, and counts what's left for each facet. What's picked in a facet doesn't change its own counts, or the other
  * choices would be gone. That takes one more search for each facet with a choice, all at the same time.
  */
-export async function searchWithFacets(speir: Speir, files: Index<Saved, any>, { text, chosen, settings, select, size, alone }: Asked) {
+export async function searchWithFacets(speir: Speir, files: Index<Saved, any>, { text, chosen, settings, select, size, alone, after }: Asked) {
   if (!there.has(speir)) there.set(speir, files.search({ size: 0 }).catch((e) => { there.delete(speir); throw e; }));
   await there.get(speir);
   const started = performance.now();
-  const send = async (body: object) => new Page<Pick<Saved, typeof select[number]>>(await speir.request('POST', `/${files.name}/_search`, body));
+  const send = (body: object) => speir.request('POST', `/${files.name}/_search`, body);
   const query = text ? [queryFor(text, settings)] : [];
   const look = (filter: Query[]): Query => ({ bool: { ...(query.length && { must: query }), filter } });
 
@@ -85,13 +85,18 @@ export async function searchWithFacets(speir: Speir, files: Index<Saved, any>, {
   // What's kept is for everybody, whichever facets they see.
   const shown = alone || fresh ? [] : all ? [...FACETS] : offered.map((f) => f.name);
   const own = shown.filter((name) => chosen.has(name) && !KINDS[name].all);
-  const [page, ...others] = await Promise.all([
-    send({ query: look(filterFor(chosen)), size, _source: select, ...(!query.length && { sort: [{ date: 'desc' }] }), aggs: Object.fromEntries(shown.filter((name) => !own.includes(name)).map((name) => [name, KINDS[name].count])) }),
+  // The best or the newest first. Of those that are the same, the one that was saved first, so that a next part can go on
+  // exactly where this one ends. That has no limit, and the thousandth part takes as long as the first.
+  const sort = [query.length ? { _score: 'desc' } : { date: 'desc' }, '_doc'];
+  const [found, ...others] = await Promise.all([
+    send({ query: look(filterFor(chosen)), size, _source: select, sort, ...(after && { search_after: after }), aggs: Object.fromEntries(shown.filter((name) => !own.includes(name)).map((name) => [name, KINDS[name].count])) }),
     ...own.map((name) => send({ query: look(filterFor(chosen, name)), size: 0, aggs: { [name]: KINDS[name].count } })),
   ]);
-  const aggs = Object.assign({}, page.aggs, ...others.map((o) => o.aggs));
+  const page = new Page<Pick<Saved, typeof select[number]>>(found);
+  const next: unknown[] | undefined = page.hits.length === size ? found.hits.hits.at(-1).sort : undefined;
+  const aggs = Object.assign({}, page.aggs, ...others.map((o) => new Page(o).aggs));
   const counts = fresh ?? new Map(shown.map((name) => [name, valuesOf(name, aggs[name])] as const));
   if (all && !alone && !fresh) everything.set(speir, { counts, until: Date.now() + 60_000 });
   const facets = alone ? [] : offered.map(({ name, values }): Facet => ({ name, label: KINDS[name].label, values: counts.get(name)!, several: values }));
-  return { page, facets, took: Math.round(performance.now() - started) };
+  return { page, next, facets, took: Math.round(performance.now() - started) };
 }

@@ -30,6 +30,7 @@
   #list .project { background: var(--desk) }
   #list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   #list span { color: var(--quiet); font-size: 13px }
+  #list .more { color: var(--quiet); font-size: 13px; text-align: center; border: 0 }
   main { grid-column: 3; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
   #about { padding: 14px 16px; border-bottom: 1px solid var(--line) }
   #about h1 { font-size: 19px; margin: 0 0 4px; overflow-wrap: anywhere }
@@ -218,13 +219,57 @@ function heading(id, total) {
   $('project').querySelector('span').textContent = name ? [id, client, city, lead && `Run by ${lead}`, status].filter(Boolean).join(' · ') : total ? '' : 'There is no project with this number, or it has no files yet.';
 }
 
+/** The part of the address that asks for this search. */
+const asked = () => [['q', $('q').value], ...(inProject() ? [['project', inProject()]] : []), ...chosen];
+const settled = () => { const settings = tried.now(); return settings ? { method: 'POST', body: JSON.stringify({ settings }) } : {}; };
+
+function rowOf({ id, record, password }) {
+  if (password) record.password = password;
+  const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [typeOf(record.ending), record.from?.name, when(record.date)].filter(Boolean).join(' · ')), ...(inProject() || !record.project ? [] : [make('span', {}, names[record.project]?.name ?? record.project)]));
+  row.dataset.id = id;
+  if (id === current) row.setAttribute('aria-current', 'true');
+  return row;
+}
+
+let nearEnd; // Sees when somebody has scrolled close to the end of the list.
+/** The end of the list, which gets the next part when somebody comes near it, or clicks it. */
+function continued(next, total, shown) {
+  nearEnd?.disconnect();
+  if (!next) return [];
+  const mine = latest;
+  const query = asked();
+  const end = make('button', { className: 'more' }, `Show more (${shown.size.toLocaleString()} of ${total.toLocaleString()})`);
+  const load = async (clicked) => {
+    nearEnd.disconnect();
+    end.disabled = true;
+    try {
+      const { names: known, hits, next: then } = await ask(`/search?${new URLSearchParams([...query, ['after', JSON.stringify(next)]])}`, settled());
+      if (mine !== latest) return; // There's another list by now.
+      names = { ...names, ...known };
+      const rows = hits.filter(({ id }) => !shown.has(id)).map(rowOf); // One that changed meanwhile can come again.
+      for (const { id } of hits) shown.add(id);
+      end.replaceWith(...rows, ...continued(then, total, shown));
+      if (clicked) rows[0]?.focus();
+    } catch (e) {
+      if (mine !== latest) return;
+      end.textContent = `${e.message}. Try again`;
+      end.disabled = false;
+    }
+  };
+  end.onclick = () => load(true);
+  nearEnd = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) load(); }, { root: $('list'), rootMargin: '0px 0px 800px' });
+  nearEnd.observe(end);
+  return [end];
+}
+
+let before; // What the list was for.
 async function search() {
   const mine = ++latest;
   const project = inProject();
-  const settings = tried.now();
-  $('tried').hidden = !settings;
+  const query = String(new URLSearchParams(asked()));
+  $('tried').hidden = !tried.now();
   try {
-    const { total, took, facets, projects, names: known, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...(project ? [['project', project]] : []), ...chosen]), settings ? { method: 'POST', body: JSON.stringify({ settings }) } : {});
+    const { total, took, facets, projects, names: known, exact, readOnly, hits, next } = await ask(`/search?${query}`, settled());
     if (mine !== latest) return; // A newer search has been typed since.
     names = known;
     if (!$('q').value && !chosen.size) heading(project, total);
@@ -237,13 +282,9 @@ async function search() {
     narrow(facets, total);
     if (focus) $('facets').querySelector(`[data-choice="${CSS.escape(focus)}"]`)?.focus(); // They're new buttons, and people use the keyboard too.
     const found = projects.map(({ id, name, client }) => make('button', { className: 'project', onclick: () => visit(id) }, make('b', {}, name), make('span', {}, ['Project', id, client].filter(Boolean).join(' · '))));
-    $('list').replaceChildren(...found, ...hits.map(({ id, record, password }) => {
-      if (password) record.password = password;
-      const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [typeOf(record.ending), record.from?.name, when(record.date)].filter(Boolean).join(' · ')), ...(project || !record.project ? [] : [make('span', {}, names[record.project]?.name ?? record.project)]));
-      row.dataset.id = id;
-      if (id === current) row.setAttribute('aria-current', 'true');
-      return row;
-    }));
+    $('list').replaceChildren(...found, ...hits.map(rowOf), ...continued(next, total, new Set(hits.map(({ id }) => id))));
+    if (before !== query) $('list').scrollTop = 0;
+    before = query;
     return hits;
   } catch (e) { if (mine === latest) $('said').textContent = e.message; }
 }

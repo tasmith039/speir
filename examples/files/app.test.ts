@@ -393,6 +393,31 @@ test('a demo can be seen as other people, each with a key for their projects', a
   assert.deepEqual([(await (await get('/people')).json()), (await search('q=')).total > 0, (await (await get('/as/peter/search?q=')).json() as any).error], [{ people: [] }, true, 'There is no such person']);
 });
 
+test('a list goes on after its last file, until all of them were there once', async () => {
+  const many = await start('app.ts', { INDEX: 'many' });
+  const ask = async (query: string) => (await fetch(`${many}/search?${query}`)).json() as Promise<any>;
+  await ask('q=');
+  // A lot of them are as good or as new as each other, and some have no date.
+  const records = Array.from({ length: 230 }, (_, i) => ({ id: i.toString(16).padStart(32, '0'), file: `${i}.txt`, kind: 'text', ending: 'txt', show: 'page', text: i % 3 ? 'gutter' : 'gutter gutter', ...(i % 4 && { date: `202${i % 5}-01-01T00:00:00Z` }) }));
+  const files = new Speir(speir.address, { password: 'secret' }).index('many');
+  await files.putMany(records.map(({ id, ...record }) => ({ ...record, size: parseInt(id, 16) })), { id: (r) => r.size.toString(16).padStart(32, '0') });
+  await files.refresh();
+  for (const query of ['q=', 'q=gutter', 'q=gutter&type=txt']) {
+    const seen: string[] = [];
+    const parts: number[] = [];
+    for (let next: unknown; ;) {
+      const part = await ask(`${query}${next ? `&after=${encodeURIComponent(JSON.stringify(next))}` : ''}`);
+      assert.equal(part.total, 230);
+      assert.equal(part.facets.length > 0, !next); // They stay the same.
+      parts.push(part.hits.length);
+      seen.push(...part.hits.map((h: any) => h.id));
+      if (!(next = part.next)) break;
+    }
+    assert.deepEqual([query, parts, new Set(seen).size], [query, [100, 100, 30], 230]);
+  }
+  for (const wrong of ['x', '[1]', '{}', '[[1],2]', '["x","y"]']) assert.ok((await ask(`q=&after=${encodeURIComponent(wrong)}`)).error, wrong);
+});
+
 test('files are counted and filtered by their type', async () => {
   const { id } = await add({ name: 'README' }, 'a readme without a type');
   const { facets } = await search('q=') as { facets: Facet[] };

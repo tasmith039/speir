@@ -167,6 +167,14 @@ async function ask(pipeline: 'pdf' | 'look' | 'unlock', record: Upload & { sheet
   return docs[0]._source;
 }
 class Problem extends Error {}
+/** Where a part of the list ended, as `next` said it: two values, from an address that anybody can change. */
+function afterOf(value: string | null): unknown[] | undefined {
+  if (value === null) return undefined;
+  let after: unknown;
+  try { after = JSON.parse(value); } catch { /* It's said below. */ }
+  if (!Array.isArray(after) || after.length !== 2 || !after.every((v) => v === null || ['number', 'string'].includes(typeof v))) throw new Problem('That isn\'t a place in the list');
+  return after;
+}
 
 /** As it looks on paper. Each file is converted once. */
 async function exact(response: ServerResponse, id: string, record: Saved) {
@@ -270,15 +278,16 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     const own = request.method === 'POST' ? checked((await jsonOf(request)).settings) : settings.now;
     const text = url.searchParams.get('q')?.replace(/^\s+/, '');
     const chosen = chosenIn(url.searchParams);
-    const alone = url.searchParams.has('alone');
-    const [{ page, facets, took }, exact, projects] = await Promise.all([searchWithFacets(speir, files, {
-      text, chosen, settings: own, alone,
+    const after = afterOf(url.searchParams.get('after'));
+    const alone = !!after || url.searchParams.has('alone'); // The next part of a list has the same facets.
+    const [{ page, next, facets, took }, exact, projects] = await Promise.all([searchWithFacets(speir, files, {
+      text, chosen, settings: own, alone, after,
       select: ['file', 'project', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link', 'locked', 'macros', 'made'], // Not the HTML and the text of every result.
       size: 100,
     }), officeReady(), text && !alone && !chosen.has('project') ? projectsLike(speir, text) : []]);
     const names = await named(speir, [...chosen.get('project') ?? [], ...page.hits.flatMap((h) => h.record.project ?? []), ...facets.find((f) => f.name === 'project')?.values.map((v) => v.value) ?? []]);
     json(200, {
-      total: page.total, took, facets, projects, names, exact, readOnly,
+      total: page.total, took, facets, projects, names, exact, readOnly, next,
       hits: page.hits.map((h) => (h.record.locked && passwords.has(h.record.file) ? { ...h, password: passwords.get(h.record.file) } : h)),
     });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
