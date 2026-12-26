@@ -119,22 +119,24 @@ impl Scorer for WordScorer { fn score(&mut self) -> Score { self.postings.positi
 /// The same for the objects of a nested field.
 #[derive(Clone, Debug)]
 struct Words(Vec<Word>);
-struct SeeWords { index: Arc<InvertedIndexReader>, words: Mutex<Vec<(Word, SegmentPostings)>> }
+struct SeeWords { index: Arc<InvertedIndexReader>, words: Mutex<(DocId, Vec<(Word, SegmentPostings)>)> }
 impl Look for Words {
     fn open(&self, reader: &SegmentReader) -> tantivy::Result<Option<Box<dyn See>>> {
         let Some(first) = self.0.first() else { return Ok(None) };
         let index = reader.inverted_index(first.term.field())?;
         let mut words = vec![];
         for w in &self.0 { if let Some(p) = index.read_postings(&w.term, IndexRecordOption::WithFreqsAndPositions)? { words.push((w.clone(), p)) } }
-        Ok((!words.is_empty()).then(|| Box::new(SeeWords { index, words: Mutex::new(words) }) as Box<dyn See>))
+        Ok((!words.is_empty()).then(|| Box::new(SeeWords { index, words: Mutex::new((0, words)) }) as Box<dyn See>))
     }
 }
 impl See for SeeWords {
     fn see(&self, doc: DocId, mine: &dyn Fn(usize) -> bool) -> Option<f64> {
         let (mut found, mut places) = (None, vec![]);
-        for (w, postings) in self.words.lock().expect("nothing panics here").iter_mut() {
+        let mut words = self.words.lock().expect("nothing panics here");
+        let back = std::mem::replace(&mut words.0, doc) > doc;
+        for (w, postings) in &mut words.1 {
             // It only goes forward, but the hits to show are in another order.
-            if postings.doc() > doc { let Ok(Some(p)) = self.index.read_postings(&w.term, IndexRecordOption::WithFreqsAndPositions) else { continue }; *postings = p }
+            if back && postings.doc() > doc { let Ok(Some(p)) = self.index.read_postings(&w.term, IndexRecordOption::WithFreqsAndPositions) else { continue }; *postings = p }
             if postings.doc() < doc { postings.seek(doc); }
             if postings.doc() != doc { continue }
             postings.positions(&mut places);

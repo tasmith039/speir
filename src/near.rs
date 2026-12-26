@@ -294,7 +294,9 @@ impl Ctx<'_> {
         if let (Some(path), Some(h), Some(wide)) = (&before.path, body.get("inner_hits"), before.fixed.wide()) { 
             let wide = wide.times(body["boost"].as_f64().unwrap_or(1.0) as f32);
             let name = body.get("_name").and_then(Value::as_str).map(|n| (n.to_string(), path.clone(), wide.clone()));
-            self.show_inner(Inner::parse(object(h, "inner_hits")?, path, wide, name.into_iter().collect(), self)?)?
+            let h = object(h, "inner_hits")?;
+            let highlight = h.get("highlight").filter(|h| !h.is_null()).map(|h| crate::highlight::Highlight::parse(h, &self.inside(path, true), vec![])).transpose()?;
+            self.show_inner(Inner::parse(h, path, wide, name.into_iter().collect(), self, highlight)?)?
         }
         if before.fixed.is_empty() { return Ok(none()) }
         let boost = body["boost"].as_f64().unwrap_or(1.0) as f32;

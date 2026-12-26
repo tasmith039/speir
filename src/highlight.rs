@@ -8,6 +8,7 @@ use crate::intervals::Rule;
 use crate::mapping::{FieldDef, Mapping, Type};
 use crate::marks::{Find, Mark};
 use crate::query::{Ctx, object, text};
+use crate::nested::Objects;
 use crate::runtime::Making;
 use crate::search::scores;
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder};
@@ -108,8 +109,10 @@ impl Highlight {
         Ok(Highlight { asked, marks })
     }
 
-    pub fn on<'m>(&'m self, searcher: &'m Searcher, at: &'m [DocAddress]) -> Res<Ready<'m>> {
-        Ok(Ready { asked: &self.asked, marks: self.marks.iter().map(|m| nodes(m)).collect::<Res<_>>()?, searcher, at })
+    pub fn on<'m>(&'m self, searcher: &'m Searcher, at: &'m [DocAddress]) -> Res<Ready<'m>> { self.on_objects(searcher, at, &[], None) }
+    /// The same for objects of a nested field, given their numbers in those records and the column that says how many there are.
+    pub fn on_objects<'m>(&'m self, searcher: &'m Searcher, at: &'m [DocAddress], objects: &'m [u64], count: Option<&'m str>) -> Res<Ready<'m>> {
+        Ok(Ready { objects, count, asked: &self.asked, marks: self.marks.iter().map(|m| nodes(m)).collect::<Res<_>>()?, searcher, at })
     }
 }
 
@@ -223,12 +226,15 @@ impl<'m> Node<'m> {
     }
 }
 
-pub struct Ready<'m> { asked: &'m [Asked], marks: Vec<Vec<Node<'m>>>, searcher: &'m Searcher, at: &'m [DocAddress] }
+pub struct Ready<'m> { objects: &'m [u64], count: Option<&'m str>, asked: &'m [Asked], marks: Vec<Vec<Node<'m>>>, searcher: &'m Searcher, at: &'m [DocAddress] }
 
 impl Ready<'_> {
     fn whole(&self, w: &Whole, i: usize) -> Res<bool> {
         if let Some(all) = w.1.get() { return Ok(all[i]) }
-        let all: Vec<bool> = scores(self.searcher, w.0, self.at, false)?.iter().map(Option::is_some).collect();
+        let all: Vec<bool> = if self.objects.is_empty() { scores(self.searcher, w.0, self.at, false)?.iter().map(Option::is_some).collect() } else {
+            let (_, test) = crate::query::objects_in(w.0).ok_or_else(|| EsError::unsupported("[highlight] in [inner_hits] with this query"))?;
+            self.at.iter().zip(self.objects).map(|(at, object)| { let o = Objects::open(&test, self.count, self.searcher.segment_reader(at.segment_ord))?; let is = o.score(at.doc_id, *object as i64).is_some(); o.check()?; Ok(is) }).collect::<Res<_>>()?
+        };
         let is = all[i];
         let _ = w.1.set(all);
         Ok(is)

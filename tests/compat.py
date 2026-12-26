@@ -510,7 +510,7 @@ inside('inner_hits, the number of the write', showing(version=True, size=1, docv
 inside('inner_hits, named queries', {'bool': {'must': [showing(name='z')], 'filter': [{'range': {'id': {'gte': 9, '_name': 'late'}}}], 'should': [{'nested': {'path': 'parts', 'query': {'term': {'parts.key': {'value': 'sugar', '_name': 'sweet'}}}, 'inner_hits': {}}}]}})
 inside('inner_hits, twice the same name', {'bool': {'must': [showing(), showing()]}})
 inside('inner_hits, too many', showing(size=101))
-inside('inner_hits, highlight', showing(highlight={'fields': {'parts.key': {}}}), supported=False)
+inside('inner_hits, highlight', showing(highlight={'fields': {'parts.key': {}}}))
 inside('nested in function_score', {'function_score': {'query': found, 'functions': [{'filter': key('flavor'), 'weight': 5}, {'filter': part(key('flavor')), 'weight': 2}]}})
 
 # ---- more field types, and ways to ask for values ---------------------------------------------------------------------

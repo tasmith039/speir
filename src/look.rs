@@ -15,6 +15,8 @@ pub trait Look: Debug + Send + Sync {
 pub trait See: Send + Sync {
     /// What a record scores, if it matches. `mine` says which of its values count, by their place among them.
     fn see(&self, doc: DocId, mine: &dyn Fn(usize) -> bool) -> Option<f64>;
+    /// The same with a boost, for those that have to round after it.
+    fn score(&self, doc: DocId, mine: &dyn Fn(usize) -> bool, boost: f32) -> Option<f64> { self.see(doc, mine).map(|s| f64::from((f64::from(boost) * s) as f32)) }
 }
 
 #[derive(Clone, Debug)]

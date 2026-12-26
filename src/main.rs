@@ -49,6 +49,7 @@ mod spans;
 mod strings;
 mod suggest;
 mod vectors;
+mod within;
 mod zones;
 
 use api::{Body, Engine, Request};

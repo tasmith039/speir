@@ -24,17 +24,16 @@ impl Query for Phrase {
 }
 
 /// The score of something made of several words: as rare as all of them together.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Bm25 { weight: f32, average: f32 }
 impl Bm25 {
     pub fn new<'t>(stats: &dyn Bm25StatisticsProvider, field: Field, words: impl Iterator<Item = &'t Term>) -> tantivy::Result<Self> {
-        let docs = stats.total_num_docs()?;
-        let mut idf = 0f64;
-        for t in words {
-            let n = stats.doc_freq(t)?;
-            if n > 0 { idf += (1.0 + ((docs - n) as f64 + 0.5) / (n as f64 + 0.5)).ln() as f32 as f64 }
-        }
-        Ok(Bm25 { weight: idf as f32 * 2.2, average: stats.total_num_tokens(field)? as f32 / docs as f32 })
+        Ok(Bm25::of(stats.total_num_docs()?, stats.total_num_tokens(field)?, words.map(|t| stats.doc_freq(t)).collect::<tantivy::Result<Vec<_>>>()?))
+    }
+    /// The same from how many records there are, how many words they have together, and how many have each of these.
+    pub fn of(docs: u64, tokens: u64, having: impl IntoIterator<Item = u64>) -> Self {
+        let idf: f64 = having.into_iter().filter(|n| *n > 0).map(|n| (1.0 + (docs.saturating_sub(n) as f64 + 0.5) / (n as f64 + 0.5)).ln() as f32 as f64).sum();
+        Bm25 { weight: idf as f32 * 2.2, average: tokens as f32 / docs as f32 }
     }
     /// For words that count as one: as rare as the most common of them.
     fn as_one(stats: &dyn Bm25StatisticsProvider, field: Field, words: &[Term]) -> tantivy::Result<Self> {
@@ -71,7 +70,7 @@ impl Weight for PhraseWeight {
     }
 }
 
-struct Part { offset: i64, postings: Vec<SegmentPostings>, positions: Vec<i64> }
+pub struct Part { pub offset: i64, pub postings: Vec<SegmentPostings>, pub positions: Vec<i64> }
 struct PhraseScorer { parts: Vec<Part>, slop: i64, norms: FieldNormReader, bm25: Option<Bm25>, doc: DocId, frequency: f32, buffer: Vec<u32> }
 
 impl PhraseScorer {
@@ -99,13 +98,13 @@ impl PhraseScorer {
     }
 }
 
-fn exact(parts: &[Part]) -> f32 {
+pub fn exact(parts: &[Part]) -> f32 {
     parts[0].positions.iter().filter(|p| parts[1..].iter().all(|other| other.positions.binary_search(p).is_ok())).count() as f32
 }
 
 /// Lucene's `SloppyPhraseMatcher` for phrases without a repeated word. Always move the word that is furthest behind,
 /// and count each closest arrangement as 1 / (1 + how far apart it is).
-fn sloppy(parts: &[Part], slop: i64) -> f32 {
+pub fn sloppy(parts: &[Part], slop: i64) -> f32 {
     let mut end = parts.iter().map(|p| p.positions[0]).max().unwrap();
     let mut queue: BinaryHeap<_> = parts.iter().enumerate().map(|(i, p)| Reverse((p.positions[0], p.offset, i))).collect();
     let (mut at, mut total) = (vec![0; parts.len()], 0.0);

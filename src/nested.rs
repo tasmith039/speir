@@ -32,6 +32,8 @@ pub enum Test {
     /// Any value at all, given the column that says which object each value came from.
     Exists(String),
     Words(Place, Vec<String>),
+    /// Words that look like this, given the field that has them.
+    Like(Place, tantivy::schema::Field, Arc<tantivy_fst::Regex>),
     /// Words in any of these ranges.
     Between(Place, Vec<(Bound<String>, Bound<String>)>),
     /// Whole numbers, dates and booleans in any of these ranges.
@@ -198,9 +200,14 @@ impl Check {
                     let mut ids = vec![];
                     for w in words { ids.extend(column.dictionary().term_ord(w)?) }
                     let Some(objects) = fast.column_opt(&place.objects)? else { return Ok(Check::Never) };
+                    ids.sort_unstable();
                     Check::Words(column, objects, ids)
                 }
             },
+            Test::Like(place, field, like) => {
+                let words = crate::within::like_this(&*reader.inverted_index(*field)?, *field, like)?;
+                return Check::open(&Test::Words(place.clone(), words.iter().filter_map(|w| w.value().as_str().map(str::to_string)).collect()), reader)
+            }
             Test::Between(place, ranges) => {
                 let (Some(column), Some(objects)) = (fast.str(&place.values)?, fast.column_opt(&place.objects)?) else { return Ok(Check::Never) };
                 // The number of a word, or of the first one after it.
@@ -229,7 +236,7 @@ impl Check {
             Check::Always => true,
             Check::Never => false,
             Check::Exists(objects) => objects.values_for_doc(doc).any(|o| o == object),
-            Check::Words(values, objects, ids) => !ids.is_empty() && has(values.ords(), objects, doc, object, |v| ids.contains(&v)),
+            Check::Words(values, objects, ids) => !ids.is_empty() && has(values.ords(), objects, doc, object, |v| ids.binary_search(&v).is_ok()),
             Check::Between(values, objects, ranges) => has(values.ords(), objects, doc, object, |v| within(v, ranges)),
             Check::Ints(values, objects, ranges) => has(values, objects, doc, object, |v| within(v, ranges)),
             Check::Floats(values, objects, ranges) => has(values, objects, doc, object, |v| within(v, ranges)),
@@ -261,7 +268,7 @@ impl Check {
                 (a.failed.get().is_none() && a.least.is_none_or(|l| s >= l)).then_some(f64::from(s))
             }
             Check::Worth(c, score) => c.passes(doc, object).then_some((*score * boost) as f64),
-            Check::Look(_, _, times) => self.seen(doc, object).map(|s| f64::from((f64::from(*times * boost) * s) as f32)),
+            Check::Look(see, objects, times) => see.score(doc, &|i| objects.values_for_doc(doc).nth(i) == Some(object), *times * boost),
             other => other.passes(doc, object).then_some(0.0),
         }
     }

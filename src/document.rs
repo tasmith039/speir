@@ -21,14 +21,24 @@ impl Mapping {
         let Some(obj) = source.as_object() else { return Err(EsError::doc("the record must be a JSON object")) };
         if obj.contains_key("_doc_count") { return Err(EsError::unsupported("[_doc_count] in a record")) }
         if let Some(k) = obj.keys().find(|k| METADATA.contains(&k.as_str())) { return Err(EsError::doc(format!("Field [{k}] is a metadata field and cannot be added inside a document. Use the index API request parameters."))) }
-        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), words: Default::default(), object: None, counts: Default::default(), in_lists: 0, ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
+        let mut p = Parser { m: self, schema, doc: TantivyDocument::new(), names: Default::default(), new: json!({}), texts: Default::default(), within: Default::default(), words: Default::default(), object: None, counts: Default::default(), in_lists: 0, ignored: Default::default(), id, once: Default::default(), weights: Default::default(), before: before.then_some(source) };
         p.object(obj, "", &self.json, dynamic_of(&self.json, Dynamic::True)?)?;
         for (path, values) in &p.texts {
             let def = self.own(path).expect("texts are of mapped fields");
-            if let Type::Text { analyzer, .. } = &def.ty && (def.nested.is_none() || self.analyzers.get(analyzer)?.scripts()) && !self.analyzers.any_words(analyzer, values)? && def.nested.is_none() { p.names.insert(wordless(path)); }
+            if let Type::Text { analyzer, .. } = &def.ty && !self.analyzers.any_words(analyzer, values)? { p.names.insert(wordless(path)); }
             p.doc.add_text(schema.get_field(def.slot()?)?, if let [one] = values.as_slice() { one.clone() } else { join_values(values) });
             if let Some(slot) = def.words_slot() { let a = self.analyzers.for_storing(def.analyzer())?; p.words.entry(slot.into()).or_default().extend(values.iter().flat_map(|v| crate::analysis::tokens(&a, v)).map(|t| t.text)) }
             if let Some(l) = &def.lengths { p.doc.add_text(schema.get_field(l)?, "") }
+        }
+        for (path, objects) in std::mem::take(&mut p.within) {
+            let def = self.own(&path).expect("texts are of mapped fields");
+            let (Type::Text { analyzer, gap, .. }, Some(slot), [side]) = (&def.ty, &def.slot, &def.sides[..]) else { continue };
+            // A script in it may fail.
+            if self.analyzers.get(analyzer)?.scripts() { for (_, values) in &objects { self.analyzers.any_words(analyzer, values)?; } }
+            let texts: Vec<String> = objects.into_iter().map(|(_, values)| join_values(&values)).collect();
+            let (text, spans) = crate::within::written(&mut self.analyzers.for_lists(analyzer, *gap, None)?, &texts);
+            if !text.tokens.is_empty() { p.doc.add_pre_tokenized_text(schema.get_field(slot)?, text) }
+            for s in spans { p.doc.add_i64(schema.get_field(side)?, s) }
         }
         for (slot, words) in &p.words { let f = schema.get_field(slot)?; for w in words { p.doc.add_text(f, w) } }
         for (path, (_, words)) in std::mem::take(&mut p.weights) {
@@ -62,6 +72,8 @@ struct Parser<'a> {
     new: Value,
     /// Values of text fields, by path.
     texts: BTreeMap<String, Vec<String>>,
+    /// The same for those in nested objects, with the number of the object.
+    within: BTreeMap<String, Vec<(i64, Vec<String>)>>,
     /// Values of keyword fields, by slot. As in Lucene, the same one twice counts once.
     words: BTreeMap<String, BTreeSet<String>>,
     /// The nested object being read: its field and number. And how many there were of each.
@@ -377,6 +389,11 @@ impl Parser<'_> {
         if matches!(def.ty, Type::Feature { .. }) && !self.first(def) { return Err(EsError::doc(format!("failed to parse field [{}] of type [rank_feature] in document: [rank_feature] fields do not support indexing multiple values for the same field [{}] in the same document", def.path, def.path))) }
         let Some(slot) = &def.slot else { return Ok(()) };
         match value {
+            Typed::Str(s) if def.kind() == Kind::Text && def.nested.is_some() => {
+                let Some(n) = self.object.as_ref().map(|o| o.1) else { return Ok(()) };
+                let all = self.within.entry(def.path.clone()).or_default();
+                match all.last_mut() { Some((last, values)) if *last == n => { values.push(s); return Ok(()) } _ => all.push((n, vec![s])) }
+            }
             Typed::Str(s) if def.kind() == Kind::Text => self.texts.entry(def.path.clone()).or_default().push(s),
             Typed::Str(s) => self.keyword(def, slot, s)?,
             Typed::Int(n) => self.doc.add_i64(self.schema.get_field(slot)?, n),

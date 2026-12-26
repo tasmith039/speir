@@ -8,9 +8,9 @@ pub struct Inner { pub name: String, path: String, test: Test, pub names: Vec<Co
 
 impl Inner {
     /// `test` says which objects match, and `names` are the parts of it that have a [_name].
-    pub fn parse(o: &Map<String, Value>, path: &str, test: Test, names: Vec<Condition>, ctx: &Ctx) -> Res<Self> {
+    pub fn parse(o: &Map<String, Value>, path: &str, test: Test, names: Vec<Condition>, ctx: &Ctx, highlight: Option<Highlight>) -> Res<Self> {
         let m = ctx.mapping;
-        const KEYS: [&str; 9] = ["name", "ignore_unmapped", "from", "size", "track_scores", "sort", "_source", "version", "seq_no_primary_term"];
+        const KEYS: [&str; 10] = ["name", "ignore_unmapped", "from", "size", "track_scores", "sort", "_source", "version", "seq_no_primary_term", "highlight"];
         if let Some(k) = o.keys().find(|k| !KEYS.contains(&k.as_str()) && !Fetch::KEYS.contains(&k.as_str())) { return Err(EsError::parse(format!("Speir doesn't support [{k}] in the [inner_hits] of [nested]"))) }
         let number = |k: &str, d: usize| o.get(k).map_or(Ok(d), |v| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as usize).ok_or_else(|| EsError::parse(format!("[inner_hits] failed to parse field [{k}]"))));
         let yes = |k: &str| o.get(k).map_or(Ok(false), |v| v.as_bool().ok_or_else(|| EsError::parse(format!("[inner_hits] {k} must be true or false"))));
@@ -28,7 +28,7 @@ impl Inner {
         let (sort, track_scores) = (parse_sort(o.get("sort"), ctx, Some(path))?, yes("track_scores")?);
         // Without either, it gives some queries a best score of 0.
         if track_scores && !sort.is_empty() && !sort.iter().any(|s| matches!(s.by, By::Score)) { return Err(EsError::unsupported("[track_scores] in [inner_hits] that aren't sorted by score")) }
-        Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, show: Show { source, fetch, version: yes("version")?, seq: false, highlight: None } })
+        Ok(Inner { name, path: path.into(), test, names, count: m.count_slot(path).map(str::to_string), from, size, sort, track_scores, show: Show { source, fetch, version: yes("version")?, seq: false, highlight } })
     }
 
     /// The best objects of a record.
@@ -67,7 +67,10 @@ pub(super) fn show_objects(index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Sear
     let mut scripts = Working::new(&show.fetch.scripts, index, m, searcher, Some(path));
     let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
     let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
-    numbers.iter().map(|n| {
+    let places = vec![at; numbers.len()];
+    let found = show.highlight.as_ref().map(|h| h.on_objects(searcher, &places, numbers, m.count_slot(path))).transpose()?;
+    let made = Making::new(index, m, searcher);
+    numbers.iter().enumerate().map(|(i, n)| {
         let whole = alone(path, objects.get(*n as usize));
         // (An object that has nothing left is gone, and then the others aren't in its place.)
         let alone = if own_source.is_none() { whole.clone() } else if kept.len() == objects.len() { alone(path, kept.get(*n as usize)) } else if kept.is_empty() { json!({}) } else { return Err(EsError::unsupported(format!("[inner_hits] of [{path}] when [_source] leaves out all that's in some of its objects"))) };
@@ -75,6 +78,7 @@ pub(super) fn show_objects(index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Sear
         if show.version { hit["_version"] = json!(version) }
         show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[], made: None }, &whole, &alone, Some(path), &mut hit)?;
         scripts.add(at, *n as i64, &mut hit)?;
+        if let Some(f) = &found && let Some(h) = f.of(i, m, &index.name, &whole, &alone, &made)? { hit["highlight"] = h }
         // Whatever the request says, only an index that keeps them in its records shows vectors here.
         let mut alone = alone;
         if m.hides_vectors() { each_vector(m, &mut alone, "", &mut |_, _| None) }

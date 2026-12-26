@@ -28,7 +28,7 @@ pub const INDEX: &str = "_index";
 /// Names that Elasticsearch keeps for itself.
 pub const METADATA: [&str; 11] = [ID, SOURCE, VERSION, SEQ, ROUTING, IGNORED, FIELDS, INDEX, "_doc_count", "_tier", "_nested_path"];
 /// What `meta.json` and the schema look like. Indexes with an earlier number are rebuilt when they're opened.
-pub const FORMAT: u64 = 3;
+pub const FORMAT: u64 = 4;
 /// The same limit as Elasticsearch, against records that use data as field names.
 const MAX_KEYWORD_BYTES: usize = 32_766;
 
@@ -576,7 +576,9 @@ impl Mapping {
         };
         for kind in Kind::ALL.iter().map(|k| k.prefix()).chain([LENGTHS]) { m.pool.entry(kind).or_insert(0); }
         let full = m.merge(&meta["mappings"])?;
-        Ok((m, full || format < FORMAT))
+        // The fourth has the texts of nested objects apart.
+        let old = format < 3 || format < 4 && m.fields.values().any(|f| f.nested.is_some() && f.kind() == Kind::Text);
+        Ok((m, full || old))
     }
     pub fn save(&self) -> Value {
         json!({"format": FORMAT, "settings": self.settings, "mappings": self.json, "slots": self.slots, "pool": self.pool.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<Map<_, _>>()})
@@ -612,10 +614,10 @@ impl Mapping {
                 slots.entry(name).or_insert_with(|| format!("{kind}{n}")).clone()
             };
             if def.slot.is_some() { def.slot = Some(slot(def.path.clone(), def.kind().prefix())) }
-            if let (Type::Text { analyzer, .. }, Some(_)) = (&def.ty, &def.slot) && self.analyzers.get(analyzer)?.stacks() { def.lengths = Some(slot(lengths_of(&def.path), LENGTHS)) }
+            if let (Type::Text { analyzer, .. }, Some(_)) = (&def.ty, &def.slot) && def.nested.is_none() && self.analyzers.get(analyzer)?.stacks() { def.lengths = Some(slot(lengths_of(&def.path), LENGTHS)) }
             if let (Type::Text { .. }, Some(_), Some(_)) = (&def.ty, &def.slot, &def.words) { def.words = Some(slot(words_of(&def.path), 'k')) }
             if let (Type::Flattened { .. }, Some(_)) = (&def.ty, &def.slot) { def.keyed = Some(slot(keys_of(&def.path), 'k')) }
-            if def.slot.is_some() { def.sides = match &def.ty { Type::Range(Span::Ip) => vec!['k'], Type::Range(_) => vec!['i'], Type::Shape { .. } => vec!['i', 'i'], Type::Vector(s) if s.has_decimals() => vec!['v'], _ => vec![] }.into_iter().enumerate().map(|(n, kind)| slot(side_of(&def.path, n), kind)).collect() }
+            if def.slot.is_some() { def.sides = match &def.ty { Type::Text { .. } if def.nested.is_some() => vec!['i'], Type::Range(Span::Ip) => vec!['k'], Type::Range(_) => vec!['i'], Type::Shape { .. } => vec!['i', 'i'], Type::Vector(s) if s.has_decimals() => vec!['v'], _ => vec![] }.into_iter().enumerate().map(|(n, kind)| slot(side_of(&def.path, n), kind)).collect() }
             if let Some(nested) = &def.nested { slot(objects_of(&def.path), 'i'); slot(count_of(nested), 'i'); }
         }
         for (alias, to) in &found.aliases {

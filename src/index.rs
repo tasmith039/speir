@@ -250,9 +250,13 @@ impl Index {
     /// How many objects in a segment have a value in a field, and how many different ones they have together. A segment
     /// never changes, so it's counted once.
     pub fn objects(&self, searcher: &Searcher, reader: &SegmentReader, slot: &str, objects: &str) -> Res<(u64, u64)> {
+        self.once(searcher, reader, slot, || crate::nested::counts(reader, slot, objects))
+    }
+    /// The same for something else about a slot that has two numbers.
+    pub fn once(&self, searcher: &Searcher, reader: &SegmentReader, slot: &str, count: impl FnOnce() -> tantivy::Result<(u64, u64)>) -> Res<(u64, u64)> {
         let key = (reader.segment_id(), slot.to_string());
         if let Some(n) = self.objects.lock().unwrap_or_else(|e| e.into_inner()).get(&key) { return Ok(*n) }
-        let n = crate::nested::counts(reader, slot, objects)?;
+        let n = count()?;
         let mut all = self.objects.lock().unwrap_or_else(|e| e.into_inner());
         all.retain(|(id, _), _| searcher.segment_readers().iter().any(|r| r.segment_id() == *id));
         all.insert(key, n);
