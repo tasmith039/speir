@@ -7,6 +7,7 @@ use crate::analysis::{Analyzers, Lengths};
 use crate::dates::{self, Format};
 use crate::error::{EsError, Res};
 use crate::ranges::Span;
+use crate::search::SourceFilter;
 use crate::runtime::{self, Made};
 use crate::vectors::{self, Space};
 use serde_json::{Map, Value, json};
@@ -49,7 +50,8 @@ const RARE: [char; 4] = [LENGTHS, 'g', 'v', 's'];
 pub enum Precision { Double, Single, Half, Scaled(f64) }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
-    Text { analyzer: String, search_analyzer: String, gap: usize },
+    /// `plain` is a `match_only_text`: the same here, but every match scores 1.
+    Text { analyzer: String, search_analyzer: String, gap: usize, plain: bool },
     /// `wildcard` is the type with that name: the same here, but matches always score 1.
     Keyword { ignore_above: usize, normalizer: Option<String>, wildcard: bool },
     Int { name: &'static str, min: i64, max: i64 },
@@ -95,6 +97,10 @@ pub struct FieldDef {
     pub slot: Option<String>,
     /// For a text that can have several words in one place, the slot with its length.
     pub lengths: Option<String>,
+    /// For a text with [fielddata], the slot with its different words.
+    words: Option<String>,
+    /// For a `token_count`, the analyzer whose words it counts, and whether those that it drops count too.
+    counts: Option<(String, bool)>,
     /// For a `flattened` field, the slot with `key\0value`. For one key of it, which key.
     keyed: Option<String>,
     /// The slot with the other end of a range, or those with the corners of a shape.
@@ -121,14 +127,15 @@ fn objects_of(path: &str) -> String { format!("_object:{path}") }
 fn count_of(nested: &str) -> String { format!("_objects:{nested}") }
 fn keys_of(path: &str) -> String { format!("_keys:{path}") }
 fn lengths_of(path: &str) -> String { format!("_lengths:{path}") }
+fn words_of(path: &str) -> String { format!("_words:{path}") }
 fn side_of(path: &str, n: usize) -> String { format!("_side{n}:{path}") }
 /// Stored with the names of a record's fields when it has this text field, but with no words in it, such as "".
 pub fn wordless(path: &str) -> String { format!("_wordless:{path}") }
-const OURS: [&str; 7] = ["_object:", "_objects:", "_keys:", "_lengths:", "_wordless:", "_side0:", "_side1:"];
+const OURS: [&str; 8] = ["_words:", "_object:", "_objects:", "_keys:", "_lengths:", "_wordless:", "_side0:", "_side1:"];
 
 impl FieldDef {
     fn new(path: &str, ty: Type) -> Self {
-        FieldDef { path: path.into(), ty, slot: None, lengths: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None, made: None }
+        FieldDef { path: path.into(), ty, slot: None, lengths: None, words: None, counts: None, keyed: None, sides: vec![], key: None, nested: None, indexed: true, doc_values: true, null_value: None, copy_to: vec![], ignore_malformed: false, coerce: true, stored: false, parent: None, made: None }
     }
     /// A runtime field.
     pub fn made(path: &str, ty: Type, made: Made) -> Self { FieldDef { made: Some(made.into()), indexed: false, ..Self::new(path, ty) } }
@@ -140,7 +147,7 @@ impl FieldDef {
     pub fn type_name(&self) -> &'static str {
         if self.key.is_some() { return "flattened" }
         match &self.ty {
-            Type::Text { .. } => "text", Type::Keyword { wildcard: true, .. } => "wildcard", Type::Keyword { .. } => "keyword", Type::Int { name, .. } => name, Type::Unsigned => "unsigned_long",
+            Type::Text { plain: true, .. } => "match_only_text", Type::Text { .. } => "text", Type::Keyword { wildcard: true, .. } => "wildcard", Type::Keyword { .. } => "keyword", Type::Int { name, .. } => name, Type::Unsigned => "unsigned_long",
             Type::Float(Precision::Double) => "double", Type::Float(Precision::Single) => "float", Type::Float(Precision::Half) => "half_float", Type::Float(Precision::Scaled(_)) => "scaled_float",
             Type::Bool => "boolean", Type::Ip => "ip", Type::Date(_) => "date", Type::DateNanos(_) => "date_nanos", Type::Flattened { .. } => "flattened", Type::Binary => "binary", Type::Completion { .. } => "completion", Type::Point { .. } => "geo_point", Type::Range(s) => s.name(), Type::Shape { .. } => "geo_shape",
             Type::Vector(_) => "dense_vector", Type::Feature { .. } => "rank_feature", Type::Features { sparse: true, .. } => "sparse_vector", Type::Features { .. } => "rank_features",
@@ -168,6 +175,8 @@ impl FieldDef {
         if self.kind() == Kind::Completion { return Err(EsError::bad(format!("Fielddata is not supported on field [{}] of type [completion]", self.path)).alone()) }
         if let Type::Vector(_) = self.ty { return Err(EsError::bad("String representation of doc values for vector fields is not supported").alone()) }
         if matches!(self.ty, Type::Feature { .. } | Type::Features { .. }) { return Err(EsError::bad(format!("[{}] fields do not support sorting, scripting or aggregating", self.type_name())).alone()) }
+        if let Type::Text { plain: true, .. } = self.ty { return Err(EsError::bad("match_only_text fields do not support sorting and aggregations").alone()) }
+        if self.ty == Type::Binary && self.doc_values { return Err(EsError::unsupported(format!("sorting, aggregating or scripts on [{}] of type [binary]", self.path)).alone()) }
         if self.kind() == Kind::Text {
             return Err(EsError::bad(format!("Fielddata is disabled on [{}] in [_all]. Text fields are not optimised for operations that require per-document field data like aggregations and sorting, so these operations are disabled by default. Please use a keyword field instead.", self.path)).alone());
         }
@@ -176,16 +185,21 @@ impl FieldDef {
     /// The same field without the limits on what records may hold: a query can ask for anything.
     pub fn asked(&self) -> FieldDef {
         let mut f = self.clone();
-        f.coerce = true;
+        (f.coerce, f.counts) = (true, None);
         match &mut f.ty { Type::Keyword { ignore_above, .. } | Type::Flattened { ignore_above, .. } => *ignore_above = usize::MAX, Type::Int { min, max, .. } => (*min, *max) = (i64::MIN, i64::MAX), _ => {} }
         f
     }
     /// The same field with another type.
     pub fn with(&self, ty: Type) -> FieldDef { FieldDef { ty, ignore_malformed: false, ..self.clone() } }
+    /// The slot with the different words of a text.
+    pub fn words_slot(&self) -> Option<&str> { self.words.as_deref() }
+    pub fn analyzer(&self) -> &str { if let Type::Text { analyzer, .. } = &self.ty { analyzer } else { "keyword" } }
     /// Whether matches score 1 however rare they are.
-    pub fn unranked(&self) -> bool { !self.indexed || matches!(self.ty, Type::Keyword { wildcard: true, .. } | Type::Ip) }
+    pub fn unranked(&self) -> bool { !self.indexed || matches!(self.ty, Type::Keyword { wildcard: true, .. } | Type::Ip | Type::Text { plain: true, .. }) }
+    /// Whether it has text of which only is known which words are in it.
+    pub fn is_plain(&self) -> bool { matches!(self.ty, Type::Text { plain: true, .. }) }
     /// What stands for a value in a record: itself, or the [null_value] when it's null or, for a number, empty text.
-    pub fn or_null<'a>(&'a self, v: &'a Value) -> Option<&'a Value> { if v.is_null() || v == "" && self.coerce && matches!(self.ty, Type::Int { .. } | Type::Unsigned | Type::Float(_)) { self.null_value.as_ref() } else { Some(v) } }
+    pub fn or_null<'a>(&'a self, v: &'a Value) -> Option<&'a Value> { if v.is_null() || v == "" && self.coerce && self.counts.is_none() && matches!(self.ty, Type::Int { .. } | Type::Unsigned | Type::Float(_)) { self.null_value.as_ref() } else { Some(v) } }
     /// Whether it has places, ranges or shapes, which only a few kinds of queries and aggregations can do something with.
     pub fn is_special(&self) -> bool { matches!(self.ty, Type::Point { .. } | Type::Range(_) | Type::Shape { .. }) || self.is_weighed() }
     /// Whether it has vectors or weights.
@@ -218,6 +232,8 @@ pub struct Mapping {
     slots: BTreeMap<String, String>,
     pool: BTreeMap<char, usize>,
     pub analyzers: Analyzers,
+    /// What records keep of what was sent, if that isn't all of it.
+    keeps: Option<Arc<SourceFilter>>,
 }
 
 /// A `dynamic_templates` entry: how to map new fields that look like this.
@@ -302,8 +318,12 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("store", "sparse_vector") => flag(v, key).map(|_| None),
         ("index_options", "sparse_vector") => if v.is_null() { Ok(None) } else { crate::features::Pruning::shown(v).map_err(|why| EsError::mapping(format!("Failed to parse mapping: {why}"))) },
         _ if weights => Err(EsError::mapping(format!("unknown parameter [{key}] on mapper [{path}] of type [{ty}]"))),
+        (_, "match_only_text") => Err(EsError::mapping(format!("Speir doesn't support parameter [{key}] on [{ty}] field [{path}]"))),
+        ("analyzer", "token_count") if v.is_string() => Ok(Some(v.clone())),
+        ("enable_position_increments", "token_count") => unless(true),
+        ("null_value", "token_count") => Err(EsError::mapping(format!("Speir doesn't support parameter [{key}] on [{ty}] field [{path}]"))),
         ("index", _) if !["binary", "wildcard", "alias"].contains(&ty) => unless(true),
-        ("doc_values", "binary") => only(false),
+        ("doc_values", "binary") => unless(false),
         ("doc_values", _) if !["text", "wildcard", "alias"].contains(&ty) => unless(true),
         ("store", _) if !["wildcard", "alias", "flattened"].contains(&ty) => unless(false),
         ("null_value", "geo_point") => {
@@ -333,7 +353,7 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
         ("search_quote_analyzer", "text") if v.is_string() => Ok(Some(v.clone())),
         ("position_increment_gap", "text") => count(Some(100)),
         ("term_vector", "text") => one_of(&["no", "yes", "with_positions", "with_offsets", "with_positions_offsets", "with_positions_payloads", "with_positions_offsets_payloads"], "no"),
-        ("fielddata", "text") => only(false),
+        ("fielddata", "text") => unless(false),
         ("format", "date" | "date_nanos" | "date_range") if v.is_string() => Ok((v != "strict_date_optional_time||epoch_millis").then_some(v.clone())),
         ("locale", "date" | "date_nanos" | "date_range") => one_of(&["", "ROOT", "en", "en_US"], "ROOT"),
         ("scaling_factor", "scaled_float") => v.as_f64().or_else(|| v.as_str()?.parse().ok()).filter(|f| *f > 0.0 && f.is_finite()).map(|f| Some(json!(f))).ok_or_else(|| EsError::mapping("[scaling_factor] must be a positive number, got [".to_string() + &v.to_string() + "]")),
@@ -342,21 +362,23 @@ fn param(path: &str, ty: &str, key: &str, v: &Value) -> Res<Option<Value>> {
 }
 
 /// Parameters of a field that a later mapping may change.
-const CHANGEABLE: [&str; 10] = ["max_input_length", "ignore_above", "copy_to", "ignore_malformed", "coerce", "search_analyzer", "eager_global_ordinals", "meta", "fields", "path"];
+const CHANGEABLE: [&str; 11] = ["fielddata", "max_input_length", "ignore_above", "copy_to", "ignore_malformed", "coerce", "search_analyzer", "eager_global_ordinals", "meta", "fields", "path"];
 fn can_become(key: &str, old: &Value, new: &Value) -> bool {
     CHANGEABLE.contains(&key) || match (old["type"].as_str(), key) { (Some("sparse_vector"), "index_options") => true, (Some("dense_vector"), "index_options") => vectors::may_become(&old[key], &new[key]), (Some("dense_vector"), "dims") => old.get(key).is_none(), _ => false }
 }
-const TYPES: &str = "text, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, integer_range, long_range, float_range, double_range, date_range, ip_range, geo_point, geo_shape, dense_vector, sparse_vector, rank_feature, rank_features, binary, completion, alias, object and nested";
+const TYPES: &str = "text, match_only_text, token_count, keyword, wildcard, flattened, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, integer_range, long_range, float_range, double_range, date_range, ip_range, geo_point, geo_shape, dense_vector, sparse_vector, rank_feature, rank_features, binary, completion, alias, object and nested";
 
 /// A field's definition, in the form Elasticsearch shows it.
 fn canonical_field(path: &str, def: &Map<String, Value>, sub: bool) -> Res<Value> {
     let ty = def.get("type").and_then(Value::as_str).ok_or_else(|| EsError::mapping(format!("The mapper type declared on field [{path}] is missing: No type specified for field [{path}]")))?;
-    if !is_number(ty) && !["text", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "ip", "binary", "completion", "alias", "geo_point", "geo_shape", "dense_vector", "sparse_vector", "rank_feature", "rank_features"].contains(&ty) && Span::named(ty).is_none() { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
+    if !is_number(ty) && !["text", "match_only_text", "token_count", "keyword", "wildcard", "flattened", "boolean", "date", "date_nanos", "ip", "binary", "completion", "alias", "geo_point", "geo_shape", "dense_vector", "sparse_vector", "rank_feature", "rank_features"].contains(&ty) && Span::named(ty).is_none() { return Err(EsError::mapping(format!("Speir doesn't support field type [{ty}], used by [{path}]; it has {TYPES}"))) }
     let mut out = Map::new();
     for (k, v) in def {
         if sub && k == "copy_to" { return Err(EsError::mapping(format!("[copy_to] may not be used to copy from a multi-field: [{path}]"))) }
         if sub && k == "fields" { return Err(EsError::mapping(format!("[fields] can't be nested in [{path}]"))) }
         if ty == "dense_vector" && !["meta", "copy_to", "fields"].contains(&k.as_str()) { continue }
+        // How long it is makes no difference to one that can't be searched.
+        if ty == "keyword" && k == "norms" && flag(v, k)? && def.get("index").is_some_and(|i| i == false) { out.insert(k.clone(), json!(true)); continue }
         if let Some(mut v) = param(path, ty, k, v)? {
             if k == "fields" { for (name, def) in v.as_object_mut().unwrap() {
                 if name.is_empty() || name.contains('.') { return Err(EsError::mapping(format!("Field name [{name}] which is a multi field of [{path}] cannot contain '.'"))) }
@@ -435,7 +457,11 @@ fn canonical(path: &str, node: &Value) -> Res<Value> {
                 if let Some(k) = v.as_object().and_then(|o| o.keys().find(|k| *k != "required")) { return Err(EsError::mapping(format!("Speir doesn't support [{k}] in [_routing]"))) }
                 if v.get("required").map_or(Ok(false), |r| flag(r, "required"))? { out.insert(k.clone(), json!({"required": true})); }
             }
-            "_source" if root && v.as_object().is_some_and(|o| o.iter().all(|(k, v)| k == "enabled" && flag(v, k).is_ok_and(|v| v) || k == "mode" && v == "stored")) => {}
+            "_source" if root && v.as_object().is_some_and(|o| o.iter().all(|(k, v)| ["enabled", "includes", "excludes"].contains(&k.as_str()) || k == "mode" && v == "stored")) => {
+                let mut kept = Map::new();
+                if v.get("enabled").map_or(Ok(true), |e| flag(e, "enabled"))? { for k in ["includes", "excludes"] { if let Some(l) = v.get(k) { let l = strings(l, k)?; if !l.is_empty() { kept.insert(k.into(), json!(l)); } } } } else { kept.insert("enabled".into(), json!(false)); }
+                if !kept.is_empty() { out.insert(k.clone(), json!(kept)); }
+            }
             _ => return Err(EsError::mapping(format!("Speir doesn't support [{k}] in the mapping{}", if root { String::new() } else { format!(" of [{path}]") }))),
         }
     }
@@ -478,6 +504,12 @@ fn merge_json(into: &mut Value, add: &Value, path: &str) -> Res<()> {
 /// Merge everything an object's mapping has, not only its fields.
 fn merge_object(old: &mut Value, add: &Value, path: &str) -> Res<()> {
     for (k, v) in add.as_object().into_iter().flatten() {
+        // An index that has no mapping at all yet can still get one that keeps less.
+        if k == "_source" && path.is_empty() && old.as_object().is_some_and(|o| !o.is_empty()) && old.get(k) != Some(v) {
+            let shown = |of: Option<&Value>, k: &str| of.and_then(|o| o.get(k)).cloned().unwrap_or(json!(k == "enabled")).as_array().map_or_else(|| of.and_then(|o| o.get(k)).map_or(if k == "enabled" { "true".into() } else { "[]".to_string() }, Value::to_string), |a| format!("[{}]", a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+            let differ: String = ["enabled", "includes", "excludes"].iter().filter(|k| old["_source"].get(**k) != v.get(**k)).map(|k| format!("\n\tCannot update parameter [{k}] from [{}] to [{}]", shown(old.get("_source"), k), shown(Some(v), k))).collect();
+            return Err(EsError::bad(format!("Mapper for [_source] conflicts with existing mapper:{differ}")))
+        }
         if k == "runtime" && path.is_empty() { put_runtime(old, v) } else if k == "properties" {
             if old.get(k).is_none() { old[k] = json!({}) }
             merge_json(&mut old[k], v, path)?;
@@ -522,7 +554,7 @@ static META_FIELDS: LazyLock<[Arc<FieldDef>; 2]> = LazyLock::new(|| [IGNORED, RO
 impl Mapping {
     pub fn create(mappings: Option<&Value>, settings: Option<&Value>) -> Res<Self> {
         let settings = normalise_settings(settings)?;
-        let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(&settings)?, settings, fields: BTreeMap::new(), made: BTreeMap::new(), plain: None, aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new() };
+        let mut m = Mapping { json: json!({}), analyzers: Analyzers::from_settings(&settings)?, settings, fields: BTreeMap::new(), made: BTreeMap::new(), plain: None, aliases: BTreeMap::new(), templates: Default::default(), slots: BTreeMap::new(), pool: BTreeMap::new(), keeps: None };
         m.merge(mappings.filter(|v| !v.is_null()).unwrap_or(&json!({})))?;
         // Spare slots for fields that turn up later.
         for (kind, spare) in Kind::ALL.iter().zip([12, 20, 12, 8, 0, 0, 0, 0]) {
@@ -540,7 +572,7 @@ impl Mapping {
         let mut m = Mapping {
             json: json!({}), analyzers: Analyzers::from_settings(&meta["settings"])?, settings: meta["settings"].clone(), fields: BTreeMap::new(), made: BTreeMap::new(), plain: None, aliases: BTreeMap::new(), templates: Default::default(),
             slots: map("slots").into_iter().map(|(k, v)| (k, v.as_str().unwrap_or_default().to_string())).collect(),
-            pool: map("pool").into_iter().map(|(k, v)| (k.chars().next().unwrap_or('?'), v.as_u64().unwrap_or(0) as usize)).collect(),
+            pool: map("pool").into_iter().map(|(k, v)| (k.chars().next().unwrap_or('?'), v.as_u64().unwrap_or(0) as usize)).collect(), keeps: None,
         };
         for kind in Kind::ALL.iter().map(|k| k.prefix()).chain([LENGTHS]) { m.pool.entry(kind).or_insert(0); }
         let full = m.merge(&meta["mappings"])?;
@@ -581,6 +613,7 @@ impl Mapping {
             };
             if def.slot.is_some() { def.slot = Some(slot(def.path.clone(), def.kind().prefix())) }
             if let (Type::Text { analyzer, .. }, Some(_)) = (&def.ty, &def.slot) && self.analyzers.get(analyzer)?.stacks() { def.lengths = Some(slot(lengths_of(&def.path), LENGTHS)) }
+            if let (Type::Text { .. }, Some(_), Some(_)) = (&def.ty, &def.slot, &def.words) { def.words = Some(slot(words_of(&def.path), 'k')) }
             if let (Type::Flattened { .. }, Some(_)) = (&def.ty, &def.slot) { def.keyed = Some(slot(keys_of(&def.path), 'k')) }
             if def.slot.is_some() { def.sides = match &def.ty { Type::Range(Span::Ip) => vec!['k'], Type::Range(_) => vec!['i'], Type::Shape { .. } => vec!['i', 'i'], Type::Vector(s) if s.has_decimals() => vec!['v'], _ => vec![] }.into_iter().enumerate().map(|(n, kind)| slot(side_of(&def.path, n), kind)).collect() }
             if let Some(nested) = &def.nested { slot(objects_of(&def.path), 'i'); slot(count_of(nested), 'i'); }
@@ -601,6 +634,9 @@ impl Mapping {
             return Err(EsError::bad(format!("Limit of total fields [{most}] has been exceeded while adding new fields; set \"dynamic\": false on objects whose keys are data, or map them as [flattened]")));
         }
         let templates = merged["dynamic_templates"].as_array().into_iter().flatten().map(Template::parse).collect::<Res<_>>()?;
+        // The words of the records that are there already have to be put there first.
+        let filled = found.fields.values().all(|f| f.words.is_none() || self.fields.get(&f.path).is_none_or(|old| old.words.is_some()));
+        self.keeps = match merged.get("_source") { None => None, Some(s) if s["enabled"] == false => Some(Arc::new(SourceFilter::parse(Some(&json!(false)))?)), Some(s) => Some(Arc::new(SourceFilter::parse(Some(s))?)) };
         (self.json, self.slots, self.aliases, self.templates, self.made) = (merged, slots, found.aliases, Arc::new(templates), made);
         self.fields = found.fields.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
         let full = self.pool.iter().any(|(kind, room)| self.used(*kind) > *room);
@@ -608,7 +644,7 @@ impl Mapping {
             let counts: Vec<_> = self.pool.iter().map(|(kind, room)| (*kind, if RARE.contains(kind) { self.used(*kind) } else { (room * 2).max(self.used(*kind) + 8) })).collect();
             self.pool.extend(counts);
         }
-        Ok(full)
+        Ok(full || !filled)
     }
 
     /// Every field in a mapping, with its multi-fields.
@@ -639,7 +675,7 @@ impl Mapping {
         let name = def["type"].as_str().unwrap_or_default();
         let ignore_above = def["ignore_above"].as_u64().map_or_else(|| self.limit("mapping.ignore_above"), |n| n as usize);
         let ty = match name {
-            "text" => {
+            "text" | "match_only_text" => {
                 let given = def["analyzer"].as_str().filter(|a| *a != "default");
                 let analyzer = given.unwrap_or(self.analyzers.usual()).to_string();
                 let search_analyzer = def["search_analyzer"].as_str().unwrap_or(if given.is_none() { self.analyzers.usual_search() } else { &analyzer }).to_string();
@@ -647,8 +683,9 @@ impl Mapping {
                 let own = self.analyzers.for_storing(&analyzer)?.gap();
                 let gap = def["position_increment_gap"].as_u64().map_or(own.unwrap_or(100), |n| n as usize);
                 if gap >= 1_000_000 { return Err(EsError::mapping(format!("[position_increment_gap] on [{path}] is too large"))) }
-                Type::Text { analyzer, search_analyzer, gap }
+                Type::Text { analyzer, search_analyzer, gap, plain: name == "match_only_text" }
             }
+            "token_count" => { self.analyzers.for_storing(def["analyzer"].as_str().ok_or_else(|| EsError::mapping(format!("Failed to parse mapping: Analyzer must be set for field [{path}] but wasn't.")))?)?; Type::Int { name: "token_count", min: i64::from(i32::MIN), max: i64::from(i32::MAX) } }
             "keyword" | "wildcard" => {
                 let normalizer = def["normalizer"].as_str().map(str::to_string);
                 if let Some(n) = &normalizer && !self.analyzers.has_normalizer(n) { return Err(EsError::mapping(format!("Failed to parse mapping: normalizer [{n}] not found for field [{path}]"))) }
@@ -689,6 +726,9 @@ impl Mapping {
         f.copy_to = def["copy_to"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         if is_number(name) || ["boolean", "date", "date_nanos", "ip", "geo_point", "geo_shape"].contains(&name) || matches!(f.ty, Type::Range(_)) { (f.ignore_malformed, f.coerce) = (by_default("ignore_malformed", false), by_default("coerce", true)) }
         f.null_value = def.get("null_value").cloned();
+        if name == "binary" { f.doc_values = def["doc_values"] == true }
+        if name == "token_count" { f.counts = def["analyzer"].as_str().map(|a| (a.into(), yes("enable_position_increments"))) }
+        if def["fielddata"] == true { if nested.is_some() { return Err(EsError::mapping(format!("Speir doesn't support [fielddata: true] on [{path}], in a nested field"))) } f.words = Some(String::new()) }
         if let Some(v) = &f.null_value { if f.ty == Type::Ip { crate::ip::parse(&plain_text(v).unwrap_or_default()).map(|_| None) } else { self.convert(&FieldDef { ignore_malformed: false, ..f.clone() }, v) }.map_err(|e| EsError::mapping(format!("Error parsing [null_value] on field [{path}]: {}", e.reason)))?; }
         f.slot = (f.indexed || f.doc_values && !matches!(f.ty, Type::Text { .. })).then(String::new).filter(|_| f.ty != Type::Binary);
         Ok(f)
@@ -755,6 +795,16 @@ impl Mapping {
             Some(Arc::new(FieldDef { path: path.into(), ty: Type::Keyword { ignore_above: usize::MAX, normalizer: None, wildcard: false }, slot: f.keyed.clone(), key: Some(key.into()), parent: Some(f.path.clone()), ..(**f).clone() }))
         })
     }
+    /// The same, for those who want its values. For a text with [fielddata], those are its words.
+    pub fn valued(&self, path: &str) -> Option<Arc<FieldDef>> {
+        let f = self.field(path)?;
+        Some(if let Some(words) = &f.words { Arc::new(FieldDef { ty: Type::Keyword { ignore_above: usize::MAX, normalizer: None, wildcard: false }, slot: Some(words.clone()), words: None, ..(*f).clone() }) } else { f })
+    }
+    /// What a record has of what was sent. `None` when it keeps nothing.
+    pub fn kept(&self, source: &Value) -> Option<Value> { match &self.keeps { None => Some(source.clone()), Some(f) => f.apply(source.clone()) } }
+    /// Whether that's all of it.
+    pub fn keeps_all(&self) -> bool { self.keeps.is_none() }
+    pub fn keeps_none(&self) -> bool { self.keeps.as_ref().is_some_and(|k| k.off) }
     /// How a field is defined in the mapping.
     pub fn definition(&self, path: &str) -> &Value {
         let at = |p: &str| p.split('.').fold(&self.json, |node, part| &node["properties"][part]);
@@ -949,6 +999,14 @@ pub fn plain_text(v: &Value) -> Option<String> { match v { Value::String(s) => S
 fn convert(analyzers: &Analyzers, def: &FieldDef, v: &Value) -> Res<Option<Typed>> {
     let bad = |why: &str| EsError::doc(format!("failed to parse field [{}] of type [{}]: {why} {v}", def.path, def.type_name()));
     let as_text = || plain_text(v).ok_or_else(|| bad("not a value:"));
+    if let Some((a, dropped)) = &def.counts {
+        let (analyzer, s) = (analyzers.get(a)?, as_text()?);
+        let words = analyzer.words(&s);
+        let mut places: Vec<i32> = words.list.iter().map(|w| w.place).collect();
+        places.sort_unstable();
+        places.dedup();
+        return Ok(Some(Typed::Int(if *dropped { i64::from(words.next) } else { places.len() as i64 })))
+    }
     if !def.coerce && v.is_string() && matches!(def.ty, Type::Int { .. } | Type::Unsigned | Type::Float(_)) { return Err(bad("text passed as a number:")) }
     let as_number = || match v { Value::Number(n) => n.as_f64(), Value::String(s) => s.trim().parse::<f64>().ok(), _ => None }.filter(|n| n.is_finite()).ok_or_else(|| bad("not a number:"));
     let date = |formats: &[Format]| plain_text(v).filter(|_| !v.is_boolean()).and_then(|s| dates::parse(&s, formats)).ok_or_else(|| bad("not a date in its format:"));

@@ -459,7 +459,7 @@ impl Text {
 
 impl Ready<'_> {
     /// The highlights of record number `i`.
-    pub fn of(&self, i: usize, m: &Mapping, index: &str, source: &Value, made: &Making) -> Res<Option<Value>> {
+    pub fn of(&self, i: usize, m: &Mapping, index: &str, whole: &Value, source: &Value, made: &Making) -> Res<Option<Value>> {
         let mut out = Map::new();
         for a in self.asked {
             let mut leaves = vec![];
@@ -472,7 +472,7 @@ impl Ready<'_> {
                 let mine: Vec<&(&Leaf, bool)> = leaves.iter().filter(|(l, _)| words && (!a.how.same_field || l.field == f.path)).collect();
                 let any = !mine.is_empty();
                 if !any && a.how.no_match == 0 { continue }
-                let values = if f.made.is_some() { crate::fields::made_text(&f, made, self.at[i])? } else { m.texts(&f, source)? };
+                let values = if f.made.is_some() { crate::fields::made_text(&f, made, self.at[i])? } else { m.texts(&f, if f.stored { whole } else { source })? };
                 if values.is_empty() { continue }
                 let limit = a.how.limit.map(|l| if l == usize::MAX { m.limit("highlight.max_analyzed_offset") } else { l });
                 let mut t = Text::read(m, &f, &values, limit.unwrap_or(usize::MAX))?;

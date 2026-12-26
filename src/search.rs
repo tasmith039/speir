@@ -213,7 +213,7 @@ fn sort_fields(v: Option<&Value>, ctx: &Ctx, within: Option<&str>) -> Res<Vec<So
         // Every record of an index has the same one, so it's like a field that no record has.
         if name == mapping::INDEX { out.push(SortField { by: By::Nothing, desc, missing: Miss::Word(index.into()), pick, out: Out::Text, nested: None }); continue }
         if name == mapping::ID { return Err(EsError::bad("Fielddata access on the _id field is disallowed")) }
-        let field = if name == mapping::SEQ { None } else { m.field(name) };
+        let field = if name == mapping::SEQ { None } else { m.valued(name) };
         let nested = whose(opts.get("nested"), field.as_deref(), name, ctx, within)?;
         if nested.is_some() && pick == Pick::Median { return Err(EsError::unsupported("[mode: median] in [sort] together with [nested]")) }
         let (by, ty) = match &field {
@@ -613,6 +613,8 @@ impl Show {
     fn hit(&self, index: &Index, m: &Mapping, searcher: &Searcher, at: DocAddress, found: Option<(&Ready, usize)>, made: &Making) -> Res<Value> {
         let vectors = !self.source.off && !self.source.hides(m);
         let (id, source) = index.source(m, searcher, at, &|f| vectors || self.fetch.reads(m, f))?;
+        let own = (!m.keeps_all()).then(|| m.kept(&source).unwrap_or(json!({})));
+        let kept = own.as_ref().unwrap_or(&source);
         let ff = searcher.segment_reader(at.segment_ord).fast_fields();
         let number = |c: &str| -> Res<u64> { Ok(ff.u64(c)?.first(at.doc_id).unwrap_or(0)) };
         let (routing, ignored) = (words(searcher, mapping::ROUTING, at)?.pop(), words(searcher, mapping::IGNORED, at)?);
@@ -625,9 +627,10 @@ impl Show {
         let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
         if self.version { hit["_version"] = json!(version) }
         if self.seq { hit["_seq_no"] = json!(seq); hit["_primary_term"] = json!(1) }
-        self.fetch.add(m, &About { index: &index.name, id: &id, version, seq, routing: routing.as_deref(), ignored: &ignored, made: Some((made, at)) }, &source, None, &mut hit)?;
-        if let Some((f, i)) = found && let Some(h) = f.of(i, m, &index.name, &source, made)? { hit["highlight"] = h }
-        if let Some(s) = self.source.show(source, m, &|f| self.fetch.fetches(m, f)) { hit["_source"] = s }
+        self.fetch.add(m, &About { index: &index.name, id: &id, version, seq, routing: routing.as_deref(), ignored: &ignored, made: Some((made, at)) }, &source, kept, None, &mut hit)?;
+        if let Some((f, i)) = found && let Some(h) = f.of(i, m, &index.name, &source, kept, made)? { hit["highlight"] = h }
+        if m.keeps_none() { return Ok(hit) }
+        if let Some(s) = self.source.show(own.unwrap_or(source), m, &|f| self.fetch.fetches(m, f)) { hit["_source"] = s }
         Ok(hit)
     }
 }
@@ -1322,7 +1325,11 @@ pub fn record(index: &Arc<Index>, id: &str, routing: Option<&str>, only: Option<
     index.refresh_record(id)?;
     let at = Frozen::new(index.clone(), Some(only.clone()), None)?;
     let mut found = run(&[at], &json!({"query": {"ids": {"values": [id]}}, "_source": {"exclude_vectors": false}, "size": 1, "version": true, "seq_no_primary_term": true}), &mut Page::default())?;
-    Ok(found["hits"]["hits"].as_array_mut().and_then(|h| h.pop()).map(|mut h| Found { version: h["_version"].as_u64().unwrap_or(1), seq: h["_seq_no"].as_u64().unwrap_or(0), routing: h["_routing"].as_str().map(str::to_string), source: h["_source"].take() }))
+    let found = found["hits"]["hits"].as_array_mut().and_then(|h| h.pop()).map(|mut h| Found { whole: None, version: h["_version"].as_u64().unwrap_or(1), seq: h["_seq_no"].as_u64().unwrap_or(0), routing: h["_routing"].as_str().map(str::to_string), source: h["_source"].take() });
+    if index.mapping().keeps_all() { return Ok(found) }
+    // The rest of it, unless it changed since.
+    let whole = index.get(id)?.filter(|w| found.as_ref().is_some_and(|f| f.seq == w.seq)).and_then(|w| w.whole);
+    Ok(found.map(|f| Found { whole, ..f }))
 }
 
 /// How many records match, with how many indexes were asked.

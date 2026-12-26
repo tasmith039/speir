@@ -150,7 +150,12 @@ pub struct Found {
     pub version: u64,
     pub seq: u64,
     pub routing: Option<String>,
+    /// What the index keeps of it, and all of it if that's something else.
     pub source: Value,
+    pub whole: Option<Value>,
+}
+impl Found {
+    fn new(m: &Mapping, version: u64, seq: u64, routing: Option<String>, source: Value) -> Self { if m.keeps_all() { Found { version, seq, routing, source, whole: None } } else { Found { version, seq, routing, source: m.kept(&source).unwrap_or(json!({})), whole: Some(source) } } }
 }
 
 /// The values of one of a record's keyword columns, in order.
@@ -272,10 +277,10 @@ impl Index {
     fn current(&self, state: &State, searcher: &Searcher, id: &str) -> Res<Option<Found>> {
         if let Some(p) = state.pending.get(id) {
             let Some(s) = &p.source else { return Ok(None) };
-            return Ok(Some(Found { version: p.version, seq: p.seq, routing: p.routing.clone(), source: { let mut v = crate::json::own(s.as_bytes()).map_err(EsError::internal)?; as_kept(&self.mapping(), &mut v); v } }));
+            return Ok(Some(Found::new(&self.mapping(), p.version, p.seq, p.routing.clone(), { let mut v = crate::json::own(s.as_bytes()).map_err(EsError::internal)?; as_kept(&self.mapping(), &mut v); v })));
         }
         let Some((addr, version, seq)) = self.lookup(searcher, id)? else { return Ok(None) };
-        Ok(Some(Found { version, seq, routing: words(searcher, mapping::ROUTING, addr)?.pop(), source: self.source(&self.mapping(), searcher, addr, &|_| true)?.1 }))
+        Ok(Some(Found::new(&self.mapping(), version, seq, words(searcher, mapping::ROUTING, addr)?.pop(), self.source(&self.mapping(), searcher, addr, &|_| true)?.1)))
     }
 
     /// (id, source) of a stored record, with the vectors of the fields that `vectors` is true for.
@@ -770,6 +775,7 @@ impl Write_<'_> {
         if current.is_none() && !as_upsert && body.get("upsert").is_none() { return Err(EsError::new(404, "document_missing_exception", format!("[{id}]: document missing"))) }
         self.check(id, &how, current.as_ref().map(|c| (c.version, c.seq)))?;
         let Some(cur) = current else { return Ok(Change::Put { source: if as_upsert { doc } else { &body["upsert"] }.clone(), routing: how.routing.map(str::to_string), seq: None }) };
+        self.has_source(id)?;
         let mut merged = cur.source.clone();
         merge_doc(&mut merged, doc);
         if merged == cur.source && body["detect_noop"] != false {
@@ -778,6 +784,7 @@ impl Write_<'_> {
         Ok(Change::Put { source: merged, routing: how.routing.map(str::to_string).or(cur.routing), seq: Some(cur.seq) })
     }
 
+    fn has_source(&self, id: &str) -> Res<()> { if self.index.mapping().keeps_none() { Err(EsError::new(400, "document_source_missing_exception", format!("[{id}]: document source missing")).of(&self.index.name)) } else { Ok(()) } }
     fn scripted(&self, id: &str, script: &Value, body: &Map<String, Value>, how: How) -> Res<Change> {
         let wrong = |why: String| EsError::new(400, "x_content_parse_exception", format!("[UpdateRequest] {why}"));
         let of = |k: &str, v: &Value| wrong(format!("{k} doesn't support values of type: {}", token(v)));
@@ -801,6 +808,7 @@ impl Write_<'_> {
             if r.op.as_deref() != Some("create") { return Ok(Change::Done(Written { id: id.into(), version: 0, seq: 0, result: "nothing" })) }
             return put(r.source)
         };
+        self.has_source(id)?;
         let routing = how.routing.map(str::to_string).or_else(|| cur.routing.clone());
         let r = run(Record { index: self.index.name.clone(), id: Some(id.into()), version: Some(cur.version as i64), routing: cur.routing.clone(), op: Some("index".into()), source: cur.source.clone() })?;
         Ok(match r.op.as_deref() {

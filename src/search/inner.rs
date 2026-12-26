@@ -60,20 +60,25 @@ impl Inner {
 pub(super) fn show_objects(index: &Arc<Index>, m: &Arc<Mapping>, searcher: &Searcher, at: DocAddress, path: &str, numbers: &[u64], show: &Show) -> Res<Vec<Value>> {
     let reader = searcher.segment_reader(at.segment_ord);
     let (own, source) = index.source(m, searcher, at, &|f| show.fetch.shows(m, f))?;
-    let mut objects = vec![];
+    let own_source = (!m.keeps_all()).then(|| m.kept(&source).unwrap_or(json!({})));
+    let (mut objects, mut kept) = (vec![], vec![]);
     objects_at(&source, path, &mut objects);
+    if let Some(s) = &own_source { objects_at(s, path, &mut kept) }
     let mut scripts = Working::new(&show.fetch.scripts, index, m, searcher, Some(path));
     let number = |name: &str| -> Res<u64> { Ok(reader.fast_fields().u64(name)?.first(at.doc_id).unwrap_or(0)) };
     let (version, seq) = (number(mapping::VERSION)?, number(mapping::SEQ)?);
     numbers.iter().map(|n| {
-        let alone = alone(path, objects.get(*n as usize));
+        let whole = alone(path, objects.get(*n as usize));
+        // (An object that has nothing left is gone, and then the others aren't in its place.)
+        let alone = if own_source.is_none() { whole.clone() } else if kept.len() == objects.len() { alone(path, kept.get(*n as usize)) } else if kept.is_empty() { json!({}) } else { return Err(EsError::unsupported(format!("[inner_hits] of [{path}] when [_source] leaves out all that's in some of its objects"))) };
         let mut hit = json!({"_index": index.name, "_id": own, "_nested": {"field": path, "offset": n}, "_score": null});
         if show.version { hit["_version"] = json!(version) }
-        show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[], made: None }, &alone, Some(path), &mut hit)?;
+        show.fetch.add(m, &About { index: &index.name, id: &own, version, seq, routing: None, ignored: &[], made: None }, &whole, &alone, Some(path), &mut hit)?;
         scripts.add(at, *n as i64, &mut hit)?;
         // Whatever the request says, only an index that keeps them in its records shows vectors here.
         let mut alone = alone;
         if m.hides_vectors() { each_vector(m, &mut alone, "", &mut |_, _| None) }
+        if m.keeps_none() { return Ok(hit) }
         if let Some(s) = show.source.apply(alone) { hit["_source"] = path.split('.').try_fold(&s, |v, part| v.get(part)).cloned().unwrap_or(json!({})) }
         Ok(hit)
     }).collect()

@@ -179,7 +179,7 @@ impl<'a> Agg<'a> {
         if n == mapping::INDEX && script.is_some() { return Err(EsError::unsupported(format!("[script] on [{n}]"))) }
         if mapping::METADATA.contains(&n) && ![mapping::IGNORED, mapping::ROUTING].contains(&n) { return Err(EsError::unsupported(format!("aggregating on [{n}]"))) }
         let own = if script.is_some() { None } else { ty.clone() };
-        let fields = self.over.each(|c| { let f = c.mapping.field(n); if let Some(f) = &f { if let Type::Vector(_) = f.ty && !WORDY.contains(&self.kind) { return Err(self.wrong(f)) } if f.made.is_none() { f.values()?; } if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| own.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
+        let fields = self.over.each(|c| { let f = c.mapping.valued(n); if let Some(f) = &f { if let Type::Vector(_) = f.ty && !WORDY.contains(&self.kind) { return Err(self.wrong(f)) } if f.made.is_none() { f.values()?; } if !self.fits(f) { return Err(self.wrong(f)) } } Ok(f.or_else(|| own.clone().map(|ty| Arc::new(FieldDef::unmapped(n, ty))))) })?;
         if let Some(s) = script { return self.scripted(body, s, missing, Some(fields), ty) }
         Ok(Wanted { body, fields, missing, words, worked: None })
     }

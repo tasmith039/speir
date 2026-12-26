@@ -362,6 +362,7 @@ impl Engine {
                     let more = reader.next(&job.from, if job.sorted { room } else { room.min(READ) })?;
                     if more.is_empty() { break }
                     room -= more.len();
+                    if let Some(h) = more.iter().find(|h| job.kind != Kind::Delete && h.get("_source").is_none()) { return Err(EsError::bad(format!("[{}][{}] didn't store _source", h["_index"].as_str().unwrap_or_default(), h["_id"].as_str().unwrap_or_default()))) }
                     for h in &more { bytes += size(&h["_source"]) }
                     hits.extend(more);
                     if bytes >= BATCH_BYTES { self.batch(who, job, task, n, std::mem::take(&mut hits), &mut script, &mut wrote, &mut failures)?; bytes = 0 }

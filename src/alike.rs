@@ -80,7 +80,7 @@ fn likes(ctx: &Ctx, v: Option<&Value>) -> Res<Vec<Like>> {
 fn names(v: Option<&Value>) -> Res<Vec<String>> {
     match v { None | Some(Value::Null) => Ok(vec![]), Some(Value::Array(a)) => a.iter().map(|v| text(v, "more_like_this")).collect(), Some(_) => Err(EsError::parse("[more_like_this] needs a list of [fields]")) }
 }
-fn has_words(f: &FieldDef) -> bool { f.key.is_none() && matches!(f.ty, Type::Text { .. } | Type::Keyword { wildcard: false, .. }) }
+fn has_words(f: &FieldDef) -> bool { f.key.is_none() && matches!(f.ty, Type::Text { plain: false, .. } | Type::Keyword { wildcard: false, .. }) }
 fn without_nulls(v: &Value) -> Value {
     match v { Value::Object(o) => o.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), without_nulls(v))).collect(), Value::Array(a) => a.iter().filter(|v| !v.is_null()).map(without_nulls).collect(), v => v.clone() }
 }

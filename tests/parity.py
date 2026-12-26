@@ -171,6 +171,8 @@ CHECKS = {
 class Loader(yaml.SafeLoader): pass
 # A date stays the text it is.
 Loader.yaml_implicit_resolvers = {k: [r for r in v if r[0] != 'tag:yaml.org,2002:timestamp'] for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+# And 1.5E8 is a number, which PyYAML only sees with a sign in it.
+Loader.add_implicit_resolver('tag:yaml.org,2002:float', re.compile(r'^[-+]?[0-9]+(\.[0-9]*)?[eE][-+]?[0-9]+$'), list('-+0123456789'))
 
 def documents(file): return yaml.load_all(file.read_text(), Loader)
 

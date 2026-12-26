@@ -34,6 +34,7 @@ impl Source {
         let at = self.at.get();
         if let Some((d, v)) = &*self.now.borrow() && *d == at { return Ok(v.clone()) }
         let (_, v) = self.index.source(&self.mapping, &self.searcher, DocAddress::new(self.segment, at.0), &|_| true).or_else(|e| thrown("IllegalStateException", e.reason))?;
+        let v = if self.mapping.keeps_all() { v } else { self.mapping.kept(&v).unwrap_or(serde_json::json!({})) };
         let v = Rc::new(match &self.path { Some(p) => crate::search::object_alone(&v, p, at.1 as usize), None => v });
         *self.now.borrow_mut() = Some((at, v.clone()));
         Ok(v)
@@ -84,7 +85,7 @@ impl Records {
             mapping::ID => return argument("Fielddata access on the _id field is disallowed, you can re-enable it by updating the dynamic cluster setting: indices.id_field_data.enabled"),
             _ => {}
         }
-        let Some(f) = self.mapping.field(name) else { return argument(format!("No field found for [{name}] in mapping")) };
+        let Some(f) = self.mapping.valued(name) else { return argument(format!("No field found for [{name}] in mapping")) };
         if f.made.is_some() {
             if self.path.is_some() { return unsupported(format!("the runtime field [{name}] in scripts about nested objects")) }
             let chain = || self.chain.iter().chain([&f.path]).cloned().collect::<Vec<_>>().join(" -> ");
@@ -92,6 +93,7 @@ impl Records {
             if self.chain.len() >= DEEPEST { return argument(format!("Field requires resolving too many dependent fields: {}", chain())) }
             return values(Kept::Made(self.maker(&f), self.wrong.clone()))
         }
+        if f.ty == mapping::Type::Binary && f.doc_values { return unsupported(format!("[{name}] of type [binary] in scripts")) }
         if f.nested.as_deref() != self.path.as_deref() { return values(Kept::None) }
         let whose = match &self.path { Some(_) => match self.mapping.objects_slot(&f) { Some(o) => r.fast_fields().column_opt::<i64>(o).map_err(e)?, None => None }, None => None };
         // (A segment that has none of its values doesn't say whose they are either.)
@@ -307,7 +309,7 @@ impl Thing for Field {
     fn class(&self) -> &'static str {
         match self.f.as_ref().map(|f| &f.ty) {
             None if self.of.is_null() => "org.elasticsearch.script.field.EmptyField", None => "org.elasticsearch.script.field.DelegateDocValuesField",
-            Some(Type::Int { name: "integer", .. }) => "org.elasticsearch.script.field.IntegerDocValuesField", Some(Type::Int { .. }) => "org.elasticsearch.script.field.LongDocValuesField", Some(Type::Unsigned) => "org.elasticsearch.script.field.UnsignedLongDocValuesField", Some(Type::Float(Precision::Single)) => "org.elasticsearch.script.field.FloatDocValuesField",
+            Some(Type::Int { name: "integer" | "token_count", .. }) => "org.elasticsearch.script.field.IntegerDocValuesField", Some(Type::Int { .. }) => "org.elasticsearch.script.field.LongDocValuesField", Some(Type::Unsigned) => "org.elasticsearch.script.field.UnsignedLongDocValuesField", Some(Type::Float(Precision::Single)) => "org.elasticsearch.script.field.FloatDocValuesField",
             Some(Type::Float(_)) => "org.elasticsearch.script.field.DoubleDocValuesField", Some(Type::Bool) => "org.elasticsearch.script.field.BooleanDocValuesField", Some(Type::Date(_)) => "org.elasticsearch.script.field.DateMillisDocValuesField", Some(Type::DateNanos(_)) => "org.elasticsearch.script.field.DateNanosDocValuesField",
             Some(Type::Ip) => "org.elasticsearch.script.field.IpDocValuesField", Some(Type::Point { .. }) => "org.elasticsearch.script.field.GeoPointDocValuesField", Some(Type::Vector(_)) => "org.elasticsearch.script.field.vectors.DenseVectorDocValuesField", Some(Type::Text { .. }) => "org.elasticsearch.script.field.TextDocValuesField", Some(_) => "org.elasticsearch.script.field.KeywordDocValuesField",
         }

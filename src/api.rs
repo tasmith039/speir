@@ -221,7 +221,8 @@ impl Shown {
         let mut v = json!({"_index": index, "_id": id, "_version": d.version, "_seq_no": d.seq, "_primary_term": 1});
         if let Some(r) = &d.routing { v["_routing"] = json!(r) }
         v["found"] = json!(true);
-        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[], made: None }, &d.source, None, &mut v)?;
+        self.fetch.add(m, &About { index, id, version: d.version, seq: d.seq, routing: d.routing.as_deref(), ignored: &[], made: None }, d.whole.as_ref().unwrap_or(&d.source), &d.source, None, &mut v)?;
+        if m.keeps_none() { return Ok(v) }
         if let Some(s) = self.source.show(d.source, m, &|_| false) { v["_source"] = s }
         Ok(v)
     }
@@ -493,7 +494,7 @@ impl Engine {
             ("GET" | "HEAD", [i, "_source", id]) => {
                 p.check(path, &["_source", "_source_includes", "_source_excludes", "_source_exclude_vectors", "realtime", "refresh", "routing"])?;
                 let (view, routing) = self.one(who, i, Need::Read)?;
-                match view.get(id, routed(i, routing.as_deref(), p.get("routing"))?)? { Some(d) => Response::ok(p.shown()?.source.show(d.source, &view.ix.mapping(), &|_| false).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{}]/[{id}]", view.ix.name))) }
+                match view.get(id, routed(i, routing.as_deref(), p.get("routing"))?)? { Some(_) if view.ix.mapping().keeps_none() => Err(EsError::new(404, "resource_not_found_exception", format!("Source not found [{}]/[{id}]", view.ix.name))), Some(d) => Response::ok(p.shown()?.source.show(d.source, &view.ix.mapping(), &|_| false).unwrap_or(json!({}))), None => Err(EsError::new(404, "resource_not_found_exception", format!("Document not found [{}]/[{id}]", view.ix.name))) }
             }
             ("POST", [i, "_update", id]) => {
                 p.check(path, &["refresh", "retry_on_conflict", "routing", "require_alias", "if_seq_no", "if_primary_term", "_source", "_source_includes", "_source_excludes", "_source_exclude_vectors"])?;

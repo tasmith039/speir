@@ -598,6 +598,7 @@ impl Agg<'_> {
             for (ord, s) in span.clone().enumerate() {
                 for d in &self.docs[s] {
                     let source = c.index.source(&c.mapping, c.searcher, tantivy::DocAddress::new(ord as u32, d), &|_| false)?.1;
+                    let source = if c.mapping.keeps_all() { source } else { c.mapping.kept(&source).unwrap_or(json!({})) };
                     let mut own: HashSet<String> = HashSet::new();
                     for t in c.mapping.texts(f, &source)? { own.extend(crate::analysis::tokens(&analyzer, &t).into_iter().map(|t| t.text)) }
                     for w in own {

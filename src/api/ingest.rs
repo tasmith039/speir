@@ -121,7 +121,7 @@ impl Engine {
                 }
             };
             drop(w);
-            let get = |seq: Option<u64>| -> Res<Option<Value>> { shown.map(|s| { let mut v = s.embed(id, Some(Found { version: 1, seq: seq.unwrap_or(0), source: source.clone(), routing: None }), &to.ix.mapping())?; if seq.is_none() { for k in ["_seq_no", "_primary_term"] { v.as_object_mut().map(|o| o.shift_remove(k)); } } Ok(v) }).transpose() };
+            let get = |seq: Option<u64>| -> Res<Option<Value>> { shown.map(|s| { let mut v = s.embed(id, Some(Found { version: 1, seq: seq.unwrap_or(0), source: source.clone(), whole: None, routing: None }), &to.ix.mapping())?; if seq.is_none() { for k in ["_seq_no", "_primary_term"] { v.as_object_mut().map(|o| o.shift_remove(k)); } } Ok(v) }).transpose() };
             let mut c = Coming { index: name.into(), id: Some(id.into()), routing, body: source.clone(), at: if seq.is_some() { -3 } else { -4 }, version: None, if_seq: None, asked: None };
             if self.ingest(who, &mut [&mut c]).remove(0).unwrap_or(Ok(true))? {
                 let moved = c.index != name || c.id.as_deref() != Some(id);

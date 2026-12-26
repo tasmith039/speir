@@ -174,7 +174,7 @@ impl Fetch {
                     else if no_formats(&f) { return Err(EsError::bad(format!("Field [{name}] of type [{}] does not support custom formats", f.type_name())).alone()) }
                     else if f.ty != Type::Unsigned { Decimal::parse(&s.name)?; }
                 }
-                if f.made.is_none() && (f.nested.is_none() || within.is_some()) { f.values()?; }
+                if f.made.is_none() && !(f.ty == Type::Binary && f.doc_values) && (f.nested.is_none() || within.is_some()) { f.values()?; }
             }
         }
         Ok(())
@@ -182,7 +182,8 @@ impl Fetch {
 
     /// Add `fields` and `ignored_field_values` to a hit. One that's an object of the nested field `within` has only the
     /// fields in it.
-    pub fn add(&self, m: &Mapping, about: &About, source: &Value, within: Option<&str>, hit: &mut Value) -> Res<()> {
+    /// `whole` is the record as it was sent, and `source` what's kept of it.
+    pub fn add(&self, m: &Mapping, about: &About, whole: &Value, source: &Value, within: Option<&str>, hit: &mut Value) -> Res<()> {
         let (mut out, mut left_out) = (json!({}), json!({}));
         for w in &self.fields { self.of_pattern(m, w, about, source, within, &mut out, &mut left_out)? }
         // Objects that have none of them aren't there. (Until here they are, so that each pattern finds them by their number.)
@@ -192,7 +193,7 @@ impl Fetch {
             match w.pattern.as_str() { "_index" => out["_index"] = json!([about.index]), VERSION => out[VERSION] = json!([about.version]), SEQ => out[SEQ] = json!([about.seq]), _ => {} }
             for (name, f) in m.matching(&w.pattern) {
                 if f.nested.as_deref() != within { continue }
-                let v = if f.made.is_some() { made(&f, about, w.formats.as_ref(), true)? } else { column(m, &f, about, source, w.formats.as_ref())? };
+                let v = if f.made.is_some() { made(&f, about, w.formats.as_ref(), true)? } else { column(m, &f, about, whole, w.formats.as_ref())? };
                 // One that's in [fields] too is shown as it is there.
                 if !v.is_empty() && !asked.contains(&name) { out[name] = json!(v) }
             }
@@ -202,12 +203,12 @@ impl Fetch {
                 if !f.stored || f.is_weighed() || within.is_some() && f.nested.as_deref() != within { continue }
                 if f.is_special() {
                     if !matches!(f.ty, Type::Point { .. }) { return Err(EsError::unsupported(format!("[stored_fields] on [{name}] of type [{}]", f.type_name()))) }
-                    let found: Vec<Value> = points(m, &f, source, None, true).into_iter().map(|p| json!(format!("{}, {}", java_number(p.lat), java_number(p.lon)))).collect();
+                    let found: Vec<Value> = points(m, &f, whole, None, true).into_iter().map(|p| json!(format!("{}, {}", java_number(p.lat), java_number(p.lon)))).collect();
                     if !found.is_empty() { out[name] = json!(found) }
                     continue
                 }
                 let (mut all, mut found) = (vec![], vec![]);
-                for path in m.sources(&f) { values_at(source, &path, &mut all) }
+                for path in m.sources(&f) { values_at(whole, &path, &mut all) }
                 for v in all { found.extend(m.seen(&f, v, None).ok().flatten()) }
                 if !found.is_empty() { out[name] = json!(found) }
             }
@@ -386,6 +387,11 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
         return Ok(found.into_iter().map(|r| span.shown(r, formats)).collect())
     }
     if let Type::Flattened { .. } = f.ty { let mut leaves = vec![]; for v in &all { leaves_of(v, &mut leaves) } all = leaves }
+    if f.ty == Type::Binary {
+        use base64::Engine as _;
+        let found: BTreeSet<Vec<u8>> = all.into_iter().filter_map(bytes_of).collect();
+        return Ok(found.into_iter().map(|b| json!(base64::engine::general_purpose::STANDARD.encode(b))).collect())
+    }
     let mut typed: Vec<Typed> = all.into_iter().filter_map(|v| m.convert(f, f.or_null(v)?).ok().flatten()).collect();
     typed.sort_by(|a, b| match (a, b) { (Typed::Str(a), Typed::Str(b)) => a.cmp(b), (Typed::Int(a), Typed::Int(b)) => a.cmp(b), (Typed::Float(a), Typed::Float(b)) => a.total_cmp(b), _ => std::cmp::Ordering::Equal });
     if f.kind() == Kind::Keyword { typed.dedup() }
@@ -400,6 +406,8 @@ fn column(m: &Mapping, f: &FieldDef, about: &About, source: &Value, formats: Opt
         (_, Typed::Int(n)) => number.map_or(json!(n), |d| json!(d.show_whole(n))),
     }).collect())
 }
+/// The bytes of a `binary` field.
+pub fn bytes_of(v: &Value) -> Option<Vec<u8>> { use base64::Engine as _; base64::engine::general_purpose::STANDARD.decode(v.as_str()?).ok() }
 fn leaves_of<'v>(v: &'v Value, out: &mut Vec<&'v Value>) {
     match v { Value::Object(o) => for v in o.values() { leaves_of(v, out) }, Value::Array(a) => for v in a { leaves_of(v, out) }, v => out.push(v) }
 }

@@ -345,7 +345,7 @@ impl Ctx<'_> {
                 check(o, name, &["query", "field"])?;
                 let part = self.inner(o, name, "query")?;
                 let field = o.get("field").and_then(Value::as_str).ok_or_else(|| EsError::parse("span_field_masking must have [field] set for it"))?;
-                let def = self.mapping.field(field).filter(|f| matches!(f.ty, Type::Text { .. })).ok_or_else(|| EsError::unsupported(format!("[{name}] on [{field}], which isn't a text field")))?;
+                let def = self.mapping.field(field).filter(|f| matches!(f.ty, Type::Text { plain: false, .. })).ok_or_else(|| EsError::unsupported(format!("[{name}] on [{field}], which isn't a text field")))?;
                 Part { rule: part.rule, field: def.path.clone(), scored: part.scored.or(part.def), def: Some(def) }
             }
             _ => unreachable!("only for span queries"),

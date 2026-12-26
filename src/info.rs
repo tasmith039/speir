@@ -73,11 +73,11 @@ fn caps(m: &Mapping, patterns: &[&str], filters: &[&str], types: &[&str]) -> Map
         for (name, f) in m.matching(p) {
             // The keys of a flattened field aren't fields, and a multi-field is one by its own name.
             if f.key.is_some() || name.starts_with('_') && METADATA.iter().any(|m| m.0 == name) { continue }
-            let ty = match &f.ty { Type::Keyword { .. } => "keyword", _ => f.type_name() };
+            let ty = match &f.ty { Type::Keyword { .. } => "keyword", Type::Text { .. } => "text", _ => f.type_name() };
             if !of_type(ty) || has("-nested") && f.nested.is_some() || has("-multifield") && f.parent.is_some() && name == f.path { continue }
             let text = f.kind() == Kind::Text;
             let vector = f.space().is_some() || matches!(f.ty, Type::Feature { .. } | Type::Features { .. });
-            add(&mut out, &name, ty, false, f.space().map_or(f.slot.is_some() || f.made.is_some(), |s| s.indexed), !vector && !text && f.ty != Type::Binary && f.kind() != Kind::Completion && f.doc_values);
+            add(&mut out, &name, ty, false, f.space().map_or(f.slot.is_some() || f.made.is_some(), |s| s.indexed), !vector && (!text || f.words_slot().is_some()) && f.kind() != Kind::Completion && f.doc_values);
             if let Some(o) = f.made.as_ref().map_or(&m.definition(&f.path)["meta"], |m| m.meta.as_ref().unwrap_or(&Value::Null)).as_object() { out[&name][ty]["meta"] = o.iter().map(|(k, v)| (k.clone(), json!([v]))).collect::<Map<_, _>>().into() }
             if has("-parent") { continue }
             for (end, _) in name.match_indices('.') {

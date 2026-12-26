@@ -545,7 +545,7 @@ impl<'a> Ctx<'a> {
         if let Some(v) = value.and(body.as_object()).and_then(|o| o.values().next()?.as_object()) { check(v, query, &["value", "query", "wildcard"])? }
         let nothing = || if query == "match" { none() } else { never() };
         let q = match (field, query) {
-            (mapping::ID | "_index", "exists") => all(),
+            (mapping::ID | "_index" | mapping::VERSION | mapping::SEQ, "exists") => all(),
             (mapping::ID, "term" | "terms" | "match") => { let f = self.searcher.schema().get_field(mapping::ID)?; Box::new(TermSetQuery::new(values()?.iter().map(|v| Term::from_field_text(f, v)).collect::<Vec<_>>())) }
             ("_index", "term" | "terms" | "match") => { let named = values()?; if named.iter().any(|v| self.index.is_called(|n| crate::search::glob(v, n))) { all() } else { nothing() } }
             ("_index", "prefix") => { let start = values()?.remove(0); if self.index.is_called(|n| n.starts_with(&start)) { all() } else { nothing() } }
@@ -576,6 +576,7 @@ impl<'a> Ctx<'a> {
             return Ok(if own.is_none() && self.mapping.fields().any(|f| f.path.starts_with(&inside)) { any(vec![self.raw_term(mapping::FIELDS, name)?, made]) } else { made })
         }
         let Some(f) = own else { return self.raw_term(mapping::FIELDS, name) };
+        if f.ty == Type::Binary && (f.doc_values || f.stored) && f.nested == self.nested { return self.raw_term(mapping::FIELDS, &f.path) }
         let Some(slot) = f.slot.as_deref().filter(|_| f.nested == self.nested) else { return Ok(none()) };
         if f.key.is_none() { return self.raw_term(mapping::FIELDS, &f.path) }
         // Every word that starts with the key.
@@ -615,6 +616,7 @@ impl<'a> Ctx<'a> {
         self.mark(f, || Find::Words(words.to_vec()));
         if self.outside(f) { return Ok(none()) }
         let slot = self.slot(f)?;
+        if f.is_plain() && words.len() > 1 && !self.unscored.get() { return Err(EsError::unsupported(format!("synonyms in a search in [{}] of type [match_only_text]", f.path))) }
         let q = self.counted(f, words.iter().map(|w| Term::from_field_text(slot, &f.word(w))).collect())?;
         if f.unranked() { Ok(constant(q, 1.0)) } else { self.scored(f, None, q) }
     }
@@ -975,7 +977,7 @@ impl<'a> Ctx<'a> {
                 // An object exists when any field in it does.
                 let (mut tests, inside) = (vec![], format!("{path}."));
                 for f in self.mapping.fields().filter(|f| (f.path == path || f.path.starts_with(&inside)) && f.nested == self.nested) {
-                    tests.extend(self.mapping.objects_slot(f).filter(|_| f.slot.is_some()).map(|s| Test::Exists(s.into())));
+                    tests.extend(self.mapping.objects_slot(f).filter(|_| f.slot.is_some() || f.ty == Type::Binary && (f.doc_values || f.stored)).map(|s| Test::Exists(s.into())));
                 }
                 Ok((all(), worth(Test::AtLeast(1, tests), o)?))
             }
@@ -1289,6 +1291,7 @@ impl<'a> Ctx<'a> {
         let one = |t: &str| self.counted(f, vec![Term::from_field_text(field, t)]);
         let ranked = self.fuzzy_words(f, word, fz)?;
         if ranked.is_empty() { return Ok(none()) }
+        if f.is_plain() && !self.unscored.get() { return Err(EsError::unsupported(format!("[fuzziness] in a search in [{}] of type [match_only_text]", f.path))) }
         if f.unranked() { return Ok(constant(any(ranked.into_iter().map(|(_, t, _)| Box::new(TermQuery::new(Term::from_field_text(field, &t), IndexRecordOption::Basic)) as Q).collect()), 1.0)) }
         let df = ranked.iter().map(|r| r.2).max().unwrap();
         self.scored(f, Some(df), any(ranked.into_iter().map(|(b, t, _)| Ok(boosted(one(&t)?, b.max(0.0)))).collect::<Res<_>>()?))
@@ -1396,6 +1399,7 @@ impl<'a> Ctx<'a> {
             if ends.is_empty() { return Ok(none()) }
             parts.last_mut().expect("just looked").1 = ends;
         }
+        if parts.len() == 1 && f.unranked() { return Ok(constant(any(parts.remove(0).1.into_iter().map(|t| self.counted(f, vec![t])).collect::<Res<_>>()?), 1.0)) }
         if parts.len() == 1 { return Ok(any(parts.remove(0).1.into_iter().map(|t| self.scored(f, None, self.counted(f, vec![t])?)).collect::<Res<_>>()?)) }
         if slop > 0 {
             let mut seen = BTreeSet::new();
@@ -1403,7 +1407,7 @@ impl<'a> Ctx<'a> {
         }
         let plain = slop == 0 && f.lengths.is_none() && parts.iter().all(|p| p.1.len() == 1);
         let q: Q = if plain { Box::new(PhraseQuery::new_with_offset(parts.into_iter().map(|(p, mut t)| (p, t.remove(0))).collect())) } else { Box::new(Phrase { field, lengths: self.lengths(f)?, parts, slop }) };
-        self.scored(f, None, q)
+        if f.unranked() { Ok(constant(q, 1.0)) } else { self.scored(f, None, q) }
     }
     /// Indexed words that start with one of these, about `most` in all.
     fn starting(&self, field: Field, starts: &[String], most: usize) -> Res<Vec<Term>> {
@@ -1457,6 +1461,7 @@ impl<'a> Ctx<'a> {
         for (f, b) in fields {
             let Type::Text { search_analyzer, .. } = &f.ty else { return Err(EsError::unsupported(format!("[cross_fields] on [{}], which isn't a text field", f.path))) };
             if self.outside(f) { return Err(EsError::unsupported(format!("[cross_fields] on [{}], in nested objects", f.path))) }
+            if f.is_plain() { return Err(EsError::unsupported(format!("[cross_fields] on [{}] of type [match_only_text]", f.path))) }
             text_fields.push((&**f, *b, search_analyzer));
         }
         let Some((first, _, analyzer)) = text_fields.first().copied() else { return Ok(none()) };

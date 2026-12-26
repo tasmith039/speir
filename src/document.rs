@@ -27,6 +27,7 @@ impl Mapping {
             let def = self.own(path).expect("texts are of mapped fields");
             if let Type::Text { analyzer, .. } = &def.ty && (def.nested.is_none() || self.analyzers.get(analyzer)?.scripts()) && !self.analyzers.any_words(analyzer, values)? && def.nested.is_none() { p.names.insert(wordless(path)); }
             p.doc.add_text(schema.get_field(def.slot()?)?, if let [one] = values.as_slice() { one.clone() } else { join_values(values) });
+            if let Some(slot) = def.words_slot() { let a = self.analyzers.for_storing(def.analyzer())?; p.words.entry(slot.into()).or_default().extend(values.iter().flat_map(|v| crate::analysis::tokens(&a, v)).map(|t| t.text)) }
             if let Some(l) = &def.lengths { p.doc.add_text(schema.get_field(l)?, "") }
         }
         for (slot, words) in &p.words { let f = schema.get_field(slot)?; for w in words { p.doc.add_text(f, w) } }
@@ -117,7 +118,8 @@ impl Parser<'_> {
         if let Some(def) = m.own(&full) {
             return match (&def.ty, value) {
                 (Type::Flattened { .. }, _) => self.flattened(def, value),
-                (Type::Binary, _) => Ok(()),
+                (Type::Binary, _) if !(def.doc_values || def.stored) || value.is_null() => Ok(()),
+                (Type::Binary, _) => if crate::fields::bytes_of(value).is_some() { self.present(def) } else { Err(EsError::doc(format!("failed to parse field [{full}] of type [binary]: not in base64: {value}"))) },
                 (Type::Range(span), _) => self.range(def, span, value),
                 (Type::Shape { .. }, _) => self.shape(def, value),
                 (Type::Features { sparse, up }, _) => self.weigh(def, *sparse, *up, value),
