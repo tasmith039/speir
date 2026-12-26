@@ -1321,10 +1321,10 @@ impl<'a> Ctx<'a> {
         name == "match_all" || name == "bool" && body.as_object().is_some_and(Map::is_empty) || ["term", "terms", "prefix", "wildcard"].contains(&name.as_str()) && body.get("_index").is_some() && matches!(self.metadata(name, body), Ok(Some(q)) if !is_never(&q))
     }
 
-    /// The words of a query's text, for a text field.
+    /// The words of a query's text, for a text field or one that was given an analyzer.
     pub fn asks(&self, f: &FieldDef, o: &Opts) -> Res<Asks> {
-        let Type::Text { search_analyzer, .. } = &f.ty else { unreachable!("only for text fields") };
-        let name = o.get("analyzer").and_then(Value::as_str).unwrap_or(search_analyzer);
+        let own = match &f.ty { Type::Text { search_analyzer, .. } => search_analyzer, _ => "keyword" };
+        let name = o.get("analyzer").and_then(Value::as_str).unwrap_or(own);
         Asks::new(&self.mapping.analyzers.get(name)?, &text(o.get("query").unwrap_or(&Value::Null), "match")?)
     }
     pub fn ask(&self, f: &FieldDef, a: &Ask, how: &How) -> Res<Q> {
@@ -1377,6 +1377,18 @@ impl<'a> Ctx<'a> {
         self.no_places(f, "match")?;
         let v = o.get("query").ok_or_else(|| EsError::parse("[match] requires a [query]"))?;
         let fuzzy = Fuzzy::parse(o)?;
+        if analyzed(f, o) {
+            let asks = self.asks(f, o)?;
+            if asks.words.is_empty() { return Ok(self.no_words(o)) }
+            let (all, many) = asks.anywhere(false, way_phrases(o)?)?;
+            let lax = o.get("lenient") == Some(&Value::Bool(true));
+            let word = |a: &Ask| match (a, &fuzzy) {
+                (Ask::Word(w), None) => lenient(self.term(f, &json!(w)), lax),
+                (Ask::Word(w), Some(fz)) if matches!(f.ty, Type::Keyword { .. }) => self.fuzzy_word(f, &self.normal(f, w), fz),
+                _ => Err(EsError::unsupported(format!("[analyzer] with {} on [{}] of type [{}]", if fuzzy.is_some() { "[fuzziness]" } else { "synonyms" }, f.path, f.type_name()))),
+            };
+            return self.combine(all.iter().map(|a| self.taking(|| word(a))).collect::<Res<_>>()?, many, o)
+        }
         if !matches!(f.ty, Type::Text { .. }) {
             if let (Some(fz), Type::Keyword { .. }) = (&fuzzy, &f.ty) { return self.fuzzy_word(f, &self.normal(f, &text(v, "match")?), fz) }
             let found = if fuzzy.is_some() && !f.has_words() { Err(cant(format!("Can only use fuzzy queries on keyword and text fields - not on [{}] which is of type [{}]", f.path, f.type_name()))) } else { self.term(f, v) };
@@ -1472,6 +1484,10 @@ impl<'a> Ctx<'a> {
         self.no_places(f, if last_is_prefix { "match_phrase_prefix" } else { "match_phrase" })?;
         if !matches!(f.ty, Type::Text { .. }) {
             if last_is_prefix { return Err(cant(format!("Can only use phrase prefix queries on text fields - not on [{}] which is of type [{}]", f.path, f.type_name()))) }
+            if analyzed(f, o) {
+                let mut asks = self.asks(f, o)?;
+                return match asks.words.len() { 0 => Ok(self.no_words(o)), 1 => self.term(f, &json!(asks.words.remove(0).text)), _ => Err(cant(format!("Can only use phrase queries on text fields - not on [{}] which is of type [{}]", f.path, f.type_name()))) }
+            }
             return self.term(f, o.get("query").unwrap_or(&Value::Null));
         }
         let asks = self.asks(f, o)?;
@@ -1549,6 +1565,7 @@ impl<'a> Ctx<'a> {
     pub fn bool_prefix(&self, f: &FieldDef, o: &Opts) -> Res<Q> {
         let v = o.get("query").unwrap_or(&Value::Null);
         self.no_places(f, "match_bool_prefix")?;
+        if analyzed(f, o) { return Err(EsError::unsupported(format!("[analyzer] in [match_bool_prefix] on [{}] of type [{}]", f.path, f.type_name()))) }
         // A keyword is one word, and that's the last one.
         if let Type::Keyword { .. } = f.ty && f.key.is_none() { return self.like(f, "prefix", &self.normal(f, &text(v, "match_bool_prefix")?), false) }
         if !matches!(f.ty, Type::Text { .. }) { return self.term(f, v) }
@@ -1625,6 +1642,9 @@ impl<'a> Ctx<'a> {
         Ok(q)
     }
 }
+
+/// Whether a query splits its text into words for a field that doesn't do that by itself.
+fn analyzed(f: &FieldDef, o: &Opts) -> bool { !matches!(f.ty, Type::Text { .. }) && o.get("analyzer").and_then(Value::as_str).is_some_and(|a| a != "keyword") }
 
 /// The options for looking for one part of a text.
 pub struct How<'o> { pub fuzzy: Option<&'o Fuzzy>, pub slop: u32, pub most: usize }

@@ -124,7 +124,7 @@ impl Ctx<'_> {
     }
     /// Part of a word, as the field has its words.
     fn letters(&self, h: &How, f: &FieldDef, s: &str) -> String {
-        match &f.ty { Type::Text { search_analyzer, .. } => self.mapping.analyzers.letters(h.opts.get("analyzer").and_then(Value::as_str).unwrap_or(search_analyzer), s), _ => self.normal(f, s) }
+        match &f.ty { Type::Text { search_analyzer, .. } => self.mapping.analyzers.letters(h.opts.get("analyzer").and_then(Value::as_str).unwrap_or(search_analyzer), s), _ => match h.opts.get("analyzer").and_then(Value::as_str) { Some(a) => self.normal(f, &self.mapping.analyzers.letters(a, s)), None => self.normal(f, s) } }
     }
     fn start_in(&self, h: &How, fields: &Fields, start: &str) -> Res<Option<Q>> {
         if fields.is_empty() { return Ok(Some(none())) }
