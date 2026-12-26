@@ -193,6 +193,11 @@ const SCRIPTS: Record<string, string> = {
   '/OrbitControls.js': 'node_modules/three/examples/jsm/controls/OrbitControls.js',
 };
 
+/** Browsers keep the scripts for a while. A new version has another address, so that nobody gets an old one with a new page. */
+const own = ['viewer.js', 'explain.js'];
+const VERSION = createHash('sha256').update(Buffer.concat(await Promise.all(own.map((f) => readFile(join(import.meta.dirname, f)))))).digest('hex').slice(0, 12);
+const pageHtml = async () => own.reduce((html, f) => html.replaceAll(`'/${f}'`, `'/${f}?v=${VERSION}'`), await readFile(join(import.meta.dirname, 'page.html'), 'utf8'));
+
 let office: { ready: Promise<boolean>; until: number } | undefined;
 const officeReady = () => {
   if (!office || office.until < Date.now()) office = { ready: ask('pdf', {}).then((a) => !!a.ready, () => false), until: Date.now() + 10_000 };
@@ -206,7 +211,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   const files = filesFor(request);
 
   if (request.method === 'GET' && url.pathname === '/') {
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, 'page.html')));
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }).end(await pageHtml());
   } else if (request.method === 'GET' && SCRIPTS[url.pathname]) {
     response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'gzip', 'cache-control': 'max-age=3600' }).end(await promisify(gzip)(await readFile(join(import.meta.dirname, SCRIPTS[url.pathname]!))));
   } else if (request.method === 'POST' && part === 'files' && isId(id) && view === 'unlock') {

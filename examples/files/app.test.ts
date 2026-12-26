@@ -351,6 +351,15 @@ test('a search can be narrowed down, and what is picked does not change its own 
   assert.equal(await files(), before + 1);
 });
 
+test('the page asks for its scripts by their version', async () => {
+  const page = await (await get('/')).text();
+  for (const name of ['viewer', 'explain']) {
+    const [address] = page.match(new RegExp(`/${name}\\.js\\?v=[0-9a-f]{12}`)) ?? [];
+    assert.ok(address, name);
+    assert.equal(await (await get(address)).text(), readFileSync(join(import.meta.dirname, `${name}.js`), 'utf8'));
+  }
+});
+
 test('addresses that aren\'t files', async () => {
   for (const path of ['/files/..%2f..%2fapp.ts/original', '/files/x', '/nope', `/files/${'0'.repeat(32)}/original`, '/files/notes.txt']) assert.equal((await get(path)).status, 404, path);
 });
