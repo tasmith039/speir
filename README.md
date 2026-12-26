@@ -276,7 +276,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - Synonyms and n-grams put several words in one place. The score needs to know how long a text is without them, so such a field has a second, hidden one that only holds its length.
 - Vectors are kept twice, with all their digits and with one byte for each number. The bytes give a highest possible score, so only the few that could still be among the best are compared in full. The JSON of a record is kept without its vectors, and they're put back when a request asks for them.
 - The records a count works on are one bit each, 125 KB per million, and `filters` buckets are spread over the free processor cores.
-- Index files are read through the system's file cache with read-ahead off. With it on, searches under a tight memory limit took 80 ms instead of 1.
+- Index files are read through the system's file cache with its own read-ahead off, because it guesses. With it on, searches under a tight memory limit took 80 ms instead of 1. Speir knows which part of a file a search needs, such as the list of a word's records, and asks for all of it at once. On a server whose disk takes 1 ms for each read, the first search in 3 million records after a start took 1.3 seconds instead of 11, and later ones for new words took a little over half as long as before.
 
 ## Tests
 

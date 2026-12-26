@@ -17,7 +17,7 @@ Instructions for AI agents, and a short tour for people. Speir is a small search
 | | |
 | --- | --- |
 | `src/main.rs`, `src/api.rs`, `src/api/` | the server, its routes and the shape of the answers |
-| `src/index.rs` | one index on disk: the log of writes, commits, rebuilding |
+| `src/index.rs`, `src/ahead.rs` | one index on disk: the log of writes, commits, rebuilding, and reading its files |
 | `src/mapping.rs`, `src/document.rs` | fields and their types, and turning JSON into a Tantivy document |
 | `src/query.rs`, `src/search.rs`, `src/search/` | queries, and running them |
 | `src/aggs.rs`, `src/aggs/` | aggregations |

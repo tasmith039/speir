@@ -319,7 +319,7 @@ impl<'a> Agg<'a> {
             let before = self.over.columns.borrow().get(&known).cloned();
             let cols = match before { Some(c) => c, None => {
                 let segments = self.over.spans[i].clone();
-                let cols: Vec<Rc<Col>> = ctx.searcher.segment_readers().iter().zip(segments).map(|(seg, s)| {
+                let cols: Vec<Rc<Col>> = ctx.searcher.segment_readers().iter().zip(segments).map(|(seg, s)| crate::ahead::columns(self.docs[s].len(), || {
                     let ff = seg.fast_fields();
                     let starts = match self.level { Level::Records => None, Level::Objects { first, .. } => match ctx.mapping.objects_slot(f).map(|o| ff.column_opt::<i64>(o)).transpose()?.flatten() { Some(o) => Some(starts(&o, &first[s])), None => return Ok(Rc::new(Col::Empty)) } };
                     if let (Type::Range(s), [high]) = (&f.ty, &f.sides[..]) {
@@ -328,7 +328,7 @@ impl<'a> Agg<'a> {
                     }
                     let scale = Scale { nanos: matches!(f.ty, Type::DateNanos(_)), unsigned: f.ty == Type::Unsigned };
                     Ok(Rc::new(match f.kind() { Kind::Keyword => Words::open(seg, f, slot)?.map_or(Col::Empty, |w| Col::Text(w.within(starts))), Kind::Float => floats(seg, slot, &f.ty)?.map_or(Col::Empty, |c| Col::Float(Nums::new(c, starts))), _ => ff.column_opt::<i64>(slot)?.map_or(Col::Empty, |c| Col::Int(Nums::new(c, starts), scale)) }))
-                }).collect::<Res<_>>()?;
+                })).collect::<Res<_>>()?;
                 self.over.columns.borrow_mut().insert(known, cols.clone());
                 cols
             } };

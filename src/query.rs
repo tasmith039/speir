@@ -1453,6 +1453,7 @@ impl<'a> Ctx<'a> {
         let mut found = BTreeMap::new();
         for seg in self.searcher.segment_readers() {
             let inv = seg.inverted_index(field)?;
+            crate::ahead::dictionary(&self.searcher, seg, field);
             let mut s = inv.terms().search(Typos(dfa())).into_stream()?;
             while s.advance() {
                 if !s.key().starts_with(prefix.as_bytes()) { continue }

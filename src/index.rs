@@ -55,7 +55,7 @@ struct Core {
 }
 impl Core {
     fn open(dir: &Path, data: &str, mapping: &Mapping) -> Res<Self> {
-        let tantivy = tantivy::Index::open(tantivy::directory::MmapDirectory::open_with_madvice(dir.join(data), memmap2::Advice::Random).map_err(EsError::internal)?)?;
+        let tantivy = tantivy::Index::open(crate::ahead::Folder(tantivy::directory::MmapDirectory::open_with_madvice(dir.join(data), memmap2::Advice::Random).map_err(EsError::internal)?))?;
         mapping.register_analyzers(tantivy.tokenizers())?;
         let reader = tantivy.reader_builder().reload_policy(ReloadPolicy::Manual).doc_store_cache_num_blocks(8).try_into()?;
         Ok(Core { data: data.into(), schema: tantivy.schema(), tantivy, reader })
