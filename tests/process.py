@@ -42,9 +42,11 @@ with Server(env={'SPEIR_PROCESSORS': f'upper=http://127.0.0.1:{port}/, gone=http
     assert source('m249')['text'] == 'R249' and source('m7') is None
     r = call('POST', '/_bulk', lines({'index': {'_index': 'a', '_id': 'p', 'pipeline': 'upper'}}, {'raw': 'p'}, {'index': {'_index': 'a', '_id': 'q'}}, {'raw': 'q'}, {'delete': {'_index': 'a', '_id': 'm1'}}), NDJSON)[1]
     assert not r['errors'] and source('p')['text'] == 'P' and source('q') == {'raw': 'q'} and source('m1') is None
-    assert call('POST', '/a/_bulk?pipeline=upper', lines({'update': {'_id': 'p'}}, {'doc': {}}), NDJSON)[0] == 400
+    assert call('POST', '/a/_bulk?pipeline=upper', lines({'update': {'_id': 'p'}}, {'doc': {}}), NDJSON)[1]['items'][0]['update']['result'] == 'noop'
     # An index's own processor, changed later, and kept over a restart.
-    assert call('PUT', '/b', {'settings': {'default_pipeline': 'nope'}})[0] == 400 and call('PUT', '/b', {'settings': {'index': {'default_pipeline': 'upper'}}})[0] == 200
+    # (One that isn't there is only a mistake when something is written, as in Elasticsearch.)
+    assert call('PUT', '/c', {'settings': {'default_pipeline': 'nope'}})[0] == 200 and call('PUT', '/c/_doc/1', {'raw': 'c'})[0] == 400
+    assert call('PUT', '/b', {'settings': {'index': {'default_pipeline': 'upper'}}})[0] == 200
     call('PUT', '/b/_doc/1', {'raw': 'b'}); call('PUT', '/b/_doc/2?pipeline=_none', {'raw': 'b'}); call('POST', '/b/_bulk', lines({'index': {'_id': '3'}}, {'raw': 'c'}), NDJSON)
     assert [source(i, 'b').get('text') for i in (1, 2, 3)] == ['B', None, 'C']
     server.stop(); server.start(); assert call('GET', '/b/_settings')[1]['b']['settings']['index']['default_pipeline'] == 'upper'

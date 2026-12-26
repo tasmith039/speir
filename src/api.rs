@@ -7,7 +7,7 @@ use crate::filter::FilterPath;
 use crate::json;
 use crate::index::{Found, How, Index, OpType, Write_, Written, conflict};
 use crate::info;
-use crate::ingest::{Incoming, Processors};
+use crate::ingest::Processors;
 use crate::keys::{self, Access, Keys, Need};
 use crate::mapping::Mapping;
 use crate::painless::limits::Until;
@@ -20,12 +20,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
+mod ingest;
 mod jobs;
 mod names;
 mod scripts;
 mod synonyms;
 mod templates;
 
+use ingest::{Coming, dropped};
 use names::{Names, Options};
 
 /// Reported to clients that check it. The API follows Elasticsearch 9.
@@ -156,7 +158,7 @@ fn written(index: &str, w: &Written, p: &Params) -> Value {
 }
 fn write_status(w: &Written) -> u16 { match w.result { "created" => 201, "not_found" => 404, _ => 200 } }
 
-struct Op { action: &'static str, index: String, need_alias: bool, id: Option<String>, pipeline: Option<String>, routing: Option<String>, if_seq: Option<(u64, u64)>, shown: Option<Shown>, body: Value }
+struct Op { action: &'static str, index: String, need_alias: bool, id: Option<String>, pipeline: Option<String>, routing: Option<String>, if_seq: Option<(u64, u64)>, version: Option<(u64, bool)>, shown: Option<Shown>, body: Value }
 
 /// `if_seq_no` and `if_primary_term` go together.
 fn if_seq(seq: Option<u64>, term: Option<u64>) -> Res<Option<(u64, u64)>> {
@@ -222,6 +224,7 @@ impl Engine {
         std::fs::create_dir_all(&root)?;
         synonyms::load(&root)?;
         crate::scripts::stored::load(&root)?;
+        crate::ingest::pipelines::load(&root)?;
         let mut names = Names::default();
         for e in std::fs::read_dir(&root)? {
             let e = e?;
@@ -256,7 +259,7 @@ impl Engine {
 
     /// Whether a request may have to wait for a processor.
     pub fn may_process(&self, method: &str, path: &str) -> bool {
-        !self.processors.is_empty() && matches!(method, "PUT" | "POST") && ["/_doc", "/_create", "/_bulk", "/_simulate", "/_update_by_query", "/_reindex"].iter().any(|p| path.contains(p))
+        !self.processors.is_empty() && matches!(method, "PUT" | "POST") && ["/_doc", "/_create", "/_bulk", "/_simulate", "/_update", "/_reindex"].iter().any(|p| path.contains(p))
     }
 
     pub fn handle(self: &Arc<Self>, r: &Request) -> Response {
@@ -430,7 +433,6 @@ impl Engine {
                 let body = need_body(&r.body)?;
                 let new = crate::mapping::normalise_settings(Some(body.get("settings").unwrap_or(&body)))?;
                 if let Some((k, _)) = new.as_object().into_iter().flatten().find(|(k, _)| !crate::mapping::can_change(k)) { return Err(EsError::bad(format!("Can't update non dynamic settings [[index.{k}]] for open indices [{}]", of.iter().map(|ix| format!("[{}/{}]", ix.name, ix.uuid)).collect::<Vec<_>>().join(", ")))) }
-                if let Some(n) = new["default_pipeline"].as_str().filter(|n| *n != "_none") { self.processors.check(n)? }
                 for ix in of { ix.put_settings(&new)? }
                 Response::ok(json!({"acknowledged": true}))
             }
@@ -444,9 +446,11 @@ impl Engine {
             ("POST", [i, "_update", id]) => {
                 p.check(path, &["refresh", "retry_on_conflict", "routing", "require_alias", "if_seq_no", "if_primary_term", "_source", "_source_includes", "_source_excludes", "_source_exclude_vectors"])?;
                 let body = need_body(&r.body)?;
+                let shown = body.get("_source").cloned().or(p.source()).map(|s| Shown::updated(&s)).transpose()?.flatten();
+                who.to(i, Need::Write)?;
+                if self.has_pipelines(i) { return self.updated(who, i, id, &body, shown.as_ref(), &p) }
                 let to = self.target(who, i, true, p.flag("require_alias")?)?;
                 let ix = &to.ix;
-                let shown = body.get("_source").cloned().or(p.source()).map(|s| Shown::updated(&s)).transpose()?.flatten();
                 let mut w = ix.begin()?;
                 let done = w.update(id, &body, p.how(&to)?)?;
                 let mut out = written(&ix.name, &done, &p);
@@ -476,7 +480,7 @@ impl Engine {
             ("PUT" | "POST" | "DELETE", [i, "_aliases", name]) => self.alias(m, Some(i), Some(name), r, &p, path),
             ("GET" | "POST", [i, "_reload_search_analyzers"]) => self.reload(who, i, r, &p, path),
             (_, ["_security", rest @ ..]) => self.security(m, rest, r, &p, path),
-            (_, ["_ingest", "pipeline", rest @ ..]) => self.pipelines(m, rest, r, &p, path),
+            (_, ["_ingest", rest @ ..]) => self.pipelines(m, rest, r, &p, path),
             ("HEAD", [i]) if whole_index(i) => match self.indexes(who, i, Need::Metadata, &p) { Err(e) if e.status != 404 => Err(e), found => Response::head(found.is_ok()) },
             ("GET", [i]) if whole_index(i) => {
                 p.check(path, &["flat_settings", "local", "features"])?;
@@ -528,16 +532,16 @@ impl Engine {
                 let op = match p.get("op_type") { _ if create => OpType::Create, Some("create") => OpType::Create, None | Some("index") => OpType::Index, Some(x) => return Err(EsError::bad(format!("opType must be 'create' or 'index', found: [{x}]"))) };
                 let refresh = p.refresh()?;
                 if op == OpType::Create && if_seq(p.number("if_seq_no")?, p.number("if_primary_term")?)?.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
-                let mut body = need_body(&r.body)?;
-                let to = self.target(&r.who, i, true, p.flag("require_alias")?)?;
-                let (ix, how) = (&to.ix, p.how(&to)?);
-                let i = ix.name.as_str();
-                let id = id.map_or_else(|| self.new_id(), str::to_string);
-                if let Some(name) = pipeline(p.get("pipeline"), ix) { body = self.processors.run(&name, &[Incoming { index: i, id: &id, source: &body }]).remove(0)? }
-                let mut w = ix.begin()?;
-                let done = w.put(&id, &body, op, how)?;
+                if p.get("pipeline") == Some("") { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: pipeline cannot be an empty string;")) }
+                let at = if op == OpType::Create || id.is_none() { -4 } else { -3 };
+                let mut c = Coming { index: i.into(), id: id.map(str::to_string), routing: p.get("routing").map(str::to_string), body: need_body(&r.body)?, at, version: None, if_seq: if_seq(p.number("if_seq_no")?, p.number("if_primary_term")?)?, asked: p.get("pipeline").map(str::to_string) };
+                if !self.ingest(&r.who, &mut [&mut c]).remove(0).unwrap_or(Ok(true))? { return Response::ok(dropped(i, id, at)) }
+                let to = self.target(&r.who, &c.index, true, p.flag("require_alias")?)?;
+                let (id, how) = (c.id.clone().unwrap_or_else(|| self.new_id()), c.how(&to)?);
+                let mut w = to.ix.begin()?;
+                let done = w.put(&id, &c.body, op, how)?;
                 w.finish(refresh)?;
-                Response::with(write_status(&done), written(i, &done, &p))
+                Response::with(write_status(&done), written(&to.ix.name, &done, &p))
             }
             "GET" | "HEAD" if !create => {
                 p.check(&r.path, &[&SOURCE[..], &["realtime", "refresh", "routing", "version"]].concat())?;
@@ -578,31 +582,32 @@ impl Engine {
             let id = match &meta["_id"] { Value::Null => None, Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[_id] must be a string")) };
             if id.is_none() && ["update", "delete"].contains(&action) { return Err(bad("an id is required")) }
             let pipeline = match &meta["pipeline"] { Value::Null => p.get("pipeline").map(str::to_string), Value::String(s) => Some(s.clone()), _ => return Err(bad("[pipeline] must be a string")) };
-            if action == "update" && pipeline.is_some() { return Err(bad("Speir doesn't support [pipeline] with update")) }
             let body = if action == "delete" { Value::Null } else {
                 // (Elasticsearch leaves out a last one without a record.)
                 let Some((n, line)) = lines.next() else { cut = true; break };
                 json::read(line).map_err(|e| EsError::bad(format!("line {} isn't valid JSON: {e}", n + 1)))?
             };
-            let id = id.or_else(|| Some(self.new_id()));
             let routing = match &meta["routing"] { Value::Null => p.get("routing").map(str::to_string), Value::String(s) => Some(s.clone()), v @ Value::Number(_) => Some(v.to_string()), _ => return Err(bad("[routing] must be a string")) };
             let number = |k: &str| -> Res<Option<u64>> { match &meta[k] { Value::Null => Ok(None), v => v.as_u64().map(Some).ok_or_else(|| bad(&format!("[{k}] must be a whole number"))) } };
             let if_seq = if_seq(number("if_seq_no")?, number("if_primary_term")?)?;
             if action == "create" && if_seq.is_some() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: create operations do not support compare and set. use index instead;")) }
             let shown = if action != "update" { None } else { body.get("_source").or(meta.get("_source")).cloned().or(p.source()).map(|s| Shown::updated(&s)).transpose()?.flatten() };
-            ops.push(Op { action, index, need_alias, id, pipeline, routing, if_seq, shown, body });
+            ops.push(Op { action, index, need_alias, id, pipeline, routing, if_seq, version: None, shown, body });
         }
         if ops.is_empty() { return Err(if cut { EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: no requests added;") } else { EsError::parse("request body is required") }) }
+        let (mut items, mut errors) = (vec![Value::Null; ops.len()], false);
+        let took = self.bulk_ingest(who, &mut ops, &mut items, &mut errors);
         let mut targets: BTreeMap<(String, bool), Res<Target>> = BTreeMap::new();
-        for op in &ops {
+        for (n, op) in ops.iter_mut().enumerate() {
+            if !items[n].is_null() { continue }
+            if op.id.is_none() { op.id = Some(self.new_id()) }
             // A delete doesn't create an index.
             let create = op.action != "delete";
             let known = targets.get(&(op.index.clone(), op.need_alias));
             if known.is_some_and(|t| t.is_ok() || !create) { continue }
             targets.insert((op.index.clone(), op.need_alias), self.target(who, &op.index, create, op.need_alias).and_then(|t| t.ix.check_open().map(|_| t)));
         }
-        let mut items = vec![Value::Null; ops.len()];
-        let mut errors = false;
+        let waits: Vec<bool> = items.iter().map(Value::is_null).collect();
         let mut item = |n: usize, op: &Op, name: &str, r: Res<(Written, Option<Value>)>| {
             let mut v = match &r { Ok((w, None)) => written(name, w, p), Ok((w, Some(get))) => { let mut v = written(name, w, p); v["get"] = get.clone(); v } Err(e) => { errors = true; json!({"_index": name, "_id": op.id, "error": e.body()}) } };
             v["status"] = json!(match &r { Ok((w, _)) => write_status(w), Err(e) => e.status });
@@ -610,39 +615,54 @@ impl Engine {
         };
         // Each index's writes happen in order under one lock and are made durable together, whatever name they came by.
         let mut by_index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (n, op) in ops.iter_mut().enumerate() {
+        for (n, op) in ops.iter_mut().enumerate().filter(|(n, _)| waits[*n]) {
             let routed = targets[&(op.index.clone(), op.need_alias)].as_ref().map_err(EsError::clone).and_then(|t| Ok((t.ix.name.clone(), t.routed(op.routing.as_deref())?.map(str::to_string))));
             match routed { Ok((index, routing)) => { op.routing = routing; by_index.entry(index).or_default().push(n) } Err(e) => { let name = op.index.clone(); item(n, op, &name, Err(e)) } }
         }
         let indexes: BTreeMap<String, Arc<Index>> = targets.into_values().filter_map(Res::ok).map(|t| (t.ix.name.clone(), t.ix)).collect();
         for (name, which) in &by_index {
             let ix = &indexes[name];
-            // Before taking the index's write lock: a processor can be slow.
-            let refused = self.process(ix, &mut ops, which);
             let mut w = ix.begin()?;
             for n in which {
                 let op = &ops[*n];
-                if let Some(e) = refused.get(n) { item(*n, op, name, Err(e.clone())); continue }
                 let id = op.id.as_deref().expect("every operation has an id by now");
-                let how = How { routing: op.routing.as_deref(), if_seq: op.if_seq, version: None };
+                let how = How { routing: op.routing.as_deref(), if_seq: op.if_seq, version: op.version };
                 let done = match op.action { "delete" => w.delete(id, how), "update" => w.update(id, &op.body, how), "create" => w.put(id, &op.body, OpType::Create, how), _ => w.put(id, &op.body, OpType::Index, how) };
                 item(*n, op, name, done.and_then(|d| { let shown = op.shown.as_ref().map(|s| s.after(id, &d, &w, &ix.mapping())).transpose()?; Ok((d, shown)) }));
             }
             w.finish(refresh)?;
         }
-        Response::ok(json!({"errors": errors, "took": started.elapsed().as_millis() as u64, "items": items}))
+        let mut out = json!({"errors": errors, "took": started.elapsed().as_millis() as u64});
+        if let Some(ms) = took { out["ingest_took"] = json!(ms) }
+        out["items"] = Value::Array(items);
+        Response::ok(out)
     }
 
-    /// Replace the records of a bulk request with what their processors make of them. Returns the ones that failed.
-    fn process(&self, ix: &Index, ops: &mut [Op], which: &[usize]) -> HashMap<usize, EsError> {
-        let mut by_pipeline: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for n in which { if let Some(name) = pipeline(ops[*n].pipeline.as_deref(), ix).filter(|_| ["index", "create"].contains(&ops[*n].action)) { by_pipeline.entry(name).or_default().push(*n) } }
-        let mut refused = HashMap::new();
-        for (name, which) in by_pipeline {
-            let docs: Vec<Incoming> = which.iter().map(|n| Incoming { index: &ix.name, id: ops[*n].id.as_deref().unwrap_or_default(), source: &ops[*n].body }).collect();
-            for (n, done) in which.into_iter().zip(self.processors.run(&name, &docs)) { match done { Ok(v) => ops[n].body = v, Err(e) => { refused.insert(n, e); } } }
+    /// Take the records of a bulk request through their pipelines. Those that end there get their answer. Of an update that's
+    /// the record that's saved when there's none yet. It says how long it took, if there was any pipeline.
+    fn bulk_ingest(&self, who: &Access, ops: &mut [Op], items: &mut [Value], errors: &mut bool) -> Option<u64> {
+        let started = Instant::now();
+        let mut which: Vec<(usize, Coming)> = vec![];
+        for (n, op) in ops.iter_mut().enumerate() {
+            let part = part_of(op);
+            if op.action == "delete" || part.is_some_and(|k| !op.body[k].is_object()) { continue }
+            let body = match part { Some(k) => op.body[k].take(), None => op.body.take() };
+            // (A record that an update makes doesn't know its id yet, and only `upsert` goes through the pipeline of the request.)
+            which.push((n, Coming { index: op.index.clone(), id: op.id.clone().filter(|_| part.is_none()), routing: op.routing.clone(), body, at: if op.action == "create" { -4 } else { -3 }, version: None, if_seq: op.if_seq, asked: op.pipeline.clone().filter(|_| part != Some("doc")) }));
         }
-        refused
+        let done = self.ingest(who, &mut which.iter_mut().map(|w| &mut w.1).collect::<Vec<_>>());
+        let any = done.iter().any(Option::is_some);
+        for ((n, c), done) in which.into_iter().zip(done) {
+            let op = &mut ops[n];
+            let part = part_of(op);
+            match done {
+                Some(Err(e)) => { *errors = true; items[n] = json!({op.action: {"_index": op.index, "_id": op.id, "status": e.status, "error": e.body()}}); }
+                Some(Ok(false)) => { let mut v = dropped(&op.index, op.id.as_deref(), c.at); v["status"] = json!(200); items[n] = json!({op.action: v}); }
+                // (An update stays with the record that it's for.)
+                _ => { op.routing = c.routing; if let Some(k) = part { op.body[k] = c.body } else { (op.index, op.id, op.if_seq, op.version, op.body) = (c.index, c.id, c.if_seq, c.version, c.body) } }
+            }
+        }
+        any.then(|| started.elapsed().as_millis() as u64)
     }
 
     fn security(&self, m: &str, rest: &[&str], r: &Request, p: &Params, path: &str) -> Res<Response> {
@@ -659,28 +679,6 @@ impl Engine {
             }
             ("GET", ["api_key"]) => { p.check(path, &["id", "name", "owner"])?; Response::ok(self.keys.list(p.get("id"), p.get("name"))?) }
             ("DELETE", ["api_key"]) => { p.check(path, &[])?; Response::ok(self.keys.delete(&need_body(&r.body)?)?) }
-            _ => Err(EsError::unsupported(format!("{m} {path}"))),
-        }
-    }
-
-    fn pipelines(&self, m: &str, rest: &[&str], r: &Request, p: &Params, path: &str) -> Res<Response> {
-        p.check(path, &[])?;
-        r.who.everything("use _ingest")?;
-        let show = |n: &str| json!({"description": "Set with SPEIR_PROCESSORS when Speir starts", "processors": [], "name": n});
-        match (m, rest) {
-            ("GET", []) => Response::ok(Value::Object(self.processors.names().map(|n| (n.to_string(), show(n))).collect())),
-            ("GET", [name]) => { if self.processors.check(name).is_err() { return Response::with(404, json!({})) } Response::ok(json!({*name: show(name)})) }
-            ("GET" | "POST", [name, "_simulate"]) => {
-                self.processors.check(name)?;
-                let body = need_body(&r.body)?;
-                let docs = body["docs"].as_array().ok_or_else(|| EsError::parse("[docs] required property is missing"))?;
-                let named: Vec<(&str, &str)> = docs.iter().map(|d| (d["_index"].as_str().unwrap_or("_index"), d["_id"].as_str().unwrap_or("_id"))).collect();
-                if docs.iter().any(|d| !d["_source"].is_object()) { return Err(EsError::parse("every one of [docs] needs a [_source] object")) }
-                let incoming: Vec<Incoming> = docs.iter().zip(&named).map(|(d, (index, id))| Incoming { index, id, source: &d["_source"] }).collect();
-                let out: Vec<Value> = self.processors.run(name, &incoming).into_iter().zip(&named).map(|(done, (index, id))| match done { Ok(s) => json!({"doc": {"_index": index, "_id": id, "_version": "-3", "_source": s}}), Err(e) => json!({"error": e.body()}) }).collect();
-                Response::ok(json!({"docs": out}))
-            }
-            ("PUT" | "DELETE", [_]) => Err(EsError::unsupported("changing pipelines over the API; they are set with SPEIR_PROCESSORS when it starts")),
             _ => Err(EsError::unsupported(format!("{m} {path}"))),
         }
     }
@@ -937,10 +935,8 @@ fn settings(ix: &Index, flat: bool) -> Value {
 }
 /// Whether a path of one part is about indexes.
 fn whole_index(name: &str) -> bool { !name.starts_with('_') || name == "_all" }
-/// The processor for a record: the one the request names, or else the index's own. `_none` is none.
-fn pipeline(asked: Option<&str>, ix: &Index) -> Option<String> {
-    match asked { Some("_none") => None, Some(p) => Some(p.into()), None => ix.mapping().default_pipeline().map(str::to_string) }
-}
+/// Where the record is in an update that there may be none for yet.
+fn part_of(op: &Op) -> Option<&'static str> { if op.action != "update" { None } else if op.body["doc_as_upsert"] == true { Some("doc") } else { Some("upsert") } }
 fn too_large(n: usize) -> EsError {
     let most = search::MAX_WINDOW;
     EsError::bad(format!("Batch size is too large, size must be less than or equal to: [{most}] but was [{n}]. Scroll batch sizes cost as much memory as result windows so they are controlled by the [index.max_result_window] index level setting."))

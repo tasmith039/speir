@@ -21,7 +21,7 @@ impl Grant {
 }
 
 /// `logs-*` covers every name that starts with `logs-`.
-fn matches(pattern: &str, name: &str) -> bool {
+pub fn matches(pattern: &str, name: &str) -> bool {
     match pattern.split_once('*') {
         None => pattern == name,
         Some((start, rest)) => name.strip_prefix(start).is_some_and(|left| (0..=left.len()).filter(|i| left.is_char_boundary(*i)).any(|i| matches(rest, &left[i..]))),

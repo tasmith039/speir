@@ -692,8 +692,6 @@ impl Mapping {
         Ok(f)
     }
 
-    /// The processor that every record saved to this index goes through, unless the request names another.
-    pub fn default_pipeline(&self) -> Option<&str> { self.settings["default_pipeline"].as_str().filter(|p| *p != "_none") }
     pub fn needs_routing(&self) -> bool { self.json["_routing"]["required"] == true }
 
     pub fn schema(&self) -> Schema {
@@ -820,7 +818,7 @@ fn is_nested(json: &Value, path: &str) -> bool { path.split('.').fold(json, |nod
 const HARMLESS_SETTINGS: [&str; 12] = ["number_of_shards", "number_of_replicas", "refresh_interval", "codec", "auto_expand_replicas", "number_of_routing_shards", "translog.*", "merge.*", "soft_deletes.*", "unassigned.*", "store.*", "priority"];
 
 /// Settings of an existing index that can be changed.
-pub fn can_change(k: &str) -> bool { ["refresh_interval", "number_of_replicas", "default_pipeline", "auto_expand_replicas", "translog.*", "merge.*", "unassigned.*", "priority"].iter().any(|h| crate::search::glob(h, k)) }
+pub fn can_change(k: &str) -> bool { ["refresh_interval", "number_of_replicas", "default_pipeline", "final_pipeline", "auto_expand_replicas", "translog.*", "merge.*", "unassigned.*", "priority"].iter().any(|h| crate::search::glob(h, k)) }
 
 /// Settings by their full names, but [analysis] as an object.
 pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
@@ -844,7 +842,7 @@ pub fn normalise_settings(settings: Option<&Value>) -> Res<Value> {
                 deep_merge(out.entry("analysis").or_insert(json!({})), &nested);
             }
             "max_ngram_diff" | "max_shingle_diff" => { let s = text(&v); if !v.is_null() && s.as_str().and_then(|s| s.parse::<u32>().ok()).is_none() { return Err(EsError::bad(format!("Failed to parse value [{v}] for setting [index.{k}]"))) } out.insert(k.into(), s); }
-            "default_pipeline" if v.is_string() || v.is_null() => { out.insert(k.into(), v); }
+            "default_pipeline" | "final_pipeline" if v.is_string() || v.is_null() => { out.insert(k.into(), v); }
             "mapping.ignore_malformed" | "mapping.coerce" | "mapping.exclude_source_vectors" => { if !v.is_null() { flag(&v, k)?; } out.insert(k.into(), text(&v)); }
             "soft_deletes.enabled" if text(&v) != "true" => return Err(EsError::bad("Creating indices with soft-deletes disabled is no longer supported. Please do not specify a value for setting [index.soft_deletes.enabled].")),
             // Accepted because every Elasticsearch app sends them; there is always one shard and no replica.

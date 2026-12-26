@@ -30,7 +30,7 @@ pub enum V { Null, Bool(bool), Byte(i8), Short(i16), Char(u16), Int(i32), Long(i
 /// A list, or an array when it says of what.
 pub struct List { pub all: RefCell<Vec<V>>, pub of: Option<super::Ty>, pub fixed: bool, pub changes: Cell<u32>, /** What it was made from, and how often that had changed. */ pub part: Option<(V, u32)> }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Order { Hash, Linked, Sorted }
+pub enum Order { Hash, Linked, Sorted, /** A record in a pipeline: its fields, and then what else it has, each as in a map of their own. */ Record }
 /// A map, or a set, of which only the keys count.
 pub struct Dict { pub all: RefCell<IndexMap<Key, V>>, pub order: Order, pub fixed: bool, room: Cell<usize>, changes: Cell<u32>, pub view: Option<View>, /** What a script may do with it, if it's [ctx]. */ pub rules: Option<Rules> }
 /// The keys or the entries of a map: a set that changes with it.
@@ -126,6 +126,13 @@ impl Dict {
             Order::Linked => {}
             Order::Hash => { let room = self.room.get() as u32 - 1; all.sort_by_key(|(k, _)| { let h = k.1 as u32; (h ^ (h >> 16)) & room }) }
             Order::Sorted => all.sort_by(|a, b| compare(&a.0.0, &b.0.0).unwrap_or(std::cmp::Ordering::Equal)),
+            Order::Record => {
+                let other = |k: &Key| matches!(&k.0, V::Str(s) if crate::ingest::METADATA.contains(&&**s));
+                let fields = all.iter().filter(|(k, _)| !other(k)).count();
+                let mut room = 16;
+                while fields * 4 > room * 3 { room *= 2 }
+                all.sort_by_key(|(k, _)| { let (h, o) = (k.1 as u32, other(k)); (o, (h ^ (h >> 16)) & (if o { 15 } else { room as u32 - 1 })) })
+            }
         }
         all.into_iter().map(|(k, v)| (k.0, v)).collect()
     }
@@ -145,8 +152,8 @@ impl V {
             V::Null => "null", V::Bool(_) => "java.lang.Boolean", V::Byte(_) => "java.lang.Byte", V::Short(_) => "java.lang.Short", V::Char(_) => "java.lang.Character", V::Int(_) => "java.lang.Integer", V::Long(_) => "java.lang.Long",
             V::Float(_) => "java.lang.Float", V::Double(_) => "java.lang.Double", V::Str(_) => "java.lang.String",
             V::List(l) => match &l.of { None => "java.util.ArrayList", Some(_) => "def[]" },
-            V::Map(m) => match m.order { Order::Hash => "java.util.HashMap", Order::Linked => "java.util.LinkedHashMap", Order::Sorted => "java.util.TreeMap" },
-            V::Set(m) => match m.order { Order::Hash => "java.util.HashSet", Order::Linked => "java.util.LinkedHashSet", Order::Sorted => "java.util.TreeSet" },
+            V::Map(m) => match m.order { Order::Hash => "java.util.HashMap", Order::Linked => "java.util.LinkedHashMap", Order::Sorted => "java.util.TreeMap", Order::Record => "org.elasticsearch.ingest.IngestCtxMap" },
+            V::Set(m) => match m.order { Order::Hash => "java.util.HashSet", Order::Linked => "java.util.LinkedHashSet", Order::Sorted => "java.util.TreeSet", Order::Record => "java.util.Set" },
             V::Obj(o) => match &**o {
                 Obj::Builder(_) => "java.lang.StringBuilder", Obj::Term(_) => "org.apache.lucene.analysis.tokenattributes.PackedTokenAttributeImpl", Obj::Pattern(..) => "java.util.regex.Pattern", Obj::Matcher(_) => "java.util.regex.Matcher", Obj::Fun(_) => "lambda", Obj::Iter(_) => "java.util.Iterator", Obj::Entry(..) => "java.util.Map$Entry",
                 Obj::Stream(_) => "java.util.stream.Stream", Obj::Optional(_) => "java.util.Optional", Obj::Collector(_) => "java.util.stream.Collector", Obj::Stats(_) => "java.util.DoubleSummaryStatistics", Obj::Time(t) => t.class(),

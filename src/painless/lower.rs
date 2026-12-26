@@ -266,7 +266,7 @@ impl Lower<'_> {
             Is::Map(all) => { let mut out = vec![]; for (k, v) in all { out.push((self.x(k)?.0, self.x(v)?.0)) } (E::Map(out), Ty::Class("HashMap")) }
             Is::Field(of, name, safe) => {
                 if let Is::Class(c) = &of.is { let class = named(c)?; let ty = super::library::constant(class, name).map(|v| kind(&v)).ok_or(()).or_else(|()| argument(format!("static field [{}, {name}] not found", full_name(class))))?; return Ok((E::Class(class, name.clone()), ty)) }
-                let (e, ty) = self.x(of)?;
+                let (e, ty) = self.x(of).map(open)?;
                 if let Ty::Class(c) = ty && let Some(all) = super::readable(c) { return all.iter().find(|(n, _)| n == name).map(|(_, ty)| (E::Field(Box::new(e), name.as_str().into(), *safe), ty.clone())).ok_or(()).or_else(|()| argument(format!("field [{}, {name}] not found", full_name(c)))) }
                 if ty.width().is_some() || ty == Ty::Bool { return argument(format!("field [{}, {name}] not found", ty.name())) }
                 let gives = match (&ty, kin(&ty)) {
@@ -292,7 +292,7 @@ impl Lower<'_> {
                     let args = match known { Some(m) => args.iter().zip(&m.takes).map(|(x, to)| self.to(x, to, How::Passed)).collect::<Run<_>>()?, None => self.all(args)? };
                     return Ok((E::Static(class, name.as_str().into(), args), known.map_or(Ty::Double, |m| m.gives.clone())))
                 }
-                let (e, ty) = self.x(of)?;
+                let (e, ty) = self.x(of).map(open)?;
                 if let Ty::Class(c) = ty && let Some(all) = super::readable(c) {
                     let found = all.iter().find(|(n, ty)| args.is_empty() && *name == if *ty == Ty::Bool { getter(n).replacen("get", "is", 1) } else { getter(n) });
                     return found.map(|(_, ty)| (E::Method(Box::new(e), name.as_str().into(), vec![], *safe), ty.clone())).ok_or(()).or_else(|()| argument(format!("member method [{}, {name}/0] not found", full_name(c))))
@@ -312,7 +312,7 @@ impl Lower<'_> {
                 if let Some((i, ty, takes)) = self.own.get(&(name.clone(), n)).cloned() { return Ok((E::Own(i, args.iter().zip(&takes).map(|(x, to)| self.to(x, to, How::Passed)).collect::<Run<_>>()?), ty)) }
                 let Some(f) = self.given.calls.iter().find(|f| f.0 == name && f.1.len() == n) else { return argument(format!("Unknown call [{name}] with [{n}] arguments.")) };
                 let args = args.iter().zip(f.1).map(|(x, to)| self.to(x, to, How::Passed)).collect::<Run<_>>()?;
-                (E::Host(f.0.into(), args), if name == "emit" { Ty::Void } else if ["$", "field", "metadata"].contains(&name.as_str()) { Ty::Def } else if name == "parse" { Ty::Long } else { Ty::Double })
+                (E::Host(f.0.into(), args), if name == "emit" { Ty::Void } else if ["$", "field"].contains(&name.as_str()) { Ty::Def } else if name == "metadata" { Ty::Class("Metadata") } else if name == "parse" { Ty::Long } else { Ty::Double })
             }
             Is::New(class, args) => {
                 let class = named(class)?;
@@ -399,7 +399,7 @@ impl Lower<'_> {
             Is::Name(n) => match self.find(n) { Some((_, _, true)) if self.scopes.len() > 1 => return argument(format!("invalid assignment: cannot assign a value to the read-only variable [{n}]")), Some((slot, ty, _)) => (Place::Local(slot), ty), None => return argument(format!("cannot resolve symbol [{n}]")) },
             Is::Field(of, name, _) => {
                 if matches!(of.is, Is::Class(_)) { return argument(format!("invalid assignment: cannot assign a value to the static field [{name}]")) }
-                let (e, ty) = self.x(of)?;
+                let (e, ty) = self.x(of).map(open)?;
                 if let Ty::Class(c) = ty && super::readable(c).is_some() { return argument(format!("Illegal shortcut on field [{name}] for type [{}]", full_name(c))) }
                 (Place::Field(Box::new(e), name.as_str().into()), Ty::Def)
             }
@@ -457,6 +457,8 @@ fn needed(a: &X, b: &X) -> Run<()> {
 fn named(class: &str) -> Run<&'static str> { super::class_named(class).ok_or(()).or_else(|()| argument(format!("cannot resolve symbol [{class}]"))) }
 fn getter(name: &str) -> String { let mut c = name.chars(); format!("get{}{}", c.next().unwrap_or_default().to_uppercase(), c.as_str()) }
 fn kind(v: &super::V) -> Ty { use super::V; match v { V::Bool(_) => Ty::Bool, V::Byte(_) => Ty::Byte, V::Short(_) => Ty::Short, V::Char(_) => Ty::Char, V::Int(_) => Ty::Int, V::Long(_) => Ty::Long, V::Float(_) => Ty::Float, V::Double(_) => Ty::Double, V::Str(_) => Ty::Class("String"), v => super::class_named(super::short(v.class())).map_or(Ty::Def, Ty::Class) } }
+/// What `metadata()` gives has other fields for each kind of script, so those are only known when it runs.
+fn open((e, ty): (E, Ty)) -> (E, Ty) { (e, if ty == Ty::Class("Metadata") { Ty::Def } else { ty }) }
 fn described(x: &X) -> String {
     match &x.is {
         Is::Two(op, ..) => format!("{} operation [{}]", match op { Op::Add => "addition", Op::Sub => "subtraction", Op::Mul => "multiplication", Op::Div => "division", Op::Rem => "remainder", Op::Eq => "equals", Op::Ne => "not equals", Op::Both => "boolean and", Op::Either => "boolean or", Op::Lt => "less than", Op::Le => "less than or equals", Op::Gt => "greater than", Op::Ge => "greater than or equals", _ => "binary" }, op.text()),

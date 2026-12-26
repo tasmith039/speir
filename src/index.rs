@@ -130,6 +130,15 @@ pub struct Written {
     pub result: &'static str,
 }
 
+/// What an update comes down to for a record.
+pub enum Change {
+    /// Nothing is written, and this is the answer.
+    Done(Written),
+    /// Save this. `seq` is that of the record that it's in place of.
+    Put { source: Value, routing: Option<String>, seq: Option<u64> },
+    Delete { routing: Option<String> },
+}
+
 pub struct Found {
     pub version: u64,
     pub seq: u64,
@@ -684,7 +693,16 @@ impl Write_<'_> {
     }
 
     /// `_update`: merge `doc` into the record, keeping every field it doesn't mention, or let a script change it.
-    pub fn update(&mut self, id: &str, body: &Value, how: How) -> Res<Written> {
+    pub fn update(&mut self, id: &str, body: &Value, how: How) -> Res<Written> { let new = self.change(id, body, how)?; self.carry_out(id, new, how) }
+    pub fn carry_out(&mut self, id: &str, new: Change, how: How) -> Res<Written> {
+        match new {
+            Change::Done(w) => Ok(w),
+            Change::Put { source, routing, .. } => self.put(id, &source, OpType::Index, How { routing: routing.as_deref(), ..how }),
+            Change::Delete { routing } => self.delete(id, How { routing: routing.as_deref(), ..how }),
+        }
+    }
+    /// Work out what an update does, without doing it.
+    pub fn change(&self, id: &str, body: &Value, how: How) -> Res<Change> {
         check_id(id)?;
         let obj = body.as_object().ok_or_else(|| EsError::parse("the update must be a JSON object"))?;
         for k in obj.keys() {
@@ -699,19 +717,16 @@ impl Write_<'_> {
         let current = self.index.current(&self.state, &self.searcher, id)?;
         if current.is_none() && !as_upsert && body.get("upsert").is_none() { return Err(EsError::new(404, "document_missing_exception", format!("[{id}]: document missing"))) }
         self.check(id, &how, current.as_ref().map(|c| (c.version, c.seq)))?;
-        let Some(cur) = current else {
-            return self.put(id, if as_upsert { doc } else { &body["upsert"] }, OpType::Index, how);
-        };
+        let Some(cur) = current else { return Ok(Change::Put { source: if as_upsert { doc } else { &body["upsert"] }.clone(), routing: how.routing.map(str::to_string), seq: None }) };
         let mut merged = cur.source.clone();
         merge_doc(&mut merged, doc);
         if merged == cur.source && body["detect_noop"] != false {
-            return Ok(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" });
+            return Ok(Change::Done(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" }));
         }
-        let seq = self.write(id, cur.version + 1, how.routing.or(cur.routing.as_deref()), Some(&merged), true)?;
-        Ok(Written { id: id.into(), version: cur.version + 1, seq, result: "updated" })
+        Ok(Change::Put { source: merged, routing: how.routing.map(str::to_string).or(cur.routing), seq: Some(cur.seq) })
     }
 
-    fn scripted(&mut self, id: &str, script: &Value, body: &Map<String, Value>, how: How) -> Res<Written> {
+    fn scripted(&self, id: &str, script: &Value, body: &Map<String, Value>, how: How) -> Res<Change> {
         let wrong = |why: String| EsError::new(400, "x_content_parse_exception", format!("[UpdateRequest] {why}"));
         let of = |k: &str, v: &Value| wrong(format!("{k} doesn't support values of type: {}", token(v)));
         if !script.is_string() && !script.is_object() { return Err(of("script", script)) }
@@ -727,19 +742,20 @@ impl Write_<'_> {
         let run = |r: Record| Changer::new(&updates::of_update(script)?, Rules::One).change(&r).map_err(updates::executed);
         let Some(cur) = current else {
             let new = upsert.expect("checked above");
-            if !runs { return self.put(id, new, OpType::Index, how) }
+            let put = |source: Value| Ok(Change::Put { source, routing: how.routing.map(str::to_string), seq: None });
+            if !runs { return put(new.clone()) }
             let r = run(Record { index: self.index.name.clone(), id: Some(id.into()), version: None, routing: None, op: Some("create".into()), source: new.clone() })?;
             // (It wasn't there, and it still isn't.)
-            if r.op.as_deref() != Some("create") { return Ok(Written { id: id.into(), version: 0, seq: 0, result: "nothing" }) }
-            return self.put(id, &r.source, OpType::Index, how)
+            if r.op.as_deref() != Some("create") { return Ok(Change::Done(Written { id: id.into(), version: 0, seq: 0, result: "nothing" })) }
+            return put(r.source)
         };
-        let routing = how.routing.or(cur.routing.as_deref());
+        let routing = how.routing.map(str::to_string).or_else(|| cur.routing.clone());
         let r = run(Record { index: self.index.name.clone(), id: Some(id.into()), version: Some(cur.version as i64), routing: cur.routing.clone(), op: Some("index".into()), source: cur.source.clone() })?;
-        match r.op.as_deref() {
-            Some("index") => { let seq = self.write(id, cur.version + 1, routing, Some(&r.source), true)?; Ok(Written { id: id.into(), version: cur.version + 1, seq, result: "updated" }) }
-            Some("delete") => self.delete(id, How { routing, ..how }),
-            _ => Ok(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" }),
-        }
+        Ok(match r.op.as_deref() {
+            Some("index") => Change::Put { source: r.source, routing, seq: Some(cur.seq) },
+            Some("delete") => Change::Delete { routing },
+            _ => Change::Done(Written { id: id.into(), version: cur.version, seq: cur.seq, result: "noop" }),
+        })
     }
 
     fn sync(&mut self) -> Res<()> {

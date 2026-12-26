@@ -110363,18 +110363,18 @@ null
 "inference": false
 }
 },
-"topics": {
-"rank_features": {
-"type": "rank_features",
+"v": {
+"dense_vector": {
+"type": "dense_vector",
 "metadata_field": false,
 "searchable": true,
 "aggregatable": false,
 "inference": false
 }
 },
-"v": {
-"dense_vector": {
-"type": "dense_vector",
+"topics": {
+"rank_features": {
+"type": "rank_features",
 "metadata_field": false,
 "searchable": true,
 "aggregatable": false,
@@ -110512,6 +110512,12 @@ null
 "news": 29,
 "art": 31
 },
+"bl": [
+-7,
+6,
+-9,
+-2
+],
 "b": [
 108,
 -86,
@@ -110563,12 +110569,6 @@ null
 0.32,
 -0.116,
 0.783
-],
-"bl": [
--7,
-6,
--9,
--2
 ]
 },
 "fields": null
@@ -110594,6 +110594,12 @@ null
 "food": 42,
 "art": 14
 },
+"bl": [
+-8,
+-6,
+5,
+-6
+],
 "b": [
 -116,
 8,
@@ -110645,12 +110651,6 @@ null
 -0.455,
 -0.309,
 0.395
-],
-"bl": [
--8,
--6,
-5,
--6
 ]
 },
 "fields": null
@@ -110677,6 +110677,12 @@ null
 "news": 45,
 "food": 11
 },
+"bl": [
+6,
+-5,
+7,
+7
+],
 "b": [
 -111,
 -40,
@@ -110728,12 +110734,6 @@ null
 -0.487,
 0.343,
 0.91
-],
-"bl": [
-6,
--5,
-7,
-7
 ]
 },
 "fields": null
@@ -111401,6 +111401,12 @@ null
 "news": 29,
 "art": 31
 },
+"bl": [
+-7,
+6,
+-9,
+-2
+],
 "b": [
 108,
 -86,
@@ -111452,12 +111458,6 @@ null
 0.32,
 -0.116,
 0.783
-],
-"bl": [
--7,
-6,
--9,
--2
 ]
 }
 },
@@ -148278,6 +148278,3593 @@ true
 "chair. \"$6 <em>desk</em>"
 ]
 }
+},
+"pipelines: set": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"a": {
+"b": "v- Hello, World "
+},
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: set, copied": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"a": {
+"x.y": 1,
+"k": "v"
+},
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: set, not over": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: append": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c",
+"42"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: remove": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1
+},
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: remove, kept": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"after": "0"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: rename": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"m": {
+"n": "42"
+},
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: rename, there already": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "field [s] already exists"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "field [s] already exists"
+}
+}
+]
+}
+},
+"pipelines: rename, not there": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "field [nope] doesn't exist"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "field [nope] doesn't exist"
+}
+}
+]
+}
+},
+"pipelines: convert": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": 42,
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: convert, not a number": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "unable to convert [ Hello, World ] to long"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "unable to convert [ Hello, World ] to long",
+"caused_by": {
+"type": "number_format_exception",
+"reason": "For input string: \" Hello, World \""
+}
+}
+}
+]
+}
+},
+"pipelines: convert, auto": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: convert, ip": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "'42' is not an IP string literal."
+}
+],
+"type": "illegal_argument_exception",
+"reason": "'42' is not an IP string literal."
+}
+}
+]
+}
+},
+"pipelines: date": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"@timestamp": "2024-02-03T04:05:06.000+01:00",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: date, not one": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "unable to parse date [ Hello, World ]"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "unable to parse date [ Hello, World ]",
+"caused_by": {
+"type": "stackless_date_time_exception",
+"reason": "failed to parse date field [ Hello, World ] with format [iso8601]"
+}
+}
+}
+]
+}
+},
+"pipelines: date, another shape": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"d": "Sat 2024/02/03 Z",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: split": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": [
+" Hello",
+"World "
+],
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: join": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": "b-a-c",
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: sort": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"c",
+"b",
+"a"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: trim": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": "Hello, World",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: uppercase": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"B",
+"A",
+"C"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: lowercase": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"low": " hello, world ",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: gsub": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " HeLo, WorLd ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: bytes": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": 1536,
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: html_strip": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "\nfat & bold\n",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: json": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"j": {
+"a": [
+1,
+{
+"b": null
+}
+],
+"c": 1.5
+},
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: json, at the root": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"a": [
+1,
+{
+"b": null
+}
+],
+"c": 1.5,
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: json, not any": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "x_content_parse_exception",
+"reason": "[1:2] Unrecognized token 'Hello': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: (String)\" Hello, World \"; line: 1, column: 2]"
+}
+],
+"type": "x_content_parse_exception",
+"reason": "[1:2] Unrecognized token 'Hello': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: (String)\" Hello, World \"; line: 1, column: 2]",
+"caused_by": {
+"type": "json_parse_exception",
+"reason": "Unrecognized token 'Hello': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: (String)\" Hello, World \"; line: 1, column: 2]"
+}
+}
+}
+]
+}
+},
+"pipelines: kv": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"a": [
+"1",
+"3"
+],
+"b": "2",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: kv, some": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"p_b": "2",
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: csv": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"a": "a",
+"b": "b \"c\"",
+"c": "-",
+"d": "d",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: dissect": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"ip": "10.0.0.1",
+"verb": "GET",
+"HTTP": "1.0",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"path": "/a.gif",
+"s": " Hello, World ",
+"at": "10/Oct/2000:13:55:36-0700",
+"size": "2326",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06",
+"user": "frank"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: dissect, no match": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "find_match",
+"reason": "Unable to find match for dissect pattern: %{a}|%{b} against source:  Hello, World "
+}
+],
+"type": "find_match",
+"reason": "Unable to find match for dissect pattern: %{a}|%{b} against source:  Hello, World "
+}
+}
+]
+}
+},
+"pipelines: grok": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"request": "/a.gif",
+"auth": "frank",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"ident": "-",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"verb": "GET",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"response": "200",
+"bytes": "2326",
+"clientip": "10.0.0.1",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"httpversion": "1.0",
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: grok, the new names": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"source": {
+"address": "10.0.0.1"
+},
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"url": {
+"original": "/a.gif"
+},
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"http": {
+"request": {
+"method": "GET"
+},
+"version": "1.0",
+"response": {
+"body": {
+"bytes": 2326
+},
+"status_code": 200
+}
+},
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06",
+"user": {
+"name": "frank"
+}
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: grok, own patterns": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"hi": "Hello",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"whom": "World",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {
+"_grok_match_index": "0"
+}
+}
+}
+]
+}
+},
+"pipelines: grok, no match": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Provided Grok expressions do not match field value: [ Hello, World ]"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Provided Grok expressions do not match field value: [ Hello, World ]"
+}
+}
+]
+}
+},
+"pipelines: grok, unknown": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: uri_parts": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"url": {
+"path": "/a/b.html",
+"fragment": "top",
+"extension": "html",
+"password": "pw",
+"original": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"scheme": "https",
+"port": 8080,
+"user_info": "me:pw",
+"domain": "example.com",
+"query": "q=1",
+"username": "me"
+},
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: urldecode": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: dot_expander": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x": {
+"y": 1
+},
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: foreach": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"B",
+"A",
+"C"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {
+"_value": null
+}
+}
+}
+]
+}
+},
+"pipelines: foreach, a map": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"new_x.y": 1,
+"new_k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {
+"_key": null,
+"_value": null
+}
+}
+}
+]
+}
+},
+"pipelines: script": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "other",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c",
+"d"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"len": 14,
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "other",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: script, fields": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"a": {
+"b": "42!"
+},
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"k": "v",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: script, wrong": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "script_exception",
+"reason": "runtime error",
+"script": "ctx.nope.x = 1",
+"lang": "painless"
+}
+],
+"type": "script_exception",
+"reason": "runtime error",
+"script": "ctx.nope.x = 1",
+"lang": "painless",
+"caused_by": {
+"type": "null_pointer_exception",
+"reason": "cannot access method/field [x] from a null def reference"
+}
+}
+}
+]
+}
+},
+"pipelines: drop": {
+"status": 200,
+"answer": {
+"docs": [
+null
+]
+}
+},
+"pipelines: fail": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "fail_processor_exception",
+"reason": "no 42"
+}
+],
+"type": "fail_processor_exception",
+"reason": "no 42"
+}
+}
+]
+}
+},
+"pipelines: terminate": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: if": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"yes": true,
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: a wrong if": {
+"status": 400,
+"error": "script_exception"
+},
+"pipelines: ignore_failure": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: on_failure": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"e": "x fail T",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"after": "0",
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: an unknown one": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: an unknown setting": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: a missing setting": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: the wrong kind of setting": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: an error of its own for each record": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"n": 1.0
+},
+"_ingest": {}
+}
+},
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "unable to convert [x] to float"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "unable to convert [x] to float",
+"caused_by": {
+"type": "number_format_exception",
+"reason": "For input string: \"x\""
+}
+}
+},
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "field [n] not present as part of path [n]"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "field [n] not present as part of path [n]"
+}
+},
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "3",
+"_source": {
+"n": [
+1.0,
+2.5
+]
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: on_failure of the pipeline": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"e": "x",
+"n": 1
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: step by step": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "set",
+"status": "success",
+"description": "d",
+"tag": "t",
+"doc": {
+"_index": "_index",
+"_version": "-3",
+"_id": "_id",
+"_source": {
+"a": 1
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+},
+{
+"processor_type": "trim",
+"status": "skipped",
+"if": {
+"condition": "ctx.a == 2",
+"result": false
+}
+},
+{
+"processor_type": "fail",
+"status": "error_ignored",
+"ignored_error": {
+"error": {
+"root_cause": [
+{
+"type": "fail_processor_exception",
+"reason": "x"
+}
+],
+"type": "fail_processor_exception",
+"reason": "x"
+}
+},
+"doc": {
+"_index": "_index",
+"_version": "-3",
+"_id": "_id",
+"_source": {
+"a": 1
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+},
+{
+"processor_type": "fail",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "fail_processor_exception",
+"reason": "y"
+}
+],
+"type": "fail_processor_exception",
+"reason": "y"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: make one": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: make another": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: make a last one": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: read one": {
+"status": 200,
+"answer": {
+"piped-a": {
+"description": "A",
+"version": 3,
+"_meta": {
+"by": "me"
+},
+"processors": [
+{
+"set": {
+"field": "by",
+"value": "a"
+}
+},
+{
+"drop": {
+"if": "ctx.skip == true"
+}
+},
+{
+"fail": {
+"if": "ctx.bad == true",
+"message": "bad one"
+}
+}
+]
+}
+}
+},
+"pipelines: read some": {
+"status": 200,
+"answer": {
+"piped-last": {},
+"piped-a": {},
+"piped-b": {}
+}
+},
+"pipelines: read one that is not there": {
+"status": 404,
+"error": "GET"
+},
+"pipelines: one that is wrong": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: one with something unknown": {
+"status": 400,
+"error": "parse_exception"
+},
+"pipelines: an index with two": {
+"status": 200,
+"answer": {
+"acknowledged": true,
+"shards_acknowledged": true,
+"index": "piped"
+}
+},
+"pipelines: save 0": {
+"status": 201,
+"answer": {
+"_index": "piped",
+"_id": "0",
+"_version": 1,
+"result": "created",
+"_seq_no": 0,
+"_primary_term": 1
+}
+},
+"pipelines: save 1": {
+"status": 201,
+"answer": {
+"_index": "piped",
+"_id": "1",
+"_version": 1,
+"result": "created",
+"_seq_no": 1,
+"_primary_term": 1
+}
+},
+"pipelines: save 2": {
+"status": 201,
+"answer": {
+"_index": "piped",
+"_id": "2",
+"_version": 1,
+"result": "created",
+"_seq_no": 2,
+"_primary_term": 1
+}
+},
+"pipelines: save 3": {
+"status": 200,
+"answer": {
+"_index": "piped",
+"_id": "3",
+"_version": -3,
+"result": "noop",
+"_seq_no": -2,
+"_primary_term": 0
+}
+},
+"pipelines: save 4": {
+"status": 500,
+"error": "fail_processor_exception"
+},
+"pipelines: save 5": {
+"status": 201,
+"answer": {
+"_index": "piped-2",
+"_id": "5",
+"_version": 1,
+"result": "created",
+"_seq_no": 0,
+"_primary_term": 1
+}
+},
+"pipelines: save 6": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: save many": {
+"status": 200,
+"answer": {
+"errors": true,
+"items": [
+{
+"index": {
+"_index": "piped",
+"_id": "a",
+"_version": 1,
+"result": "created",
+"_seq_no": 3,
+"_primary_term": 1,
+"status": 201
+}
+},
+{
+"index": {
+"_index": "piped",
+"_id": "b",
+"_version": 1,
+"result": "created",
+"_seq_no": 4,
+"_primary_term": 1,
+"status": 201
+}
+},
+{
+"create": {
+"_index": "piped",
+"_id": "c",
+"_version": -4,
+"result": "noop",
+"_seq_no": -2,
+"_primary_term": 0,
+"status": 200
+}
+},
+{
+"index": {
+"_index": "piped",
+"_id": "d",
+"status": 500,
+"error": {
+"type": "fail_processor_exception",
+"reason": "bad one"
+}
+}
+},
+{
+"update": {
+"_index": "piped",
+"_id": "a",
+"_version": 2,
+"result": "updated",
+"_seq_no": 5,
+"_primary_term": 1,
+"status": 200
+}
+},
+{
+"delete": {
+"_index": "piped",
+"_id": "1",
+"_version": 2,
+"result": "deleted",
+"_seq_no": 6,
+"_primary_term": 1,
+"status": 200
+}
+}
+]
+}
+},
+"pipelines: change one": {
+"status": 200,
+"answer": {
+"_index": "piped",
+"_id": "0",
+"_version": 2,
+"result": "updated",
+"_seq_no": 7,
+"_primary_term": 1
+}
+},
+"pipelines: make a changed one": {
+"status": 201,
+"answer": {
+"_index": "piped",
+"_id": "u",
+"_version": 1,
+"result": "created",
+"_seq_no": 8,
+"_primary_term": 1
+}
+},
+"pipelines: refresh": {
+"status": 200,
+"answer": true
+},
+"pipelines: run one over all": {
+"status": 200,
+"answer": {
+"total": 4,
+"updated": 4,
+"noops": 0
+}
+},
+"pipelines: copy through one": {
+"status": 200,
+"answer": {
+"total": 5,
+"created": 5,
+"noops": 0
+}
+},
+"pipelines: what is in piped": {
+"status": 200,
+"answer": [
+[
+"0",
+{
+"last": "piped",
+"more": 1,
+"by": "a",
+"then": "ab",
+"n": 1
+}
+],
+[
+"2",
+{
+"last": "piped",
+"n": 3
+}
+],
+[
+"a",
+{
+"last": "piped",
+"by": "a",
+"n": 5
+}
+],
+[
+"b",
+{
+"last": "piped",
+"by": "a",
+"then": "ab",
+"n": 2
+}
+],
+[
+"u",
+{
+"last": "piped",
+"more": 1,
+"by": "a",
+"then": "ab"
+}
+]
+]
+},
+"pipelines: what is in piped-2": {
+"status": 200,
+"answer": [
+[
+"5",
+{
+"by": "a",
+"to": "piped-2",
+"then": "ab"
+}
+]
+]
+},
+"pipelines: what is in piped-3": {
+"status": 200,
+"answer": [
+[
+"0",
+{
+"last": "piped",
+"more": 1,
+"by": "a",
+"then": "ab",
+"n": 1
+}
+],
+[
+"2",
+{
+"last": "piped",
+"by": "a",
+"n": 3
+}
+],
+[
+"a",
+{
+"last": "piped",
+"by": "a",
+"n": 5
+}
+],
+[
+"b",
+{
+"last": "piped",
+"by": "a",
+"then": "ab",
+"n": 2
+}
+],
+[
+"u",
+{
+"last": "piped",
+"more": 1,
+"by": "a",
+"then": "ab"
+}
+]
+]
+},
+"pipelines: one that is in use": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: take one away": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: take one away that is not there": {
+"status": 404,
+"error": "resource_not_found_exception"
+},
+"pipelines: a version that has to be there 0": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: a version that has to be there 1": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: a version that has to be there 2": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: a version that has to be there 3": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: a version that has to be there 4": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: a version that has to be there 5": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: a version that has to be there 6": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: a version that has to be there 7": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: a version that has to be there 8": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: which version it is": {
+"status": 200,
+"answer": {
+"piped-c": {
+"processors": [
+{
+"set": {
+"field": "by",
+"value": "c"
+}
+}
+],
+"version": 6
+}
+}
+},
+"pipelines: dates for people": {
+"status": 200,
+"answer": {
+"created_date": "Z",
+"created_date_millis": true,
+"modified_date": "Z",
+"modified_date_millis": true
+}
+},
+"pipelines: one with itself": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save itself": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try itself": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try itself?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with itself, ignored": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save itself, ignored": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try itself, ignored": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try itself, ignored?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with itself, and then another": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save itself, and then another": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try itself, and then another": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try itself, and then another?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with a list in itself": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save a list in itself": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try a list in itself": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try a list in itself?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with a list in itself, ignored": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save a list in itself, ignored": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try a list in itself, ignored": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try a list in itself, ignored?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with a list in itself, and then another": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save a list in itself, and then another": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try a list in itself, and then another": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try a list in itself, and then another?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with a map in itself": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save a map in itself": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try a map in itself": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try a map in itself?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with a map in itself, ignored": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save a map in itself, ignored": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try a map in itself, ignored": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try a map in itself, ignored?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with a map in itself, and then another": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save a map in itself, and then another": {
+"status": 400,
+"error": "illegal_argument_exception"
+},
+"pipelines: try a map in itself, and then another": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+},
+"pipelines: try a map in itself, and then another?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Iterable object is self-referencing itself (source document)"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with taken out again": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save taken out again": {
+"status": 201,
+"answer": "loop"
+},
+"pipelines: try taken out again": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: try taken out again?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1
+},
+"_ingest": {
+"pipeline": "piped-c"
+}
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with taken out again, ignored": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save taken out again, ignored": {
+"status": 200,
+"answer": "loop"
+},
+"pipelines: try taken out again, ignored": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: try taken out again, ignored?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1
+},
+"_ingest": {
+"pipeline": "piped-c"
+}
+}
+}
+]
+}
+]
+}
+},
+"pipelines: one with taken out again, and then another": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: save taken out again, and then another": {
+"status": 200,
+"answer": "loop"
+},
+"pipelines: try taken out again, and then another": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: try taken out again, and then another?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "script",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1
+},
+"_ingest": {
+"pipeline": "piped-c"
+}
+}
+}
+]
+}
+]
+}
+},
+"pipelines: what that saved": {
+"status": 200,
+"answer": {
+"n": 1
+}
+},
+"pipelines: a circle, first": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: a circle, second": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: a circle, closed": {
+"status": 200,
+"answer": {
+"acknowledged": true
+}
+},
+"pipelines: in a circle": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+],
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+}
+]
+}
+},
+"pipelines: in a circle?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "set",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c"
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+},
+{
+"processor_type": "pipeline",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+],
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+}
+]
+}
+]
+}
+},
+"pipelines: in a circle, ignored": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c",
+"after": 1
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: in a circle, ignored?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "set",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c"
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+},
+{
+"processor_type": "pipeline",
+"status": "error_ignored",
+"ignored_error": {
+"error": {
+"root_cause": [
+{
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+],
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+},
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c"
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+},
+{
+"processor_type": "set",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c",
+"after": 1
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+}
+]
+}
+]
+}
+},
+"pipelines: in a circle, and then another": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c",
+"after": 1
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: in a circle, and then another?verbose=true": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"processor_results": [
+{
+"processor_type": "set",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c"
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+},
+{
+"processor_type": "pipeline",
+"status": "error",
+"error": {
+"root_cause": [
+{
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+],
+"type": "graph_structure_exception",
+"reason": "Cycle detected for pipeline: piped-b"
+}
+},
+{
+"processor_type": "set",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c"
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline",
+"on_failure_message": "Cycle detected for pipeline: piped-b",
+"on_failure_processor_tag": null,
+"on_failure_pipeline": "piped-a",
+"on_failure_processor_type": "pipeline"
+}
+}
+},
+{
+"processor_type": "set",
+"status": "success",
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "1",
+"_source": {
+"n": 1,
+"by": "c",
+"after": 1
+},
+"_ingest": {
+"pipeline": "_simulate_pipeline"
+}
+}
+}
+]
+}
+]
+}
+},
+"pipelines: grok, only to see": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"which": "pairs",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"pairs": "a=1 b=2",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {
+"_grok_match_index": "0"
+}
+}
+}
+]
+}
+},
+"pipelines: grok, only to see that it does not": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "Provided Grok expressions do not match field value: [42]"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "Provided Grok expressions do not match field value: [42]"
+}
+}
+]
+}
+},
+"pipelines: kv, in a field that is said": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0",
+"_source": {
+"which": "pairs",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"pairs": "a=1 b=2",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"v": {
+"a": "1",
+"b": "2"
+},
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: kv, in none": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"error": {
+"root_cause": [
+{
+"type": "illegal_argument_exception",
+"reason": "field [] doesn't exist"
+}
+],
+"type": "illegal_argument_exception",
+"reason": "field [] doesn't exist"
+}
+}
+]
+}
+},
+"pipelines: script, with its metadata": {
+"status": 200,
+"answer": {
+"docs": [
+{
+"doc": {
+"_index": "piped",
+"_version": "-3",
+"_id": "0!",
+"_source": {
+"which": "pairs",
+"line": "10.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326",
+"csv": "a,\"b \"\"c\"\"\",, d",
+"kv": "a=1&b=2&a=3",
+"l": [
+"b",
+"a",
+"c"
+],
+"when": "2024-02-30",
+"n": "42",
+"pairs": "a=1 b=2",
+"o": {
+"x.y": 1,
+"k": "v"
+},
+"s": " Hello, World ",
+"size": "1.5kb",
+"u": "https://me:pw@example.com:8080/a/b.html?q=1#top",
+"x": "piped",
+"json": "{\"a\": [1, {\"b\": null}], \"c\": 1.50}",
+"y": true,
+"html": "<p>fat &amp; <b>bold</b></p>",
+"z": null,
+"day": "03 Feb 2024 04:05:06"
+},
+"_ingest": {}
+}
+}
+]
+}
+},
+"pipelines: script, another kind of metadata": {
+"status": 400,
+"error": "script_exception"
+},
+"pipelines: script, new metadata": {
+"status": 400,
+"error": "script_exception"
 }
 }
 }

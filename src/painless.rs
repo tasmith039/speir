@@ -9,13 +9,14 @@ mod methods;
 mod read;
 mod run;
 mod time;
+pub use time::{no_offset, region};
 mod value;
 pub use changes::{Going, Metadata, Rules};
 pub use lower::{Given, Program, program};
-pub use library::Ip;
+pub use library::{Ip, java_double, java_float, java_hex, java_int, java_long};
 pub use run::{Host, Machine, cast};
 pub use time::{Time, moment};
-pub use value::{Dict, List, Obj, Order, Run, Thing, Thrown, V, argument, nothing, thrown, unsupported};
+pub use value::{Dict, List, Obj, Order, Run, Thing, Thrown, V, argument, compare, nothing, thrown, unsupported};
 
 /// A type as a script declares it.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +37,7 @@ impl Ty {
 }
 
 /// The classes that scripts can name, with where they are. Those in the last lines are Elasticsearch's own.
-const CLASSES: [(&str, &str); 109] = [
+const CLASSES: [(&str, &str); 111] = [
     ("java.lang", "Object"), ("java.lang", "String"), ("java.lang", "CharSequence"), ("java.lang", "StringBuilder"), ("java.lang", "StringBuffer"), ("java.lang", "Math"), ("java.lang", "StrictMath"), ("java.lang", "Number"), ("java.lang", "Integer"), ("java.lang", "Long"),
     ("java.lang", "Double"), ("java.lang", "Float"), ("java.lang", "Short"), ("java.lang", "Byte"), ("java.lang", "Boolean"), ("java.lang", "Character"), ("java.lang", "Iterable"), ("java.lang", "Comparable"), ("java.lang", "System"), ("java.lang", "Enum"),
     ("java.lang", "Exception"), ("java.lang", "RuntimeException"), ("java.lang", "IllegalArgumentException"), ("java.lang", "IllegalStateException"), ("java.lang", "ArithmeticException"), ("java.lang", "ClassCastException"), ("java.lang", "NullPointerException"),
@@ -48,7 +49,7 @@ const CLASSES: [(&str, &str); 109] = [
     ("java.util.function", "Function"), ("java.util.function", "BiFunction"), ("java.util.function", "Predicate"), ("java.util.function", "BiPredicate"), ("java.util.function", "Supplier"), ("java.util.function", "Consumer"), ("java.util.function", "BiConsumer"), ("java.util.function", "UnaryOperator"), ("java.util.function", "BinaryOperator"),
     ("java.time", "ZonedDateTime"), ("java.time", "Instant"), ("java.time", "LocalDate"), ("java.time", "LocalDateTime"), ("java.time", "LocalTime"), ("java.time", "Duration"), ("java.time", "Period"), ("java.time", "ZoneId"), ("java.time", "ZoneOffset"), ("java.time", "DayOfWeek"), ("java.time", "Month"), ("java.time", "DateTimeException"),
     ("java.time.format", "DateTimeFormatter"), ("java.time.format", "TextStyle"), ("java.time.format", "DateTimeParseException"), ("java.time.temporal", "ChronoUnit"), ("java.time.temporal", "ChronoField"), ("java.time.temporal", "TemporalAdjusters"), ("java.time.temporal", "Temporal"), ("java.time.temporal", "TemporalAccessor"), ("java.time.temporal", "IsoFields"), ("java.time.chrono", "ChronoZonedDateTime"),
-    ("org.elasticsearch.common.geo", "GeoPoint"), ("org.elasticsearch.script.field", "IPAddress"), ("org.elasticsearch.painless.api", "CIDR"), ("org.elasticsearch.painless.api", "Debug"), ("org.elasticsearch.index.query", "IntervalFilterScript.Interval"), ("org.elasticsearch.analysis.common", "AnalysisPredicateScript.Token"), ("org.elasticsearch.script", "Field"), ("org.elasticsearch.script.field.vectors", "DenseVector"), ("org.elasticsearch.search.aggregations.pipeline", "MovingFunctions"),
+    ("org.elasticsearch.common.geo", "GeoPoint"), ("org.elasticsearch.script.field", "IPAddress"), ("org.elasticsearch.painless.api", "CIDR"), ("org.elasticsearch.painless.api", "Debug"), ("org.elasticsearch.index.query", "IntervalFilterScript.Interval"), ("org.elasticsearch.analysis.common", "AnalysisPredicateScript.Token"), ("org.elasticsearch.script", "Field"), ("org.elasticsearch.script", "Metadata"), ("org.elasticsearch.script.field.vectors", "DenseVector"), ("org.elasticsearch.search.aggregations.pipeline", "MovingFunctions"), ("org.elasticsearch.ingest.common", "Processors"),
 ];
 /// The short name of a class that's written with or without where it is.
 fn class_named(name: &str) -> Option<&'static str> { CLASSES.iter().find(|(at, c)| *c == name || name.strip_prefix(at).and_then(|r| r.strip_prefix('.')) == Some(c)).map(|c| c.1) }

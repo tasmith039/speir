@@ -140,7 +140,7 @@ impl Parts {
         let hour = match (self.hour, self.of_half, self.noon) { (Some(h), _, Some(pm)) if (h >= 12) != pm => return None, (Some(h), ..) => Some(h), (_, Some(h), Some(pm)) => Some(h + if pm { 12 } else { 0 }), _ => None };
         if !dated && hour.is_none() { return None }
         let year = self.year.unwrap_or(1970);
-        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let leap = leaps(year);
         let day = match (self.month, self.of_year) {
             (None, Some(n)) if n == 366 && !leap => return None,
             (None, Some(n)) => day_number(year, 1, n),
@@ -312,7 +312,9 @@ pub fn parse_formats(spec: Option<&str>) -> Res<Vec<Format>> {
                 Some((_, _, _, "")) | None if name.contains("week") => return Err(EsError::unsupported(format!("the date format [{f}]"))),
                 Some((_, exact, loose, shown)) => {
                     let mut shown = pieces(shown, f)?;
-                    for p in &mut shown { match p { Piece::Part('S', n) if ["strict_date_time", "ordinal_date_time", "strict_ordinal_date_time"].contains(&f) => *n = 0, Piece::Part('u', n) if f == "year" => *n = 1, _ => {} } }
+                    for p in &mut shown { match p { Piece::Part('S', n) if ["strict_date_time", "ordinal_date_time", "strict_ordinal_date_time"].contains(&f) => *n = 0, Piece::Part('u', n) if f == "year" => *n = 1,
+                        // (This one alone has the name of the zone.)
+                        Piece::Part(c @ 'X', _) if f == "date_time_no_millis" => *c = 'V', _ => {} } }
                     Format::Named(if strict { exact } else { loose }, shown)
                 }
                 None => Format::Pattern(pieces(f, f)?),
@@ -433,6 +435,22 @@ pub fn parse(s: &str, formats: &[Format]) -> Option<Moment> {
     })
 }
 
+/// The same, where a date without a year is in this one. Elasticsearch then takes the parts it knows one by one, so a time
+/// zone or a day of the year doesn't count, and a day that the month doesn't have is its last.
+pub fn parse_this_year(s: &str, formats: &[Format], year: i64) -> Option<Moment> {
+    formats.iter().find_map(|f| {
+        let mut parts = Parts::default();
+        let rest = match f { Format::Pattern(p) => fit(p, s, &mut parts), Format::Named(rule, _) => follow(rule, s, &mut parts), f => return parse(s, std::slice::from_ref(f)) };
+        if rest? != "" { return None }
+        if parts.year.is_some() { return parts.moment() }
+        (parts.year, parts.clock, parts.of_year) = (Some(year), None, None);
+        parts.day = parts.day.map(|d| d.min(match parts.month { Some(2) => 28 + i64::from(leaps(year)), Some(4 | 6 | 9 | 11) => 30, _ => 31 }));
+        parts.month.get_or_insert(1);
+        parts.moment()
+    })
+}
+fn leaps(year: i64) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
+
 /// A date in a query, with date math. `round_up` picks the last instant of a partly given date, which is
 /// what `gt` and `lte` mean by "2024-01-01". A year or month alone means its first day, as in Elasticsearch:
 /// `lte: "2024"` ends on 1 January. Use `"2024||/y"` for the whole year.
@@ -483,33 +501,34 @@ pub fn show_in(ms: i64, nanos: u32, formats: &[Format], zone: Option<&Zone>) -> 
     let iso = |d: DateTime<Utc>| { let s = d.format("%Y-%m-%dT%H:%M:%S").to_string(); if ages == 0 { s } else { format!("{:+05}{}", i64::from(d.year()) + 400 * ages, &s[4..]) } };
     let nanos = d.nanosecond() + nanos;
     match formats.first() {
-        None | Some(Format::Iso(Shown::Full)) => format!("{}.{:03}{}", iso(d), nanos / 1_000_000, ahead(offset, "Z", true, false)),
-        Some(Format::Iso(Shown::Nanos)) => format!("{}.{}{}", iso(d), trimmed(format!("{nanos:09}"), 3), ahead(offset, "Z", true, false)),
+        None | Some(Format::Iso(Shown::Full)) => format!("{}.{:03}{}", iso(d), nanos / 1_000_000, ahead(offset, "Z", true, 2)),
+        Some(Format::Iso(Shown::Nanos)) => format!("{}.{}{}", iso(d), trimmed(format!("{nanos:09}"), 3), ahead(offset, "Z", true, 2)),
         Some(Format::EpochMillis) => { let part = trimmed(format!("{:06}", nanos % 1_000_000), 0); if part.is_empty() { ms.to_string() } else { format!("{ms}.{part}") } }
         Some(Format::EpochSecond) => {
             let all = i128::from(ms.div_euclid(1000)) * 1_000_000_000 + i128::from(nanos);
             let part = trimmed(format!("{:09}", all.abs() % 1_000_000_000), 0);
             format!("{}{}{}{part}", if all < 0 { "-" } else { "" }, all.abs() / 1_000_000_000, if part.is_empty() { "" } else { "." })
         }
-        Some(Format::Pattern(p) | Format::Named(_, p)) => print(d, ages * 400, nanos, offset, p),
+        Some(Format::Pattern(p) | Format::Named(_, p)) => print(d, ages * 400, nanos, offset, zone.and_then(|z| z.name()), p),
     }
 }
-/// `+02:00`, or `none` in UTC. `short` is without the minutes when there are none.
-fn ahead(offset: i64, none: &str, colon: bool, short: bool) -> String {
+/// `+02:00`, or `none` in UTC. `parts` is how many to show, with seconds only where there are some: 1 leaves out the
+/// minutes as well when there are none. (Places had their own time until about 1900, to the second.)
+fn ahead(offset: i64, none: &str, colon: bool, parts: u8) -> String {
     if offset == 0 { return none.into() }
     let (sign, s) = (if offset < 0 { '-' } else { '+' }, offset.abs() / 1000);
     let (h, m, s, c) = (s / 3600, s / 60 % 60, s % 60, if colon { ":" } else { "" });
-    if short && m == 0 { return format!("{sign}{h:02}") }
-    if s != 0 && !short { format!("{sign}{h:02}{c}{m:02}{c}{s:02}") } else { format!("{sign}{h:02}{c}{m:02}") }
+    if parts == 1 && m == 0 { return format!("{sign}{h:02}") }
+    if s != 0 && parts == 3 { format!("{sign}{h:02}{c}{m:02}{c}{s:02}") } else { format!("{sign}{h:02}{c}{m:02}") }
 }
 fn trimmed(f: String, least: usize) -> String { let end = f.trim_end_matches('0').len().max(least); f[..end].to_string() }
-fn print(d: DateTime<Utc>, years: i64, nanos: u32, offset: i64, pattern: &[Piece]) -> String {
+fn print(d: DateTime<Utc>, years: i64, nanos: u32, offset: i64, place: Option<&str>, pattern: &[Piece]) -> String {
     let mut out = String::new();
     let year = i64::from(d.year()) + years;
     for p in pattern {
         match p {
             Piece::Text(t) => out += t,
-            Piece::Maybe(inner) => out += &print(d, years, nanos, offset, inner),
+            Piece::Maybe(inner) => out += &print(d, years, nanos, offset, place, inner),
             Piece::Part(c, n) => out += &match (c, n) {
                 ('y' | 'u', 2) => format!("{:02}", if *c == 'y' && year < 1 { 1 - year } else { year }.rem_euclid(100)),
                 // There's no year 0 with a `y`: before 1 come 1 BC and 2 BC.
@@ -521,12 +540,10 @@ fn print(d: DateTime<Utc>, years: i64, nanos: u32, offset: i64, pattern: &[Piece
                 ('a', _) => if d.hour() < 12 { "AM".into() } else { "PM".into() },
                 ('S', 0) => trimmed(format!("{nanos:09}"), 3),
                 ('S', _) => format!("{nanos:09}")[..*n].into(),
-                ('X' | 'Z', 5) | ('X', 3) => ahead(offset, "Z", true, false),
-                ('X', 1) => ahead(offset, "Z", false, true),
-                ('X', _) => ahead(offset, "Z", false, false),
-                ('x', 3 | 5) => ahead(offset, "+00:00", true, false),
-                ('x', 1) => ahead(offset, "+00", false, true),
-                ('x' | 'Z', _) => ahead(offset, "+0000", false, false),
+                ('V', _) => place.map_or_else(|| ahead(offset, "Z", true, 3), String::from),
+                ('X', _) | ('Z', 5) => ahead(offset, "Z", *n == 3 || *n == 5, match n { 1 => 1, 2 | 3 => 2, _ => 3 }),
+                ('x', _) => ahead(offset, ["+00", "+0000", "+00:00", "+0000", "+00:00"][*n - 1], *n == 3 || *n == 5, match n { 1 => 1, 2 | 3 => 2, _ => 3 }),
+                ('Z', _) => ahead(offset, "+0000", false, 2),
                 _ => format!("{:0n$}", match c { 'M' | 'L' => d.month(), 'd' => d.day(), 'D' => d.ordinal(), 'H' => d.hour(), 'k' => (d.hour() + 23) % 24 + 1, 'h' => (d.hour() + 11) % 12 + 1, 'K' => d.hour() % 12, 'm' => d.minute(), _ => d.second() }),
             },
         }

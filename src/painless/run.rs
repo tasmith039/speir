@@ -144,9 +144,9 @@ impl<'a> Machine<'a> {
             E::If(test, a, b, ty) => { let v = if self.x(test, vars)?.bool()? { self.x(a, vars)? } else { self.x(b, vars)? }; match ty { Some(t) => cast(v, t, true)?, None => v } }
             E::Else(a, b) => { let v = self.x(a, vars)?; if v.is_null() { self.x(b, vars)? } else { v } }
             E::Not(e) => V::Bool(!self.x(e, vars)?.bool()?),
-            E::Flip(e) => match self.x(e, vars)? { V::Long(n) => V::Long(!n), v if V::widths(&v, &v) == Some(0) => V::Int(!v.int()?), V::Null => return nothing("~"),
+            E::Flip(e) => match self.x(e, vars)? { V::Long(n) => V::Long(!n), v if V::widths(&v, &v) == Some(0) => V::Int(!v.int()?), V::Null => return thrown("NullPointerException", ONLY),
                 v => return thrown("ClassCastException", format!("Cannot apply [~] operation to type [{}]", v.class())) },
-            E::Minus(e) => match self.x(e, vars)? { V::Long(n) => V::Long(n.wrapping_neg()), V::Float(n) => V::Float(-n), V::Double(n) => V::Double(-n), v if V::widths(&v, &v) == Some(0) => V::Int(v.int()?.wrapping_neg()), V::Null => return nothing("-"),
+            E::Minus(e) => match self.x(e, vars)? { V::Long(n) => V::Long(n.wrapping_neg()), V::Float(n) => V::Float(-n), V::Double(n) => V::Double(-n), v if V::widths(&v, &v) == Some(0) => V::Int(v.int()?.wrapping_neg()), V::Null => return thrown("NullPointerException", ONLY),
                 v => return thrown("ClassCastException", format!("Cannot apply [-] operation to type [{}]", v.class())) },
             E::Plus(e) => match self.x(e, vars)? { v @ (V::Long(_) | V::Float(_) | V::Double(_)) => v, v if V::widths(&v, &v) == Some(0) => V::Int(v.int()?), v => return thrown("ClassCastException", format!("Cannot apply [+] operation to type [{}]", v.class())) },
             E::Exactly(ty, x) => { let v = self.x(x, vars)?; if !v.is_null() && !instance(&v, ty) { return thrown("ClassCastException", format!("class {} cannot be cast to class {}", v.class(), ty.name())) } v }
@@ -226,6 +226,9 @@ impl K {
     pub fn value(&self) -> V { match self { K::Null => V::Null, K::Bool(b) => V::Bool(*b), K::Int(n) => V::Int(*n), K::Long(n) => V::Long(*n), K::Float(n) => V::Float(*n), K::Double(n) => V::Double(*n), K::Str(s) => V::Str(s.clone()), K::Regex(r) => V::obj(Obj::Pattern(r.0.clone(), r.1.to_string())) } }
 }
 /// What an expression comes to, if it's only of numbers and text that are written out.
+/// What Java says of an operator with nothing on one of its sides.
+const ONLY: &str = "Cannot invoke \"Object.getClass()\" because \"args[0]\" is null";
+fn without<T>(left: &V) -> Run<T> { thrown("NullPointerException", format!("Cannot invoke \"Object.getClass()\" because \"{}\" is null", if left.is_null() { "left" } else { "right" })) }
 fn fixed(e: &E) -> Option<V> {
     match e {
         E::Const(k @ (K::Int(_) | K::Long(_) | K::Float(_) | K::Double(_) | K::Str(_))) => Some(k.value()),
@@ -265,7 +268,7 @@ pub fn two(op: Op, a: &V, b: &V) -> Run<V> {
         Op::Add if let (V::Str(a), V::Str(b)) = (a, b) => { limits::room((a.len() + b.len()) * 2)?; return Ok(V::Str(format!("{a}{b}").into())) }
         Op::Add if matches!(a, V::Str(_)) || matches!(b, V::Str(_)) => return Ok(V::Str(format!("{a}{b}").into())),
         Op::Shl | Op::Shr | Op::Ushr => {
-            if !matches!(V::widths(a, b), Some(0 | 1)) { return if a.is_null() || b.is_null() { nothing(op.text()) } else { cant() } }
+            if !matches!(V::widths(a, b), Some(0 | 1)) { return if a.is_null() || b.is_null() { without(a) } else { cant() } }
             let n = b.long()? as u32;
             return Ok(match a {
                 V::Long(v) => V::Long(match op { Op::Shl => v.wrapping_shl(n), Op::Shr => v.wrapping_shr(n), _ => (*v as u64).wrapping_shr(n) as i64 }),
@@ -279,7 +282,8 @@ pub fn two(op: Op, a: &V, b: &V) -> Run<V> {
         if matches!(op, Op::And | Op::Or | Op::Xor) { return thrown("ClassCastException", format!("Cannot convert [{}] to an integral value.", if a.as_int().is_some() { a } else { b }.class())) }
         return two(op, x, y);
     }
-    let Some(width) = V::widths(a, b) else { return if a.is_null() || b.is_null() { nothing(op.text()) } else { cant() } };
+    if matches!(op, Op::And | Op::Or | Op::Xor) && (a.is_null() || b.is_null()) { return thrown("NullPointerException", "Cannot invoke \"Object.getClass()\" because \"o\" is null") }
+    let Some(width) = V::widths(a, b) else { return if a.is_null() || b.is_null() { without(a) } else { cant() } };
     macro_rules! compared { ($a:expr, $b:expr) => { match op { Op::Lt => return Ok(V::Bool($a < $b)), Op::Le => return Ok(V::Bool($a <= $b)), Op::Gt => return Ok(V::Bool($a > $b)), Op::Ge => return Ok(V::Bool($a >= $b)), _ => {} } } }
     macro_rules! whole { ($kind:ident, $a:expr, $b:expr) => {{
         let (a, b) = ($a, $b);

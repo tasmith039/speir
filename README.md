@@ -3,12 +3,12 @@
 *Speir* (say "speer") is Scots for "to ask", from an Old English word for following a track.
 
 A small search server for apps with up to about 5 million records, which it searches in 256 MB of memory. It speaks a strict subset of the Elasticsearch API, so the official clients work with it, and it needs a fraction of the memory.
-One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 34,000 lines, 3,700 of them stemmers for languages.
+One Rust program built on [Tantivy](https://github.com/quickwit-oss/tantivy) (MIT), about 37,000 lines, 3,700 of them stemmers for languages.
 
 - **[Benchmarks](BENCHMARKS.md)**: memory and speed at every 250,000 records up to 5 million, for different sizes and kinds of records.
 - **[Roadmap](ROADMAP.md)**: what's missing before it can replace Elasticsearch without changing an app, and how much work that is.
 - **[Who sees what](#who-sees-what)**: API keys that find only some of the records.
-- **[Processors](#processors)**: turn files into records while saving them, such as Outlook messages.
+- **[Processors](#processors)**: change records while saving them, or make them from files such as Outlook messages.
 - **[Built with AI](#built-with-ai)**: who wrote it, and the thinking behind that.
 
 **Young.** It passes the tests below, and since December 2026 the recipe app Mealie searches 114,000 recipes with it, on one home server. Keep your data somewhere you can index it from again. A new version opens the data of the ones before it.
@@ -83,7 +83,23 @@ These are Elasticsearch's own requests for document level security, so its clien
 
 ## Processors
 
-A processor is a small program of yours that turns what was sent into the record to save: an Outlook message into its text and HTML, or a PDF into its words. It runs beside Speir and speaks HTTP, so it can be written in anything, and a damaged file that crashes it doesn't touch the server.
+What's saved can go through a pipeline first: a list of steps that change the record, as in Elasticsearch.
+
+```bash
+curl -XPUT -H 'content-type: application/json' 'localhost:9200/_ingest/pipeline/access' -d '{"processors": [
+  {"grok": {"field": "line", "patterns": ["%{COMMONAPACHELOG}"]}},
+  {"date": {"field": "timestamp", "formats": ["dd/MMM/yyyy:HH:mm:ss Z"]}},
+  {"remove": {"field": ["line", "timestamp"]}}]}'
+curl -XPUT -H 'content-type: application/json' 'localhost:9200/log/_doc/1?pipeline=access' -d '{"line": "10.0.0.1 - - [10/Oct/2025:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326"}'
+```
+
+- **The steps:** append, bytes, convert, csv, date, dissect, dot_expander, drop, fail, foreach, grok, gsub, html_strip, join, json, kv, lowercase, pipeline, remove, rename, script, set, sort, split, terminate, trim, uppercase, uri_parts and urldecode, with `if`, `ignore_failure` and `on_failure`. Elasticsearch's others, such as `geoip`, `user_agent` and `enrich`, are errors.
+- **Where:** `?pipeline=` on `_doc`, `_create`, `_bulk`, `_update_by_query` and `_reindex`. Or `default_pipeline` and `final_pipeline` in the settings of an index or template, for everything that's saved in it, also by `_update`.
+- **Try one:** `POST /_ingest/pipeline/_simulate` shows what it makes of a record, and with `?verbose` what each step does.
+
+### Your own
+
+A processor can also be a small program of yours that turns what was sent into the record to save: an Outlook message into its text and HTML, or a PDF into its words. It runs beside Speir and speaks HTTP, so it can be written in anything, and a damaged file that crashes it doesn't touch the server.
 
 ```bash
 SPEIR_PROCESSORS=outlook=http://localhost:8080/ speir
@@ -94,10 +110,9 @@ Speir posts `{"pipeline": "outlook", "docs": [{"_index": "mail", "_id": "1", "_s
 
 **[examples/files](examples/files) is a complete one**: drop files on a page, or give it links to them, then search and read them in the browser. It knows Outlook and other email, PDF, Word, PowerPoint, Excel, CAD drawings, 3D parts and prints, pictures, calendars, contacts and anything that's text, and old Office files with LibreOffice. It uses the [helper for Node.js](node/README.md#turn-files-into-records).
 
-- To clients, these are Elasticsearch's ingest pipelines. `?pipeline=` works on `_doc`, `_create` and `_bulk`, and `default_pipeline` in the settings of an index uses one for everything saved in it. `POST /_ingest/pipeline/outlook/_simulate` shows what one makes of a record.
-- Which processors there are is set when Speir starts, not with a request, so nobody can use it to call other addresses.
+- To clients it's a pipeline like the others, so it works in the same places, and `_simulate` shows what it makes of a record.
+- Which programs there are is set when Speir starts, not with a request, so nobody can use it to call other addresses.
 - It runs before a record is saved. A search never finds one that's half done, and saving waits for it. Searches don't.
-- `_update` saves what you send, without a processor.
 
 ## Vectors
 
@@ -178,9 +193,9 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 - **Fields:** text, keyword, wildcard, long, integer, short, byte, unsigned_long, double, float, half_float, scaled_float, boolean, date, date_nanos, ip, geo_point, geo_shape, ranges (integer_range, long_range, float_range, double_range, date_range, ip_range), dense_vector (decimals, bfloat16, bytes or bits), sparse_vector, rank_feature, rank_features, binary, completion, flattened, alias, object, nested, sub-fields (`name.raw`), and new fields added as they appear (or not, with `dynamic`, or your way, with `dynamic_templates`). `copy_to`, `null_value`, `normalizer`, `ignore_above` and `ignore_malformed` too.
 - **Analyzers:** one for each of 35 languages, from `arabic` to `turkish`, with `cjk` for Chinese, Japanese and Korean. Also standard, simple, stop, whitespace, keyword, pattern, fingerprint, and your own, made of Elasticsearch's character filters (`html_strip`, `mapping`, `pattern_replace`), 12 tokenizers (`ngram`, `edge_ngram`, `pattern`, `path_hierarchy` and so on) and most token filters: stemmers, stop words, `asciifolding`, `shingle`, `word_delimiter_graph`, `multiplexer`. One named `default` is for every text field that doesn't name another, and `default_search` for searching those.
 - **Synonyms**, also of several words ("ny, new york"), with `synonym` and `synonym_graph`. The rules are in the settings of an index, or in a set of their own (`/_synonyms`) that you can change at any time without saving the records again.
-- **Requests:** index create/get/delete/exists/open/close, `_aliases`, `_alias`, `_index_template`, `_component_template`, `_mapping`, `_settings`, `_doc`, `_create`, `_update`, `_bulk`, `_mget`, `_search`, `_msearch`, `_search/template`, `_msearch/template`, `_render/template`, `_scripts`, `_scripts/painless/_execute`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_forcemerge`, `_cluster/health`, `_cat/indices`, `_cat/aliases`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline` (to read and simulate).
+- **Requests:** index create/get/delete/exists/open/close, `_aliases`, `_alias`, `_index_template`, `_component_template`, `_mapping`, `_settings`, `_doc`, `_create`, `_update`, `_bulk`, `_mget`, `_search`, `_msearch`, `_search/template`, `_msearch/template`, `_render/template`, `_scripts`, `_scripts/painless/_execute`, `_count`, `_explain`, `_validate/query`, `_field_caps`, `_stats`, `_update_by_query`, `_delete_by_query`, `_reindex`, `_tasks`, `_search/scroll`, `_pit`, `_analyze`, `_synonyms`, `_reload_search_analyzers`, `_refresh`, `_forcemerge`, `_cluster/health`, `_cat/indices`, `_cat/aliases`, `_security/api_key`, `_security/_authenticate`, `_ingest/pipeline`, `_ingest/processor/grok`.
 
-**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: Elasticsearch's own ingest processors, users and roles, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
+**Anything else is an error that names what isn't supported.** It never ignores part of a request. The main things missing: users and roles, storage for logs and metrics, and more than one server. [ROADMAP.md](ROADMAP.md) has the whole list.
 
 ## Where it differs from Elasticsearch
 
@@ -241,14 +256,14 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 1,830 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 1,994 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, places, vectors and so on
 tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index (Python 3.12 or newer)
 uv run --no-project --with pyyaml tests/parity.py    # Elasticsearch's own REST tests: how far off a drop-in replacement is
 tests/ranks.py         # rrf and linear, compared with the example in Elasticsearch's guide and with lists put together by hand
 tests/access.py        # everything a limited API key can ask, compared with a server that never had the hidden records
-tests/process.py       # processors, also slow, broken and missing ones
+tests/process.py       # processors of your own, also slow, broken and missing ones
 tests/sets.py          # synonym sets that change during restarts, searches and writes
 tests/crash.py         # kills it mid-write again and again, and checks nothing confirmed was lost
 uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the official Python client
@@ -256,7 +271,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 (cd examples/files && npm install && npm test)    # reading files of every kind, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 1,808 give the same answer, the ten examples among them; the other 22 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 1,972 give the same answer, the ten examples among them; the other 22 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 

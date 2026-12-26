@@ -333,6 +333,7 @@ impl Engine {
             for h in hits { if let Some(c) = self.rewritten(job, by, h)? { left.push(c) } else { task.count(slice, |c| c.noops += 1) } }
             (hits, changed) = left.into_iter().unzip();
         }
+        if job.kind != Kind::Delete { (hits, changed) = self.through(who, job, task, slice, hits, changed, failures) }
         if hits.is_empty() { return Ok(()) }
         if let Some(d) = &job.to {
             let mut by_index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -358,24 +359,54 @@ impl Engine {
         for (to, hits, changed) in by_index.into_values() { self.write(job, task, slice, hits, changed, &to, failures) }
         Ok(())
     }
+    /// What's left of a batch after its pipelines, if there are any. What they drop counts as done.
+    #[allow(clippy::too_many_arguments)]
+    fn through(&self, who: &Access, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, mut changed: Vec<Changed>, failures: &mut Vec<Value>) -> (Vec<Value>, Vec<Changed>) {
+        let deletes = |n: usize| changed.get(n).is_some_and(|c| c.delete);
+        let mut coming: Vec<(usize, Coming)> = (0..hits.len()).filter(|n| !deletes(*n)).map(|n| {
+            let (h, by) = (&mut hits[n], changed.get(n));
+            let index = match &job.to { Some(d) => by.and_then(|c| c.index.clone()).unwrap_or_else(|| d.index.clone()), None => h["_index"].as_str().unwrap_or_default().into() };
+            let own = h["_routing"].as_str().map(str::to_string);
+            let routing = match job.to.as_ref().map(|d| &d.routing) { _ if by.is_some_and(|c| c.routed) => own, None | Some(Routing::Keep) => own, Some(Routing::Discard) => None, Some(Routing::Is(r)) => Some(r.clone()) };
+            let version = job.to.as_ref().and_then(|d| d.version).map(|same| (h["_version"].as_u64().unwrap_or(1), same));
+            let at = match version { Some((v, _)) => v as i64, None if job.to.as_ref().is_some_and(|d| d.op == OpType::Create) => -4, None => -3 };
+            (n, Coming { index, id: h["_id"].as_str().map(str::to_string), routing, body: h["_source"].take(), at, version, if_seq: None, asked: job.pipeline.clone() })
+        }).collect();
+        let done = self.ingest(who, &mut coming.iter_mut().map(|c| &mut c.1).collect::<Vec<_>>());
+        if done.iter().all(Option::is_none) { for (n, c) in coming { hits[n]["_source"] = c.body } return (hits, changed) }
+        changed.resize_with(hits.len(), Changed::default);
+        let mut gone = std::collections::HashSet::new();
+        for ((n, c), done) in coming.into_iter().zip(done) {
+            let (h, by) = (&mut hits[n], &mut changed[n]);
+            let done = match done {
+                Some(Ok(true)) if job.to.is_none() && h["_index"] != c.index.as_str() => Err(EsError::unsupported("a pipeline that moves records to another index in [_update_by_query]; use [_reindex]")),
+                Some(Ok(true)) if c.if_seq.is_some() => Err(EsError::unsupported("a pipeline that sets [_if_seq_no] when it's for many records")),
+                Some(Ok(kept)) => Ok(kept), None => Ok(true), Some(Err(e)) => Err(e),
+            };
+            match done {
+                Ok(true) => {
+                    h["_source"] = c.body;
+                    h["_id"] = json!(c.id.unwrap_or_else(|| self.new_id()));
+                    (by.routed, h["_routing"]) = (true, json!(c.routing));
+                    if job.to.is_some() { by.index = Some(c.index) }
+                    if let Some((v, _)) = c.version { h["_version"] = json!(v) }
+                }
+                Ok(false) => { task.count(slice, |c| c.updated += 1); gone.insert(n); }
+                Err(e) => { failures.push(json!({"index": c.index, "id": h["_id"], "cause": e.body(), "status": e.status})); gone.insert(n); }
+            }
+        }
+        hits.into_iter().zip(changed).enumerate().filter(|(n, _)| !gone.contains(n)).map(|(_, x)| x).unzip()
+    }
     /// The part of a batch that goes to one index.
-    fn write(&self, job: &Job, task: &Task, slice: usize, mut hits: Vec<Value>, changed: Vec<Changed>, to: &Target, failures: &mut Vec<Value>) {
+    fn write(&self, job: &Job, task: &Task, slice: usize, hits: Vec<Value>, changed: Vec<Changed>, to: &Target, failures: &mut Vec<Value>) {
         let (ix, name) = (&to.ix, to.ix.name.as_str());
         let mut failed = |id: &Value, e: EsError| {
             let conflict = e.kind == "version_conflict_engine_exception";
             if conflict { task.count(slice, |c| c.conflicts += 1) }
             if !(conflict && job.proceed) { failures.push(json!({"index": name, "id": id, "cause": e.body(), "status": e.status})) }
         };
-        // Before taking the write lock: a processor can be slow.
-        let mut refused = HashMap::new();
-        if job.kind != Kind::Delete && let Some(pipeline) = pipeline(job.pipeline.as_deref(), ix) {
-            let which: Vec<usize> = (0..hits.len()).filter(|n| changed.get(*n).is_none_or(|c| !c.delete)).collect();
-            let docs: Vec<Incoming> = which.iter().map(|n| &hits[*n]).map(|h| Incoming { index: name, id: h["_id"].as_str().unwrap_or_default(), source: &h["_source"] }).collect();
-            for (n, done) in which.into_iter().zip(self.processors.run(&pipeline, &docs)) { match done { Ok(v) => hits[n]["_source"] = v, Err(e) => { refused.insert(n, e); } } }
-        }
         let mut w = match ix.begin() { Ok(w) => w, Err(e) => { for h in &hits { failed(&h["_id"], e.clone()) } return } };
         for (n, h) in hits.iter().enumerate() {
-            if let Some(e) = refused.remove(&n) { failed(&h["_id"], e); continue }
             let (id, own) = (h["_id"].as_str().unwrap_or_default(), h["_routing"].as_str());
             let as_it_was = || How { routing: own, if_seq: h["_seq_no"].as_u64().map(|s| (s, 1)), ..How::default() };
             let by = changed.get(n);

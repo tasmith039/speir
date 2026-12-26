@@ -243,7 +243,6 @@ impl Engine {
     fn usable(&self, all: &Templates, t: &Value) -> Res<()> {
         let made = all.composed(t, &json!({}))?;
         let mapping = Mapping::create(Some(&made.mappings), Some(&made.settings))?;
-        if let Some(p) = mapping.default_pipeline() { self.processors.check(p)? }
         if made.aliases.values().all(|a| !a.filters()) { return Ok(()) }
         Index::try_out(&self.root, "template", &mapping, &|ix| made.aliases.iter().try_for_each(|(n, a)| a.check(n, ix)))
     }

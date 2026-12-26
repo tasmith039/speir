@@ -22,6 +22,11 @@ Copyright 2010 RightTime, Inc.
 How it reads a template, which src/scripts/templates.rs follows (also written anew in Rust), is under the Apache License 2.0
 too (https://github.com/spullara/mustache.java).
 
+logstash-patterns-core
+Copyright 2012-2015 Elasticsearch
+The patterns that the grok processor knows (src/ingest/grok.json), as Elasticsearch lists them. They're under the Apache License
+2.0 too (https://github.com/logstash-plugins/logstash-patterns-core).
+
 From Lucene's own notice: the German, Spanish, Finnish, French, Hungarian, Italian, Portuguese, Russian and Swedish light
 stemmers are based on BSD-licensed reference implementations by Jacques Savoy and Ljiljana Dolamic, and the Arabic, Persian,
 Romanian, Bulgarian, Hindi and Bengali stop words are BSD-licensed lists by Jacques Savoy

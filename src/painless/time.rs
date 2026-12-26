@@ -12,6 +12,27 @@ use std::sync::{Arc, LazyLock};
 const DAY: i64 = 86_400;
 const NANOS: i64 = 1_000_000_000;
 
+/// What Java says of an offset it can't read.
+pub fn no_offset(s: &str) -> String {
+    let mut c: Vec<char> = s.chars().collect();
+    if c.len() == 2 { c.insert(1, '0') }
+    let s: String = c.iter().collect();
+    let wrong = |why: &str| format!("Invalid ID for ZoneOffset, {why}: {s}");
+    let places: &[(usize, bool)] = match c.len() { 3 => &[(1, false)], 5 => &[(1, false), (3, false)], 6 => &[(1, false), (4, true)], 7 => &[(1, false), (3, false), (5, false)], 9 => &[(1, false), (4, true), (7, true)], _ => return wrong("invalid format") };
+    let mut n = vec![];
+    for (at, colon) in places {
+        if *colon && c[at - 1] != ':' { return wrong("colon not found when expected") }
+        match (c[*at].to_digit(10), c[at + 1].to_digit(10)) { (Some(a), Some(b)) => n.push(a * 10 + b), _ => return wrong("non numeric characters found") }
+    }
+    if !['+', '-'].contains(&c[0]) { return wrong("plus/minus not found when expected") }
+    let sign = if c[0] == '-' { "-" } else { "" };
+    let range = |what: &str, v: u32, most: u32| format!("Zone offset {what} not in valid range: value {sign}{v} is not in the range -{most} to {most}");
+    if n[0] > 18 { return range("hours", n[0], 18) }
+    for (v, what) in n[1..].iter().zip(["minutes", "seconds"]) { if *v > 59 { return range(what, *v, 59) } }
+    "Zone offset not in valid range: -18:00 to +18:00".into()
+}
+/// Whether it could be the name of a region: that starts with a letter, and has more than one.
+pub fn region(s: &str) -> bool { s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) }
 /// A time zone, with its name. Those that are no more than an offset are of another class.
 #[derive(Clone)]
 pub struct Place { name: Arc<str>, zone: Arc<Zone>, plain: bool }
@@ -19,7 +40,7 @@ impl Place {
     fn ahead(seconds: i64) -> Place { Place { name: written(seconds).into(), zone: Arc::new(Zone::fixed(seconds * 1000)), plain: true } }
     fn named(s: &str) -> Run<Place> {
         let Some(zone) = Zone::named(s) else {
-            return thrown("DateTimeException", if s.is_empty() || s.contains(|c: char| !c.is_ascii_alphanumeric() && !"/_+-:.~".contains(c)) { format!("Invalid ID for region-based ZoneId, invalid format: {s}") } else if s.starts_with(['+', '-']) { format!("Invalid ID for ZoneOffset, invalid format: {s}") } else { format!("Unknown time-zone ID: {s}") });
+            return thrown("DateTimeException", if s.chars().count() == 1 { no_offset(s) } else if !region(s) || s.contains(|c: char| !c.is_ascii_alphanumeric() && !"/_+-:.~".contains(c)) { format!("Invalid ID for region-based ZoneId, invalid format: {s}") } else if s.starts_with(['+', '-']) { format!("Invalid ID for ZoneOffset, invalid format: {s}") } else { format!("Unknown time-zone ID: {s}") });
         };
         let ahead = || written(zone.offset(0) / 1000);
         Ok(if s == "Z" || s.starts_with(['+', '-']) { Place::ahead(zone.offset(0) / 1000) } else {

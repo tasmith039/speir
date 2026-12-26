@@ -5,11 +5,14 @@ use super::value::{Dict, List, Obj, Run, V, argument, thrown, unsupported};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-/// Which script a `ctx` is for: that of `_update`, `_update_by_query` or `_reindex`.
+/// Which script a `ctx` is for: that of `_update`, `_update_by_query` or `_reindex`, one in a pipeline, or one that only
+/// looks, which can't change anything.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Rules { One, Query, Copy }
+pub enum Rules { One, Query, Copy, Ingest, Frozen }
 impl Rules {
     pub fn put(self, k: &V, v: &V) -> Run<()> {
+        if self == Rules::Frozen { return frozen() }
+        if self == Rules::Ingest { return ingest(k, v) }
         let typed = |to: &str, fits: bool| if fits || v.is_null() { Ok(()) } else { argument(format!("{k} [{v}] is wrong type, expected assignable to [{to}], not [{}]", v.class())) };
         let there = || if v.is_null() { argument(format!("{k} cannot be null")) } else { Ok(()) };
         let text = matches!(v, V::Str(_));
@@ -32,12 +35,36 @@ impl Rules {
         }
     }
     pub fn remove(self, k: &V) -> Run<()> {
-        let free: &[&str] = match self { Rules::One => &["op"], Rules::Query => &[], Rules::Copy => &["_id", "_version", "_routing"] };
+        if self == Rules::Frozen { return frozen() }
+        if self == Rules::Ingest { return if matches!(k, V::Str(s) if &**s == "_version") { argument("_version cannot be removed") } else { Ok(()) } }
+        let free: &[&str] = match self { Rules::One => &["op"], Rules::Query => &[], Rules::Copy => &["_id", "_version", "_routing"], Rules::Ingest | Rules::Frozen => unreachable!("those have been seen to") };
         match k {
             V::Str(s) if free.contains(&&**s) => Ok(()),
             V::Str(s) if ["_id", "_index", "_version", "_routing", "_now", "_type", "op"].contains(&&**s) => argument(format!("{k} cannot be removed")),
             _ => thrown("UnsupportedOperationException", format!("Cannot remove key {k} from ctx")),
         }
+    }
+}
+
+fn frozen<T>() -> Run<T> { thrown("UnsupportedOperationException", FROZEN) }
+pub const FROZEN: &str = "Mutating ingest documents in conditionals is not supported";
+/// What a pipeline can put in a record. The names that aren't fields have to be of the right kind.
+fn ingest(k: &V, v: &V) -> Run<()> {
+    let name = match k { V::Str(s) => &**s, V::Null => return thrown("NullPointerException", "Cannot invoke \"String.charAt(int)\" because \"key\" is null"), k => return thrown("ClassCastException", format!("class {0} cannot be cast to class java.lang.String ({0} and java.lang.String are in module java.base of loader 'bootstrap')", k.class())) };
+    let typed = |to: &str, fits: bool| if fits || v.is_null() { Ok(()) } else { argument(format!("{name} [{v}] is wrong type, expected assignable to [{to}], not [{}]", v.class())) };
+    let text = matches!(v, V::Str(_));
+    match name {
+        "_index" | "_id" | "_routing" => typed("java.lang.String", text),
+        "_version" if v.is_null() => argument("_version cannot be null"),
+        "_version" | "_if_seq_no" | "_if_primary_term" => {
+            typed("java.lang.Number", v.is_number() || v.class() == "java.math.BigInteger")?;
+            if v.is_null() || matches!(v, V::Int(_) | V::Long(_) | V::Short(_) | V::Byte(_)) { Ok(()) } else { argument(format!("{name} may only be set to an int or a long but was [{v}] with type [{}]", v.class())) }
+        }
+        "_version_type" if !v.is_null() && !text => typed("java.lang.String", false),
+        "_version_type" => if v.is_null() || matches!(v, V::Str(s) if ["internal", "external", "external_gte"].contains(&&**s)) { Ok(()) } else { argument(format!("_version_type must be a null or one of [internal, external, external_gte] but was [{v}] with type [{}]", v.class())) },
+        "_dynamic_templates" => typed("java.util.Map", matches!(v, V::Map(_))),
+        "_type" => argument("_type cannot be updated"),
+        _ => Ok(()),
     }
 }
 
@@ -123,18 +150,23 @@ impl V {
 
 /// What `metadata()` gives: the same as `ctx`, by other names.
 pub struct Metadata(pub V);
+impl Metadata {
+    /// Where it is in [ctx].
+    fn key(name: &str, rules: Option<Rules>) -> Option<&'static str> { let ingest = rules == Some(Rules::Ingest); Some(match name { "index" => "_index", "id" => "_id", "routing" => "_routing", "version" => "_version", "op" if !ingest => "op", "versionType" | "versiontype" if ingest => "_version_type", _ => return None }) }
+}
 impl super::Thing for Metadata {
     fn class(&self) -> &'static str { "org.elasticsearch.script.Metadata" }
     fn get(&self, name: &str) -> Option<Run<V>> {
         let V::Map(d) = &self.0 else { return None };
         if name == "now" && let Some(V::Long(ms)) = d.named("_now") { return Some(Ok(super::time::moment(ms, 0))) }
-        let key = match name { "index" => "_index", "id" => "_id", "routing" => "_routing", "version" => "_version", "op" => "op", _ => return None };
+        if name == "now" && d.rules == Some(Rules::Ingest) { let now = chrono::Utc::now(); return Some(Ok(super::time::moment(now.timestamp_millis(), now.timestamp_subsec_nanos() % 1_000_000))) }
+        let key = Metadata::key(name, d.rules)?;
         // (A record that isn't there yet has no version and no routing.)
         Some(match d.named(key) { None if matches!(name, "routing" | "version") && d.rules == Some(Rules::One) => super::thrown("UnsupportedOperationException", format!("{name} is unavailable for insert")), v => Ok(v.unwrap_or(V::Null)) })
     }
     fn set(&self, name: &str, v: &V) -> Option<Run<()>> {
         let V::Map(d) = &self.0 else { return None };
-        let key = match name { "index" => "_index", "id" => "_id", "routing" => "_routing", "version" => "_version", "op" => "op", _ => return None };
+        let key = Metadata::key(name, d.rules)?;
         Some(d.write(V::text(key), v.clone()).map(|_| ()))
     }
     fn holds(&self) -> Option<V> { Some(self.0.clone()) }

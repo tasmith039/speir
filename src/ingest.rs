@@ -9,6 +9,16 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+mod document;
+pub mod fields;
+mod patterns;
+pub mod pipelines;
+pub mod processors;
+mod reader;
+pub use document::{Document, METADATA};
+pub use patterns::known;
+pub use pipelines::{Env, Failure, Step, Trace};
+
 /// Records and text in one request to a processor. A single larger record goes alone.
 const MAX_DOCS: usize = 100;
 const MAX_BYTES: usize = 16 << 20;

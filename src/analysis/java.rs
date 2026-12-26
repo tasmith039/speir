@@ -115,6 +115,12 @@ impl Parser<'_> {
     fn letter(&mut self, c: char, f: Flags) {
         if f.any_case && c.is_ascii_alphabetic() { self.out.push_str(&format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())) } else { self.plain(c) }
     }
+    /// The start or the end of the text. How often doesn't matter for those, except that none at all is always there.
+    fn edge(&mut self, what: &str) {
+        let often = self.peek().filter(|c| "*+?".contains(*c));
+        if often.is_some() { self.at += 1; if self.peek().is_some_and(|c| c == '+' || c == '?') { self.at += 1 } }
+        if often.is_none_or(|c| c == '+') { self.out.push_str(what) } else { self.out.push_str("(?:)") }
+    }
     /// Up to the bracket that closes this group, or the end.
     fn group(&mut self, mut f: Flags, top: bool) -> Res<()> {
         while let Some(c) = self.peek() {
@@ -127,9 +133,9 @@ impl Parser<'_> {
                 '\\' => self.escape(f)?,
                 '.' => self.out.push_str(&if f.dot_all { "[\\x{0}-\\x{10FFFF}]".to_string() } else { format!("[^{BREAK}]") }),
                 '^' if f.lines => self.out.push_str(&format!("(?:\\A|(?<=\\x0D\\x0A)|(?<=[{BREAK}])(?<!(?=\\x0D\\x0A)\\x0D)(?!\\z))")),
-                '^' => self.out.push_str("\\A"),
+                '^' => self.edge("\\A"),
                 '$' if f.lines => return Err(self.cant("[$] with the flag MULTILINE")),
-                '$' => self.out.push_str(&format!("(?=(?:\\x0D\\x0A|[{BREAK}])?\\z)")),
+                '$' => self.edge(&format!("(?=(?:\\x0D\\x0A|[{BREAK}])?\\z)")),
                 '|' | '*' | '+' | '?' => self.out.push(c),
                 '{' => {
                     self.out.push('{');

@@ -73,6 +73,11 @@ fn check_alias_name(n: &str) -> Res<()> {
 impl Names {
     pub fn has(&self, name: &str) -> bool { self.indexes.contains_key(name) || self.aliases.contains_key(name) }
     pub fn is_alias(&self, name: &str) -> bool { self.aliases.contains_key(name) }
+    /// The index that's written to by a name.
+    pub(super) fn written_by(&self, name: &str) -> Option<&Arc<Index>> {
+        let index = match self.aliases.get(name) { Some(a) => a.iter().find(|(_, a)| a.write == Some(true)).or_else(|| a.iter().next())?.0, None => name };
+        self.indexes.get(index)
+    }
     /// The indexes that a name stands for.
     pub(super) fn of(&self, name: &str) -> Vec<&Arc<Index>> {
         match self.aliases.get(name) { Some(a) => a.keys().filter_map(|i| self.indexes.get(i)).collect(), None => self.indexes.get(name).into_iter().collect() }
@@ -289,7 +294,6 @@ impl Engine {
         if names.is_alias(name) { return Err(invalid_name(name, "already exists as alias")) }
         let made = self.templates.read().unwrap().made(name, asked, body.is_none())?;
         let mapping = Mapping::create(Some(&made.mappings), Some(&made.settings))?;
-        if let Some(p) = mapping.default_pipeline() { self.processors.check(p)? }
         for (a, alias) in &made.aliases { check_alias_name(a)?; names.add(a, name, alias.clone())? }
         names.check()?;
         let ready = |ix: &Arc<Index>| -> Res<()> { for (a, alias) in &made.aliases { alias.check(a, ix)? } self.save_aliases(&names, &[]) };

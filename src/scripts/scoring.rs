@@ -2,8 +2,9 @@
 use super::records::{self, Records};
 use crate::dates;
 use crate::geo::{self, Point};
+use crate::ingest::fields::Place;
 use crate::mapping;
-use crate::painless::{Host, List, Metadata, Obj, Run, Thrown, Time, Ty, V, argument, thrown, unsupported};
+use crate::painless::{Host, List, Metadata, Obj, Rules, Run, Thrown, Time, Ty, V, argument, thrown, unsupported};
 use crate::score::{duration, finish, java_hash, murmur3};
 use crate::vectors::{Element, Space, Vector, Wrong};
 use serde_json::Value;
@@ -33,7 +34,11 @@ fn half() -> Thrown { Thrown { class: "IllegalArgumentException", why: "hamming 
 impl Host for Here {
     fn call(&self, name: &str, args: &[V]) -> Run<V> {
         let n = |i: usize| args[i].double();
-        if let Some(ctx) = &*self.ctx.borrow() { return if name == "metadata" { Ok(V::thing(Metadata(ctx.clone()))) } else { unsupported(format!("[{name}] in scripts that change records; use [ctx._source]")) } }
+        if let Some(ctx) = &*self.ctx.borrow() {
+            if name == "metadata" { return Ok(V::thing(Metadata(ctx.clone()))) }
+            if let V::Map(d) = ctx && matches!(d.rules, Some(Rules::Ingest | Rules::Frozen)) { let f = V::thing(Place::new(d, &args[0])?); let V::Obj(o) = &f else { return Ok(f) }; return match &**o { Obj::Thing(t) if name == "$" => t.call("get", &args[1..]).unwrap_or(Ok(V::Null)), _ => Ok(f) } }
+            return unsupported(format!("[{name}] in scripts that change records; use [ctx._source]"));
+        }
         if name == "emit" { return self.emit(args).map(|()| V::Null) }
         if name == "parse" { return self.parse(&args[0]) }
         let Some(r) = &self.records else { return argument(format!("[{name}] needs a record")) };

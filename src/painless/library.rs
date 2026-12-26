@@ -55,17 +55,20 @@ pub fn field(m: &Machine, of: &V, name: &str) -> Run<V> {
         V::Obj(o) if let Obj::Thing(t) = &**o && let Some(v) = t.get(name) => v,
         v => {
             for way in ["get", "is"] { match method(m, v, &format!("{way}{}", capital(name)), vec![]) { Err(t) if t.why.starts_with("dynamic method [") => {} done => return done } }
+            if let V::List(_) = v { return shortcut(name) }
             argument(format!("dynamic getter [{}, {name}] not found", v.class()))
         }
     }
 }
+/// A list has no fields, and what it has at a number is found by that.
+fn shortcut<T>(name: &str) -> Run<T> { argument(format!("Illegal list shortcut value [{name}].")) }
 pub fn set_field(m: &Machine, of: &V, name: &str, v: V) -> Run<()> {
     match of {
         V::Null => nothing(name),
         V::Map(_) => set_item(of, &V::text(name), v),
         V::List(l) if l.of.is_none() && name.as_bytes().first().is_some_and(u8::is_ascii_digit) => set_item(of, &V::Int(name.parse().unwrap_or(i32::MAX)), v),
         V::Obj(o) if let Obj::Thing(t) = &**o && let Some(done) = t.set(name, &v) => done,
-        on => match method(m, on, &format!("set{}", capital(name)), vec![v]) { Err(t) if t.why.starts_with("dynamic method [") => argument(format!("dynamic setter [{}, {name}] not found", on.class())), done => done.map(|_| ()) },
+        on => match method(m, on, &format!("set{}", capital(name)), vec![v]) { Err(t) if t.why.starts_with("dynamic method [") => if let V::List(_) = on { shortcut(name) } else { argument(format!("dynamic setter [{}, {name}] not found", on.class())) }, done => done.map(|_| ()) },
     }
 }
 /// Counting from the end when it's negative.
@@ -107,7 +110,7 @@ pub fn constant(class: &str, name: &str) -> Option<V> {
     })
 }
 /// The names of the static methods there are, and how many arguments they take.
-const STATIC: [(&str, &[(&str, &[usize])]); 27] = [
+const STATIC: [(&str, &[(&str, &[usize])]); 28] = [
     ("Math", &[("abs", &[1]), ("acos", &[1]), ("asin", &[1]), ("atan", &[1]), ("atan2", &[2]), ("cbrt", &[1]), ("ceil", &[1]), ("copySign", &[2]), ("cos", &[1]), ("cosh", &[1]), ("exp", &[1]), ("expm1", &[1]), ("floor", &[1]), ("hypot", &[2]), ("log", &[1]), ("log10", &[1]), ("log1p", &[1]), ("max", &[2]), ("min", &[2]), ("nextUp", &[1]), ("nextDown", &[1]), ("pow", &[2]), ("random", &[0]), ("rint", &[1]), ("round", &[1]), ("signum", &[1]), ("sin", &[1]), ("sinh", &[1]), ("sqrt", &[1]), ("tan", &[1]), ("tanh", &[1]), ("toDegrees", &[1]), ("toRadians", &[1])]),
     ("Integer", &[("bitCount", &[1]), ("compare", &[2]), ("compareUnsigned", &[2]), ("divideUnsigned", &[2]), ("remainderUnsigned", &[2]), ("hashCode", &[1]), ("highestOneBit", &[1]), ("lowestOneBit", &[1]), ("max", &[2]), ("min", &[2]), ("numberOfLeadingZeros", &[1]), ("numberOfTrailingZeros", &[1]), ("parseInt", &[1, 2]), ("reverse", &[1]), ("reverseBytes", &[1]), ("rotateLeft", &[2]), ("rotateRight", &[2]), ("signum", &[1]), ("toBinaryString", &[1]), ("toHexString", &[1]), ("toOctalString", &[1]), ("toString", &[1, 2]), ("toUnsignedLong", &[1]), ("toUnsignedString", &[1]), ("valueOf", &[1, 2])]),
     ("Long", &[("bitCount", &[1]), ("compare", &[2]), ("compareUnsigned", &[2]), ("divideUnsigned", &[2]), ("remainderUnsigned", &[2]), ("hashCode", &[1]), ("highestOneBit", &[1]), ("lowestOneBit", &[1]), ("max", &[2]), ("min", &[2]), ("numberOfLeadingZeros", &[1]), ("numberOfTrailingZeros", &[1]), ("parseLong", &[1, 2]), ("reverse", &[1]), ("reverseBytes", &[1]), ("rotateLeft", &[2]), ("rotateRight", &[2]), ("signum", &[1]), ("sum", &[2]), ("toBinaryString", &[1]), ("toHexString", &[1]), ("toOctalString", &[1]), ("toString", &[1, 2]), ("toUnsignedString", &[1]), ("valueOf", &[1, 2])]),
@@ -124,6 +127,7 @@ const STATIC: [(&str, &[(&str, &[usize])]); 27] = [
     ("Optional", &[("empty", &[0]), ("of", &[1]), ("ofNullable", &[1])]), ("Function", &[("identity", &[0])]), ("Stream", &[("of", &[1]), ("empty", &[0]), ("concat", &[2])]), ("IntStream", &[("range", &[2]), ("rangeClosed", &[2]), ("of", &[1]), ("empty", &[0]), ("concat", &[2])]), ("LongStream", &[("range", &[2]), ("rangeClosed", &[2]), ("of", &[1]), ("empty", &[0]), ("concat", &[2])]), ("DoubleStream", &[("of", &[1]), ("empty", &[0]), ("concat", &[2])]),
     ("Collectors", &[("toList", &[0]), ("toSet", &[0]), ("toCollection", &[1]), ("joining", &[0, 1, 3]), ("counting", &[0]), ("summingInt", &[1]), ("summingLong", &[1]), ("summingDouble", &[1]), ("averagingInt", &[1]), ("averagingLong", &[1]), ("averagingDouble", &[1]), ("summarizingInt", &[1]), ("summarizingLong", &[1]), ("summarizingDouble", &[1]), ("maxBy", &[1]), ("minBy", &[1]), ("toMap", &[2, 3, 4]), ("groupingBy", &[1, 2, 3]), ("partitioningBy", &[1, 2]), ("mapping", &[2]), ("collectingAndThen", &[2]), ("reducing", &[1, 2, 3])]),
     ("BigInteger", &[("valueOf", &[1])]), ("MovingFunctions", &[("max", &[1]), ("min", &[1]), ("sum", &[1]), ("stdDev", &[2]), ("unweightedAvg", &[1]), ("linearWeightedAvg", &[1]), ("ewma", &[2]), ("holt", &[3]), ("holtWinters", &[6])]),
+    ("Processors", &[("bytes", &[1]), ("lowercase", &[1]), ("uppercase", &[1]), ("json", &[1, 2]), ("urlDecode", &[1]), ("uriParts", &[1]), ("communityId", &[1, 7, 8, 9]), ("networkDirection", &[3]), ("registeredDomain", &[1])]),
 ];
 pub fn is_static(class: &str, name: &str, n: usize) -> bool {
     let class = if class == "StrictMath" { "Math" } else { class };
@@ -169,9 +173,28 @@ fn parsed(s: &str, base: u32, low: i64, high: i64) -> Run<i64> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     match i64::from_str_radix(s, base) { Ok(n) if (low..=high).contains(&n) && !digits.is_empty() => Ok(n), _ => thrown("NumberFormatException", format!("For input string: \"{s}\"{}", if base == 10 { String::new() } else { format!(" under radix {base}") })) }
 }
+pub fn java_int(s: &str) -> Run<i32> { parsed(s, 10, i32::MIN.into(), i32::MAX.into()).map(|n| n as i32) }
+pub fn java_long(s: &str) -> Run<i64> { parsed(s, 10, i64::MIN, i64::MAX) }
+pub fn java_double(s: &str) -> Run<f64> { double_of(s) }
+pub fn java_float(s: &str) -> Run<f32> { let n = double_of(s)?; Ok(s.trim().parse().unwrap_or(n as f32)) }
+/// `0x1f` or `-0x1f`, as a number of so many bits.
+pub fn java_hex(s: &str, bits: u32) -> Run<i64> { let (sign, n) = s.strip_prefix('-').map_or(("", s), |n| ("-", n)); let most = i64::MAX >> (64 - bits); parsed(&format!("{sign}{}", n.strip_prefix("0x").unwrap_or(n)), 16, -most - 1, most) }
 fn based(n: i64, base: u32) -> String { if base == 10 { return n.to_string() } let mut s = bits(n.unsigned_abs(), base); if n < 0 { s.insert(0, '-') } s }
 fn bits(mut n: u64, base: u32) -> String { let mut out = vec![]; loop { out.push(char::from_digit((n % u64::from(base)) as u32, base).unwrap_or('?')); n /= u64::from(base); if n == 0 { break } } out.iter().rev().collect() }
-fn double_of(s: &str) -> Run<f64> { crate::geo::java_double(s).ok_or(()).or_else(|()| if s.trim().is_empty() { thrown("NumberFormatException", "empty String") } else { thrown("NumberFormatException", format!("For input string: \"{s}\"")) }) }
+fn double_of(s: &str) -> Run<f64> {
+    let text = s.trim();
+    let (sign, n) = match text.as_bytes().first() { Some(b'-') => (-1.0, &text[1..]), Some(b'+') => (1.0, &text[1..]), _ => (1.0, text) };
+    match n {
+        "Infinity" => return Ok(sign * f64::INFINITY),
+        "NaN" => return Ok(f64::NAN),
+        "" if text.is_empty() => return thrown("NumberFormatException", "empty String"),
+        // Java stops at the second point.
+        n if n.bytes().take_while(|b| b.is_ascii_digit() || *b == b'.').filter(|b| *b == b'.').count() > 1 => return thrown("NumberFormatException", "multiple points"),
+        _ => {}
+    }
+    if n.starts_with(|c: char| c.is_ascii_digit() || c == '.') && let Some(v) = crate::geo::java_double(s) { return Ok(v) }
+    thrown("NumberFormatException", format!("For input string: \"{s}\""))
+}
 
 /// A static method.
 pub fn fixed(m: &Machine, class: &str, name: &str, args: Vec<V>) -> Run<V> {
@@ -311,6 +334,7 @@ pub fn fixed(m: &Machine, class: &str, name: &str, args: Vec<V>) -> Run<V> {
             }))
         }
         ("BigInteger", _) => V::obj(Obj::Big(i128::from(a(0).long()?))),
+        ("Processors", _) => crate::ingest::fields::processor(name, &args)?,
         ("MovingFunctions", _) => { let all = a(0).items()?.iter().map(V::double).collect::<Run<Vec<_>>>()?; V::Double(moving(name, &all, &args[1..])?) }
         _ => return time::fixed(class, name, args),
     })

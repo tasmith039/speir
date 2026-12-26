@@ -8,17 +8,29 @@ const HOUR: i64 = 3_600_000;
 
 /// How far ahead of UTC a place is, from each moment on that it changes. In milliseconds.
 #[derive(Debug, PartialEq)]
-pub struct Zone { from: Vec<(i64, i64)> }
+pub struct Zone { from: Vec<(i64, i64)>, /** What Java calls it, when it's more than an offset. */ name: Option<String> }
 
 /// The zones that were asked for before. Working one out takes a moment.
 static KNOWN: LazyLock<Mutex<HashMap<String, Arc<Zone>>>> = LazyLock::new(Default::default);
 
+/// 400 years, and the end of what's listed of a zone: the year 2450.
+const CYCLE: i64 = 146_097 * 24 * HOUR;
+const LAST: i64 = 15_147_388_800_000;
+/// How much to take from a moment after that for one that's listed, on the same day of the week and of the year.
+fn beyond(ms: i64) -> i64 { if ms < LAST { 0 } else { ((ms - LAST) / CYCLE + 1) * CYCLE } }
 impl Zone {
-    pub fn fixed(offset: i64) -> Self { Zone { from: vec![(i64::MIN, offset)] } }
+    pub fn fixed(offset: i64) -> Self { Zone { from: vec![(i64::MIN, offset)], name: None } }
     /// `Europe/Paris`, `+02:00`, `UTC+2`, `Z`…, as Java reads them.
     pub fn named(name: &str) -> Option<Arc<Zone>> {
         if let Some(z) = KNOWN.lock().unwrap().get(name) { return Some(z.clone()) }
-        let zone = Arc::new(match offset(name) { Some(o) => Zone::fixed(o), None => Zone::listed(name)? });
+        let mut zone = match offset(name) { Some(o) => Zone::fixed(o), None => Zone::listed(name)? };
+        if name != "Z" && !name.starts_with(['+', '-']) {
+            let o = zone.offset(0) / 60_000;
+            zone.name = Some(match ["UTC", "GMT", "UT"].iter().find(|p| name.strip_prefix(**p).is_some_and(|r| r.starts_with(['+', '-']))) {
+                Some(p) if o != 0 => format!("{p}{}{:02}:{:02}", if o < 0 { '-' } else { '+' }, o.abs() / 60, o.abs() % 60), Some(p) => p.to_string(), None => name.into(),
+            });
+        }
+        let zone = Arc::new(zone);
         KNOWN.lock().unwrap().insert(name.into(), zone.clone());
         Some(zone)
     }
@@ -27,16 +39,17 @@ impl Zone {
         if tz.iana_name() != Some(name) { return None }
         let ahead = |t| i64::from(tz.to_offset(t).seconds()) * 1000;
         let mut from = vec![(i64::MIN, ahead(Timestamp::MIN))];
-        // Rules for summer time go on forever. This is far enough.
-        let end = Timestamp::from_second(13_569_465_600).ok()?;
+        // Rules for summer time go on forever. This is far enough, as the calendar is the same again after 400 years.
+        let end = Timestamp::from_millisecond(LAST).ok()?;
         for t in tz.following(Timestamp::MIN).map(|t| t.timestamp()).take_while(|t| *t < end) {
             let o = ahead(t);
             if from.last().is_some_and(|(_, last)| *last != o) { from.push((t.as_millisecond(), o)) }
         }
-        Some(Zone { from })
+        Some(Zone { from, name: None })
     }
     fn place(&self, ms: i64) -> usize { if self.from.len() == 1 { 0 } else { self.from.partition_point(|(from, _)| *from <= ms) - 1 } }
-    pub fn offset(&self, ms: i64) -> i64 { self.from[self.place(ms)].1 }
+    pub fn name(&self) -> Option<&str> { self.name.as_deref() }
+    pub fn offset(&self, ms: i64) -> i64 { self.from[self.place(ms - beyond(ms))].1 }
     /// What the clock says there, as if it were UTC.
     pub fn local(&self, ms: i64) -> i64 { ms.saturating_add(self.offset(ms)) }
     /// The moments the clock says this: one, two when it's set back, and none when it skips it.
@@ -52,7 +65,8 @@ impl Zone {
     /// The moment for a time without a zone: the first one, or as much later as the clock skips.
     pub fn utc(&self, local: i64) -> i64 {
         if let [(_, offset)] = self.from[..] { return local.saturating_sub(offset) }
-        self.moments(local).next().unwrap_or_else(|| { let (_, by) = self.skips(local).unwrap_or_default(); self.moments(local + by).next().unwrap_or(local) })
+        let (by, local) = (beyond(local), local - beyond(local));
+        by + self.moments(local).next().unwrap_or_else(|| { let (_, by) = self.skips(local).unwrap_or_default(); self.moments(local + by).next().unwrap_or(local) })
     }
     /// The first moment of a day, or of any longer period.
     fn first(&self, local: i64) -> i64 {

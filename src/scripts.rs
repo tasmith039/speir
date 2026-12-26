@@ -17,7 +17,7 @@ use tantivy::DocId;
 /// What a script is for, which decides what it's given and what it has to answer with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Context {
-    Test, Score, Filter, Field, Aggs, Init, Map, Combine, Reduce, Bucket, Select, Moving, SortNumber, SortText, Least, Update, Ingest, Interval, Heuristic, Token,
+    Test, Score, Filter, Field, Aggs, Init, Map, Combine, Reduce, Bucket, Select, Moving, SortNumber, SortText, Least, Update, Ingest, /** Whether a processor of a pipeline does something. */ Check, Interval, Heuristic, Token,
     /// The values of a field that a script works out, of this type.
     Emit(&'static str),
 }
@@ -39,7 +39,7 @@ impl Context {
             Context::Map => &[("params", MAP), ("doc", MAP), ("_score", Ty::Def), ("state", MAP)],
             Context::Reduce => &[("params", MAP), ("states", Ty::Class("List"))],
             Context::Moving => &[("params", MAP), ("values", Ty::Def)],
-            Context::Update | Context::Ingest => &[("params", MAP), ("ctx", MAP)],
+            Context::Update | Context::Ingest | Context::Check => &[("params", MAP), ("ctx", MAP)],
             Context::Interval => &[("interval", Ty::Class("IntervalFilterScript.Interval"))],
             Context::Token => &[("token", Ty::Class("AnalysisPredicateScript.Token"))],
         }
@@ -58,7 +58,7 @@ impl Context {
         match self {
             Context::Test | Context::Field | Context::Aggs | Context::Combine | Context::Reduce => Ty::Def,
             Context::Score | Context::Moving | Context::SortNumber | Context::Heuristic => Ty::Double,
-            Context::Filter | Context::Select | Context::Interval | Context::Token => Ty::Bool,
+            Context::Filter | Context::Select | Context::Interval | Context::Token | Context::Check => Ty::Bool,
             Context::Init | Context::Map | Context::Update | Context::Ingest | Context::Emit(_) => Ty::Void,
             Context::Bucket | Context::Least => Ty::Class("Number"),
             Context::SortText => Ty::Class("String"),
@@ -67,7 +67,8 @@ impl Context {
     fn calls(self) -> Vec<(&'static str, &'static [Ty])> {
         let mut all = if self.names().iter().any(|n| n.0 == "doc") { FIELD.to_vec() } else { vec![] };
         if self == Context::Score { all.extend(scoring::CALLS) }
-        if self == Context::Update { all.extend(FIELD); all.push(("metadata", &[])) }
+        if [Context::Update, Context::Ingest, Context::Check].contains(&self) { all.extend(FIELD) }
+        if [Context::Update, Context::Ingest].contains(&self) { all.push(("metadata", &[])) }
         if let Context::Emit(ty) = self {
             all.push(("emit", match ty { "geo_point" => &[Ty::Double, Ty::Double], "boolean" => &[Ty::Bool], "long" | "date" => &[Ty::Long], "double" => &[Ty::Double], "composite" => &[MAP], _ => &[TEXT] }));
             if ty == "date" { all.push(("parse", &[Ty::Def])) }
@@ -129,9 +130,10 @@ impl Script {
         if context.names().iter().any(|n| n.0 == "doc") && ["size(", "isEmpty(", "keySet(", "entrySet(", "values(", "forEach(", "containsValue("].iter().any(|m| text.contains(&format!("params.{m}"))) { return Err(EsError::unsupported("going through all of [params] in scripts")) }
         if context == Context::Score && ["_termStats", "explanation."].iter().any(|n| text.contains(n)) { return Err(EsError::unsupported("[_termStats] and [explanation] in scripts")) }
         if ![Context::Moving, Context::Test].contains(&context) && text.contains("MovingFunctions") { return Err(failed(&Thrown { class: "java.lang.IllegalArgumentException", why: "cannot resolve symbol [MovingFunctions]".into() }, "compile error", text)) }
+        if context != Context::Ingest && text.contains("Processors.") { return Err(failed(&Thrown { class: "java.lang.IllegalArgumentException", why: "cannot resolve symbol [Processors]".into() }, "compile error", text)) }
         let calls = context.calls();
         let program = painless::program(text, &Given { names: context.names(), calls: &calls, gives: context.gives() }).map_err(|(t, at)| { let e = failed(&t, "compile error", text); match at { Some(at) if e.kind == "script_exception" => pointed(e, text, at), _ => e } })?;
-        let counted = matches!(context, Context::Test | Context::Emit(_) | Context::Ingest | Context::Heuristic | Context::Token);
+        let counted = matches!(context, Context::Test | Context::Emit(_) | Context::Ingest | Context::Check | Context::Heuristic | Context::Token);
         Ok(Script { program: Arc::new(program), params: Arc::new(params), context, counted })
     }
     /// The same script with these [params].
@@ -222,7 +224,7 @@ impl Runner {
     }
     fn try_run(&self, score: f64, given: &[V]) -> Run<V> {
         if self.source && let Some(r) = &self.host.records { self.params.put(V::text("_source"), r.source.map()?); }
-        if self.script.context == Context::Update { self.host.ctx.replace(given.first().cloned()); }
+        if [Context::Update, Context::Ingest, Context::Check].contains(&self.script.context) { self.host.ctx.replace(given.first().cloned()); }
         let mut given = given.iter();
         let names: Vec<V> = self.names.iter().map(|s| match s { Slot::Kept(v) => v.clone(), Slot::Score => V::Double(score), Slot::Given => given.next().cloned().unwrap_or(V::Null) }).collect();
         Machine::new(&self.script.program, &self.host, self.script.counted).run(&names)

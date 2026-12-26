@@ -40,7 +40,7 @@ impl Changer {
 /// How many lists and objects can be inside each other in JSON for it to be read again.
 const DEEPEST: usize = 127;
 /// What a script put in a record, as JSON, inside this many others. Not everything can be written.
-fn stored(v: &V, inside: usize) -> Res<Value> {
+pub fn stored(v: &V, inside: usize) -> Res<Value> {
     if inside == DEEPEST && matches!(v, V::Map(_) | V::List(_) | V::Set(_)) { return Err(EsError::unsupported("records with more than 127 lists and objects inside each other")) }
     let unknown = |class: &str| EsError::bad(format!("cannot write xcontent for unknown value of type class {class}"));
     Ok(match v {

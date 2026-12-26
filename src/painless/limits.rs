@@ -39,6 +39,7 @@ thread_local! {
     static NOW: State = const { State { floor: Cell::new(0), deep: Cell::new(0), left: Cell::new(STEPS), over: Cell::new(Over::Nothing), running: Cell::new(false), held: Cell::new(0), since: Cell::new(None), until: Cell::new(None) } };
     /// The lists and maps that something was put in that may lead back to them, and that something if it wasn't clear.
     static TIED: RefCell<Vec<(Tied, Option<V>)>> = const { RefCell::new(vec![]) };
+    static SPOILED: Cell<bool> = const { Cell::new(false) };
     static FALLING: RefCell<(bool, Vec<V>)> = const { RefCell::new((false, vec![])) };
 }
 impl Over {
@@ -85,7 +86,7 @@ impl State {
     fn sound(&self) -> Run<()> { match self.over.get() { Over::Nothing => Ok(()), o => o.thrown() } }
 }
 /// Something was done that a script can do any number of times.
-#[inline] pub fn step() -> Run<()> { NOW.with(|s| { s.step(); s.sound()?; if HELD.get().wrapping_sub(s.held.get()) > MOST { s.over.set(Over::Size); return s.sound() } Ok(()) }) }
+#[inline] pub fn step() -> Run<()> { NOW.with(|s| { s.step(); s.sound()?; if s.running.get() && HELD.get().wrapping_sub(s.held.get()) > MOST { s.over.set(Over::Size); return s.sound() } Ok(()) }) }
 /// The same for something that's as much work as so many steps.
 pub fn steps(n: usize) -> Run<()> { NOW.with(|s| s.left.set(s.left.get().saturating_sub(u32::try_from(n).unwrap_or(u32::MAX)))); step() }
 /// Whether to go on, in the middle of something that can't fail. The script fails afterwards.
@@ -175,12 +176,14 @@ pub fn settle(turn: &Turn, gives: Run<V>, given: &[V]) -> Run<V> {
         let mut inside = vec![];
         match by { Some(v) => inside.push(v), None => it.inside(&mut inside) }
         if leads(inside, it.at(), usize::MAX) != Some(true) { continue }
-        if gives.is_ok() && leads(given.iter().filter(|v| v.holds()).cloned().collect(), it.at(), usize::MAX) == Some(true) { gives = itself() }
+        if leads(given.iter().filter(|v| v.holds()).cloned().collect(), it.at(), usize::MAX) == Some(true) { SPOILED.set(true); if gives.is_ok() { gives = itself() } }
         // Taken out first, as this may be all that keeps it there.
         match &it { V::List(l) => drop(std::mem::take(&mut *l.all.borrow_mut())), V::Map(d) => drop(std::mem::take(&mut *d.all.borrow_mut())), _ => {} }
     }
     gives
 }
+/// Whether that was done to something that a script had to begin with, since this was last asked. It isn't whole anymore.
+pub fn spoiled() -> bool { SPOILED.replace(false) }
 fn itself<T>() -> Run<T> { thrown(LOOPED, "Iterable object is self-referencing itself") }
 /// Whether something can be written: it isn't inside itself, too deep or too large.
 pub fn fine(v: &V) -> Run<()> {

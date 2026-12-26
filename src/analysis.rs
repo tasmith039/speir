@@ -12,6 +12,8 @@ use tantivy::tokenizer::{TextAnalyzer, Token, TokenStream, Tokenizer};
 
 mod build;
 mod chars;
+/// Text without the HTML in it.
+pub fn stripped(s: &str) -> String { chars::Filtered::new(s, &[chars::html_strip(vec![])]).text }
 mod filters;
 pub mod java;
 mod languages;
