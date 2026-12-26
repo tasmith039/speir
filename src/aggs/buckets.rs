@@ -14,10 +14,23 @@ use std::sync::Arc;
 use tantivy::Searcher;
 use tantivy::query::{EnableScoring, Query};
 
+/// Hashes numbers a few times as fast as Rust's own hasher does. It starts from a random number, so nobody can make up values
+/// that all end up in the same place.
+#[derive(Clone, Copy)]
+pub struct Quick(u64);
+impl Quick { pub fn new() -> Quick { Quick(std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0)) } }
+impl std::hash::BuildHasher for Quick { type Hasher = Quick; fn build_hasher(&self) -> Quick { *self } }
+impl std::hash::Hasher for Quick {
+    #[inline] fn write_u64(&mut self, v: u64) { let m = u128::from(self.0 ^ v) * 0x9E37_79B9_7F4A_7C15; self.0 = m as u64 ^ (m >> 64) as u64 }
+    #[inline] fn write_usize(&mut self, v: usize) { self.write_u64(v as u64) }
+    #[inline] fn write(&mut self, all: &[u8]) { for c in all.chunks(8) { let mut v = [0; 8]; v[..c.len()].copy_from_slice(c); self.write_u64(u64::from_le_bytes(v)) } }
+    #[inline] fn finish(&self) -> u64 { self.0 }
+}
+
 /// Numbers values from 0, in the order they first come up. Quick when the same few keep coming back, as months do.
-pub struct Numbered { pub values: Vec<u64>, all: HashMap<u64, u32>, recent: [(u64, u32); 256] }
+pub struct Numbered { pub values: Vec<u64>, all: HashMap<u64, u32, Quick>, recent: [(u64, u32); 256] }
 impl Numbered {
-    pub fn new() -> Self { Numbered { values: vec![], all: HashMap::new(), recent: [(0, u32::MAX); 256] } }
+    pub fn new() -> Self { Numbered { values: vec![], all: HashMap::with_hasher(Quick::new()), recent: [(0, u32::MAX); 256] } }
     pub fn of(&mut self, value: u64) -> usize {
         let recent = &mut self.recent[(value.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as usize];
         if recent.0 != value || recent.1 == u32::MAX {

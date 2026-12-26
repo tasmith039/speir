@@ -1,5 +1,6 @@
 //! `composite`: a bucket for each combination of values, a page at a time. Also has the combinations of `multi_terms`.
 use super::places::Cells;
+use super::tally::{Combo, Ranks, combinations};
 use super::values::{Coded, Col, Family, One, Shown, Vals};
 use super::*;
 use crate::dates;
@@ -10,53 +11,48 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// The combinations of values that records have, numbered in the order they first come up.
-#[derive(Default)]
-pub struct Tuples { segments: Vec<HashMap<Vec<u64>, usize>>, numbers: HashMap<Vec<One>, usize>, all: Vec<(Vec<One>, u64)> }
-impl Tuples {
-    /// Go through the next segment.
-    pub fn count(&mut self, cols: &[(&Vals, Family)], docs: &Docs) -> Res<()> {
-        let mut found: HashMap<Vec<u64>, u64> = HashMap::new();
-        let mut lists = vec![vec![]; cols.len()];
-        for d in docs { codes(cols, d, &mut lists); each_of(&lists, &mut |t| if let Some(n) = found.get_mut(t) { *n += 1 } else { found.insert(t.to_vec(), 1); }) }
-        let mut own = HashMap::new();
-        for (t, n) in found {
-            let key = t.iter().zip(cols).map(|(v, (col, family))| Ok(match (&*col.col, &col.missing) {
-                (Col::Same(one), _) => one.clone(),
-                (Col::Text(_), Some(m)) if *v == 0 => m.clone(),
-                (Col::Text(c), _) => One::Text(c.text(v - 1)?),
-                _ if *family == Family::Float => One::Float(Coded(*v)),
-                _ => One::Int(*v as i64),
-            })).collect::<Res<Vec<One>>>()?;
-            let i = *self.numbers.entry(key).or_insert_with_key(|k| { self.all.push((k.clone(), 0)); self.all.len() - 1 });
-            self.all[i].1 += n;
-            own.insert(t, i);
-        }
-        self.segments.push(own);
-        Ok(())
+/// The combinations of values that records have, as numbers in the order of those values.
+pub struct Tuples<'a> { parts: Vec<(&'a [Vals], Family, Option<Ranks>)>, docs: &'a Matches }
+impl<'a> Tuples<'a> {
+    pub fn new(parts: impl Iterator<Item = (&'a [Vals], Family)>, docs: &'a Matches) -> Res<Self> {
+        Ok(Tuples { parts: parts.map(|(cols, family)| Ok((cols, family, if matches!(family, Family::Text | Family::Ip) { Some(Ranks::new(cols, docs)?) } else { None }))).collect::<Res<_>>()?, docs })
     }
-    pub fn numbers(&self) -> HashMap<Vec<One>, usize> { self.numbers.clone() }
-    pub fn take(&mut self) -> Vec<(Vec<One>, u64)> { std::mem::take(&mut self.all) }
-    /// Every combination of these records again, by its number.
-    pub fn each(&self, segment: usize, cols: &[(&Vals, Family)], docs: &Docs, mut f: impl FnMut(u32, usize)) {
-        let mut lists = vec![vec![]; cols.len()];
-        for d in docs { codes(cols, d, &mut lists); each_of(&lists, &mut |t| if let Some(n) = self.segments[segment].get(t) { f(d, *n) }) }
-    }
-}
-/// The different values that a record has in each of these columns.
-fn codes(cols: &[(&Vals, Family)], d: u32, lists: &mut [Vec<u64>]) {
-    for ((col, family), out) in cols.iter().zip(lists) {
-        out.clear();
-        let of = |one: &One| match one { One::Int(n) if *family == Family::Float => Coded::of(*n as f64).0, One::Int(n) => *n as u64, One::Float(c) => c.0, One::Text(_) => 0 };
-        match &*col.col {
-            Col::Text(c) => out.extend(c.of(d).map(|o| o + 1)),
-            Col::Int(c, scale) => out.extend(c.of(d).map(|v| if *family == Family::Float { Coded::of(scale.float(v)).0 } else { scale.of(v) as u64 })),
-            Col::Float(c) => out.extend(c.of(d).map(|v| Coded::of(v).0)),
-            Col::Same(one) => out.push(of(one)),
-            Col::Spans(_) | Col::Empty => {}
+    /// The different values that a record has of each part.
+    fn codes(&self, file: usize, d: u32, lists: &mut [Vec<u64>]) {
+        for ((cols, family, ranks), out) in self.parts.iter().zip(lists) {
+            out.clear();
+            let (float, col) = (*family == Family::Float, &cols[file]);
+            let of = |one: &One| match one { One::Text(t) => ranks.as_ref().map_or(0, |r| r.other(t)), One::Int(n) if float => Coded::of(*n as f64).0, One::Int(n) => int_code(*n), One::Float(c) => c.0 };
+            match &*col.col {
+                Col::Text(c) => if let Some(r) = ranks { out.extend(c.of(d).map(|o| r.word(file, o))) },
+                Col::Int(c, scale) => out.extend(c.of(d).map(|v| if float { Coded::of(scale.float(v)).0 } else { int_code(scale.of(v)) })),
+                Col::Float(c) => out.extend(c.of(d).map(|v| Coded::of(v).0)),
+                Col::Same(one) => out.push(of(one)),
+                Col::Spans(_) | Col::Empty => {}
+            }
+            if out.is_empty() && let Some(m) = &col.missing { out.push(of(m)) }
+            if out.len() > 1 { let mut n = 0; while n < out.len() { if out[..n].contains(&out[n]) { out.remove(n); } else { n += 1 } } }
         }
-        if out.is_empty() && let Some(m) = &col.missing { out.push(of(m)) }
-        if out.len() > 1 { let mut n = 0; while n < out.len() { if out[..n].contains(&out[n]) { out.remove(n); } else { n += 1 } } }
+    }
+    /// Every combination of each record.
+    pub fn each(&self, mut f: impl FnMut(usize, u32, &[u64])) {
+        let (mut lists, mut one) = (vec![vec![]; self.parts.len()], vec![0; self.parts.len()]);
+        for (file, docs) in self.docs.iter().enumerate() {
+            for d in docs {
+                self.codes(file, d, &mut lists);
+                if lists.iter().all(|l| l.len() == 1) { for (to, l) in one.iter_mut().zip(&lists) { *to = l[0] } f(file, d, &one) } else { each_of(&lists, &mut |t| f(file, d, t)) }
+            }
+        }
+    }
+    pub fn counted<K: Combo>(&self, f: &mut dyn FnMut(&K, u64) -> Res<()>) -> Res<()> { combinations(|add| self.each(|_, _, t| add(t)), f) }
+    /// The values that these stand for.
+    pub fn values<K: Combo>(&self, all: &[&K]) -> Res<Vec<Vec<One>>> {
+        let mut out = vec![vec![]; all.len()];
+        for (i, (cols, family, ranks)) in self.parts.iter().enumerate() {
+            let texts = ranks.as_ref().map(|r| r.texts(cols, all.iter().map(|k| k.all()[i]))).transpose()?;
+            for (k, out) in all.iter().zip(&mut out) { let v = k.all()[i]; out.push(match &texts { Some(t) => One::Text(t.get(&v).cloned().unwrap_or_default()), None if *family == Family::Float => One::Float(Coded(v)), None => One::Int(int_of(v)) }) }
+        }
+        Ok(out)
     }
 }
 /// Every way to take one from each list.
@@ -83,6 +79,7 @@ impl Ord for Place { fn cmp(&self, o: &Self) -> Ordering { self.rank.cmp(&o.rank
 /// The same within a segment, as a number.
 fn code(rank: u8, value: u64, desc: bool) -> u128 { u128::from(rank) << 64 | u128::from(if desc { !value } else { value }) }
 fn int_code(v: i64) -> u64 { v as u64 ^ (1 << 63) }
+fn int_of(code: u64) -> i64 { (code ^ (1 << 63)) as i64 }
 
 impl Source<'_> {
     fn of_int(&self, v: f64, whole: i64) -> u64 { match &self.what { What::Terms if self.family == Family::Float => Coded::of(v).0, What::Terms => int_code(whole), What::Even(step) => Coded::of((v / step).floor() * step).0, What::Dates(p) => int_code(p.floor(whole)), What::Tiles(_) => int_code(whole) } }

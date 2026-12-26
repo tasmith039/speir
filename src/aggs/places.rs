@@ -1,5 +1,6 @@
 //! Aggregations of places on the map: by how far they are, by squares of the map, and around where they are.
 use super::metrics::Sum;
+use super::tally::{First, Part, each_counted};
 use super::terms::Often;
 use super::values::{Col, Family, One, Vals, Wanted};
 use super::*;
@@ -198,9 +199,9 @@ impl Agg<'_> {
         let cells = Arc::new(Cells::parse(self.kind == "geotile_grid", self.body)?);
         let w = self.place_field()?;
         let cols = cells.columns(self.columns(&w)?);
-        let mut all: Vec<(u64, One)> = self.tally(&cols, self.docs, Family::Int, Often::Once)?.into_iter().filter(|(k, _)| matches!(k, One::Int(c) if cells.wants(*c))).map(|(k, n)| (n, k)).collect();
-        all.sort_unstable_by(|a, b| b.cmp(a));
-        all.truncate(size);
+        let mut first = First::new(size, |a: &(u64, One), b: &(u64, One)| b.cmp(a));
+        each_counted(&[Part { cols: &cols, docs: self.docs, counts: true }], Family::Int, Often::Once, &mut |one, n| { if matches!(one, One::Int(c) if cells.wants(*c)) { first.add((n, one.clone())) } Ok(()) })?;
+        let all = first.done();
         if self.subs.is_none() || all.len() > MAX_BUCKETS { self.over.count_buckets(all.len())? }
         let groups = if self.subs.is_some() { self.having_each(&w, &cols, &all.iter().map(|a| &a.1).collect::<Vec<_>>(), Family::Int)? } else { vec![] };
         let buckets = all.iter().enumerate().map(|(i, (n, k))| {

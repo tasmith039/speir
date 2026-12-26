@@ -106,6 +106,12 @@ pub fn every_word(c: &Words, docs: &Docs, without: bool, mut f: impl FnMut(u32, 
     if !c.again { return each_word(c, docs, without, f) }
     for d in docs { let mut any = false; for o in c.of(d) { any = true; f(d, Some(o)) } if !any && without { f(d, None) } }
 }
+/// Call `add` with each different value of a record, or with what stands in for none.
+pub fn distinct(values: impl Iterator<Item = u64>, missing: Option<u64>, seen: &mut Vec<u64>, add: &mut impl FnMut(u64)) {
+    seen.clear();
+    for v in values { if !seen.contains(&v) { seen.push(v); add(v) } }
+    if seen.is_empty() && let Some(m) = missing { add(m) }
+}
 /// Every value of these records.
 pub fn each_value<T: PartialOrd + Copy + Default + Debug + Send + Sync + 'static, U: Copy>(c: &Nums<T>, docs: &Docs, missing: Option<U>, of: impl Fn(T) -> U, mut f: impl FnMut(u32, U)) {
     if !c.many() { return each_batch(&c.column, docs, |d, v| if let Some(v) = v.map(&of).or(missing) { f(d, v) }) }

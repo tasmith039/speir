@@ -1,5 +1,6 @@
 //! Aggregations that make a few numbers out of many: sums, averages, percentiles.
-use super::values::{Col, Lead, One, Shown, each_value, each_word, every_word, number};
+use super::tally::{KEPT, Part, different, too_many};
+use super::values::{Col, Lead, One, Shown, every_word, number};
 use super::*;
 use crate::dates::Unit;
 use crate::numbers::java_number;
@@ -133,38 +134,16 @@ impl Agg<'_> {
         if let Some(p) = self.number("precision_threshold")?.filter(|p| *p < 0.0) { return Err(EsError::bad(format!("[precisionThreshold] must be greater than or equal to 0. Found [{p}] in [{}]", self.name))) }
         let w = self.fields(self.body)?;
         if let Some(f) = w.fields.iter().flatten().find(|f| f.key.is_some()) { return Err(EsError::unsupported(format!("[cardinality] of [{}], one key of a flattened field: Elasticsearch always answers 0", f.path))) }
-        let (mut words, mut numbers) = (HashSet::new(), HashSet::new());
-        let mut add = |one: &One| match one { One::Text(t) => { words.insert(t.clone()); } One::Int(n) => { numbers.insert(*n as u64); } One::Float(c) => { numbers.insert(c.float().to_bits()); } };
-        let (mut parts, mut spans) = (vec![], HashSet::new());
-        for (col, docs) in self.columns(&w)?.iter().zip(self.docs) {
-            let mut without = false;
-            match &*col.col {
-                Col::Same(one) => if docs.len() > 0 { add(one) },
-                Col::Empty => {}
-                Col::Spans(c) => {
-                    let own: HashSet<Vec<(i64, i64)>> = docs.iter().map(|d| c.of(d)).filter(|r| !r.is_empty()).collect();
-                    for all in own { spans.insert(all.into_iter().map(|r| c.text(r)).collect::<Res<Vec<_>>>()?); }
-                }
-                Col::Text(c) => {
-                    let mut used = vec![false; c.len()];
-                    each_word(c, docs, col.missing.is_some(), |_, o| match o { Some(o) => used[o as usize] = true, None => without = true });
-                    c.each(used.iter().enumerate().filter(|u| *u.1).map(|u| u.0 as u64), |_, t| add(&One::Text(t.into())))?;
-                }
-                Col::Int(c, scale) => {
-                    let mut own = HashSet::new();
-                    each_value(c, docs, col.missing.is_some().then_some(None), |v| Some(scale.of(v) as u64), |_, v| match v { Some(v) => { own.insert(v); } None => without = true });
-                    parts.push(own);
-                }
-                Col::Float(c) => {
-                    let mut own = HashSet::new();
-                    each_value(c, docs, col.missing.is_some().then_some(None), |v| Some(v.to_bits()), |_, v| match v { Some(v) => { own.insert(v); } None => without = true });
-                    parts.push(own);
-                }
-            }
-            if without && let Some(m) = &col.missing { add(m) }
+        let cols = self.columns(&w)?;
+        let mut spans = HashSet::new();
+        for (col, docs) in cols.iter().zip(self.docs) {
+            let Col::Spans(c) = &*col.col else { continue };
+            let mut own: HashSet<Vec<(i64, i64)>> = HashSet::new();
+            for d in docs { let all = c.of(d); if !all.is_empty() { own.insert(all); if own.len() > KEPT { return Err(too_many("cardinality")) } } }
+            for all in own { spans.insert(all.into_iter().map(|r| c.text(r)).collect::<Res<Vec<_>>>()?); }
+            if spans.len() > KEPT { return Err(too_many("cardinality")) }
         }
-        for p in parts { if numbers.is_empty() { numbers = p } else { numbers.extend(p) } }
-        Ok(json!({"value": words.len() + numbers.len() + spans.len()}))
+        Ok(json!({"value": spans.len() as u64 + different(&[Part { cols: &cols, docs: self.docs, counts: true }])?}))
     }
 
     /// A list of numbers in the request.

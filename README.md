@@ -183,7 +183,7 @@ With `--memory 128m` it still searches and takes steady updates on 1 million rec
 
 Searches during a big import are slower: 1 in 20 took over 100 ms in some steps from 450,000 records on, and in nearly every step from 5.7 million. Adding 150,000 records took 3 to 5 seconds at every size, plus up to a minute of merging files afterwards. The test ended at 20.1 million records because the disk was full. Allow about 0.5 GB of disk per million records, and a few GB spare for merging.
 
-Counting the values of a field (`terms`, `cardinality`) keeps all the different ones in memory while it runs: about 80 MB for each million. With a small memory limit, don't do that on a field like an id.
+Counting a field with millions of different values (`terms`, `cardinality`, `rare_terms`, `multi_terms`) doesn't keep them all in memory. With 3 million different ones, words took 10 MB, numbers 65 MB and combinations of two fields up to 90 MB, each in 0.3 to 1.2 seconds. `significant_terms` and `cardinality` of ranges do need theirs at once, and give an error when there are more than a million (for `significant_terms`, only those with at least `min_doc_count` records count).
 
 ## Something harder: layers in order
 
@@ -275,7 +275,7 @@ An app that finds cakes by their layers ("a gluten-free sponge, then somewhere a
 
 ```bash
 cargo test && cargo build --release
-tests/compat.py        # 1,994 requests, compared with the recorded answers of Elasticsearch 9.6
+tests/compat.py        # 2,025 requests, compared with the recorded answers of Elasticsearch 9.6
 tests/fuzz.py localhost:9200 localhost:9201    # random searches, compared with a running Elasticsearch
 tests/fuzzers/nested.py 1 400    # the same for one feature at a time: analyzers, synonyms, highlight, places, vectors and so on
 tests/upgrade.py       # opens data written by earlier versions, and compares it with a new index (Python 3.12 or newer)
@@ -291,7 +291,7 @@ uv run --no-project --with 'elasticsearch==9.*' tests/clients.py    # the offici
 (cd examples/files && npm install && npm test)    # reading files of every kind, also damaged and hostile ones
 ```
 
-`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 1,972 give the same answer, the ten examples among them; the other 22 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
+`compat.py` compares the records, their order, scores to 4 digits, counts and aggregations, and for the newer features the whole answer. 2,003 give the same answer, the ten examples among them; the other 22 are unsupported or ask for too much, and must give an error. `fuzz.py` and `fuzzers/` found what hand-written cases missed. The last 9,000 random searches of `fuzz.py` had no wrong answers (13% got an error saying what isn't supported), and what the fuzzers still find is in [the list above](#where-it-differs-from-elasticsearch). To add a case to `compat.py`, add a line and record again with a real Elasticsearch: `tests/compat.py --record localhost:9200`.
 
 `bench/bench.py` compares it with the others, `bench/growth.py` and `bench/report.py` make [BENCHMARKS.md](BENCHMARKS.md), and `bench/stress.py` and `bench/chart.py` the stress test and its chart (`bench/results/stress.html`, with every number). `bench/seasearch/` has the image and the comparison that ruled out SeaSearch: 60 of 111 requests gave Elasticsearch's answer, and `_update` replaced whole records without an error.
 

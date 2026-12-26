@@ -165,14 +165,17 @@ impl Engine {
         // What it's told about versions is only of use when they're copied.
         let version = if job.to.as_ref().is_some_and(|d| d.version.is_some()) { h["_version"].as_i64().unwrap_or(-1) } else { -1 };
         let before = Record { index: text("_index").unwrap_or_default(), id: text("_id"), version: Some(version), routing: text("_routing"), op: Some("index".into()), source: h["_source"].take() };
+        let internal = || EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: internal versioning can not be used for optimistic concurrency control. Please use `if_seq_no` and `if_primary_term` instead;");
         let r = by.change(&before)?;
         let c = Changed { index: Some(r.index).filter(|i| *i != before.index), routed: r.routing != before.routing, versioned: r.version != before.version, delete: r.op.as_deref() == Some("delete") };
         if r.op.as_deref() == Some("noop") { return Ok(None) }
         if c.versioned && let Some(v) = r.version {
             let d = job.to.as_ref().and_then(|d| d.version);
-            if d.is_none() { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: internal versioning can not be used for optimistic concurrency control. Please use `if_seq_no` and `if_primary_term` instead;")) }
+            if d.is_none() { return Err(internal()) }
             if v < 0 { return Err(EsError::new(400, "action_request_validation_exception", format!("Validation Failed: 1: illegal version value [{v}] for version type [{}];", if d == Some(true) { "EXTERNAL_GTE" } else { "EXTERNAL" }))) }
         }
+        // Elasticsearch passes the version on to what's deleted, but not that it's an external one, and refuses that.
+        if c.delete && r.version.is_some() && job.to.as_ref().is_some_and(|d| d.version.is_some()) { return Err(internal()) }
         if c.versioned { h["_version"] = r.version.map_or(Value::Null, |v| json!(v)) }
         if c.routed { h["_routing"] = json!(r.routing.filter(|r| !r.is_empty())) }
         if r.id.is_none() && c.delete { return Err(EsError::new(400, "action_request_validation_exception", "Validation Failed: 1: id is missing;")) }

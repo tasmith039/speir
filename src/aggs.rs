@@ -26,6 +26,7 @@ pub use metrics::Sum;
 mod places;
 mod pipeline;
 mod scripted;
+mod tally;
 mod terms;
 mod values;
 mod worked;

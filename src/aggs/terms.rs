@@ -1,6 +1,7 @@
 //! Aggregations with a bucket for each value of a field: the most common ones, the rarest, and those that stand out.
 use super::buckets::Numbered;
 use super::composite::Tuples;
+use super::tally::{Combo, First, KEPT, Part, each_counted, too_many};
 use super::values::{Coded, Col, Family, Lead, One, Scale, Shown, Vals, Wanted, each_value, each_word, objects_of};
 use super::*;
 use crate::dates;
@@ -12,12 +13,17 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 
 /// What the values of a field are compared with, to see which stand out: how many records there are, and how many have each value.
-pub struct Background { size: u64, counts: HashMap<One, u64> }
+/// That's not there when there are so many that they're better counted again each time, only for those that are asked for.
+pub struct Background { size: u64, counts: Option<HashMap<One, u64>> }
+/// So many are kept.
+const COMPARED: usize = 250_000;
 
 /// A number that stands for a value, for as long as it's of this family.
-fn raw(one: &One, family: Family) -> u64 { match one { One::Int(n) if family == Family::Float => Coded::of(*n as f64).0, One::Int(n) => *n as u64, One::Float(c) => c.0, One::Text(_) => 0 } }
-fn of_raw(raw: u64, family: Family) -> One { if family == Family::Float { One::Float(Coded(raw)) } else { One::Int(raw as i64) } }
-fn whole(scale: Scale, family: Family) -> impl Fn(i64) -> u64 { move |v| if family == Family::Float { Coded::of(scale.float(v)).0 } else { scale.of(v) as u64 } }
+pub fn raw(one: &One, family: Family) -> u64 { match one { One::Int(n) if family == Family::Float => Coded::of(*n as f64).0, One::Int(n) => *n as u64, One::Float(c) => fraction(c.float(), family), One::Text(_) => 0 } }
+/// Fractions among whole numbers are only told apart by their bits, as Elasticsearch does: 0 and 0.0 are the same, 1 and 1.0 aren't.
+pub fn fraction(v: f64, family: Family) -> u64 { if family == Family::Float { Coded::of(v).0 } else { v.to_bits() } }
+pub fn of_raw(raw: u64, family: Family) -> One { if family == Family::Float { One::Float(Coded(raw)) } else { One::Int(raw as i64) } }
+pub fn whole(scale: Scale, family: Family) -> impl Fn(i64) -> u64 { move |v| if family == Family::Float { Coded::of(scale.float(v)).0 } else { scale.of(v) as u64 } }
 
 /// Which values are wanted.
 #[derive(Default)]
@@ -200,17 +206,10 @@ impl Agg<'_> {
         }).collect();
         out
     }
-    /// Choose the first [size] of them. Returns how many records are in the rest too, and whether some of those can't be told.
-    fn choose<K: Ord>(&self, mut all: Vec<Candidate<K>>, order: &Order, min: u64, groups: impl Fn(&[Candidate<K>]) -> Res<Vec<Matches>>) -> Res<(Vec<Candidate<K>>, u64, bool)> {
+    /// Choose the first [size] of what `feed` gives, which is each value once. Only those that can still be among them are kept, so
+    /// it doesn't matter how many there are. Returns how many records are in the rest too, and whether some of those can't be told.
+    fn choose<K: Ord + Clone>(&self, feed: impl FnOnce(&mut dyn FnMut(&K, u64) -> Res<()>) -> Res<()>, order: &Order, min: u64, groups: impl Fn(&[Candidate<K>]) -> Res<Vec<Matches>>) -> Res<(Vec<Candidate<K>>, u64, bool)> {
         let size = self.whole_number("size", 1)?.unwrap_or(10);
-        if order.iter().any(|(k, _)| k != "_count" && k != "_key") {
-            // A part at a time, so there's never a list of records for all of them.
-            for from in (0..all.len()).step_by(1000) {
-                let part = &all[from..(from + 1000).min(all.len())];
-                let by = self.numbers_for(&groups(part)?, order)?;
-                for (c, by) in all[from..].iter_mut().zip(by) { c.by = by }
-            }
-        }
         // A gap comes last while a shard chooses, and is more than any number once the answers are put together.
         let compare = |a: &Candidate<K>, b: &Candidate<K>, last: bool| {
             for (i, (k, desc)) in order.iter().enumerate() {
@@ -219,15 +218,36 @@ impl Agg<'_> {
             }
             a.key.cmp(&b.key)
         };
-        all.sort_by(|a, b| compare(a, b, true));
         // Elasticsearch's shards each send their best [shard_size] values, and it drops what's below [min_doc_count] after
         // that. With one index the answer is the same as there; over several, it stays exact.
         let by_key = order[0].0 == "_key";
+        let several = self.over.several();
         let sent = self.whole_number("shard_size", 1)?.unwrap_or(if by_key { size } else { size + size / 2 + 10 }).max(size);
-        let sent = if self.over.several() { all.len() + 1 } else { sent };
-        let unsure = all.len() >= sent && !by_key && order[0] != ("_count".into(), true);
-        let mut others: u64 = all.iter().skip(sent).map(|t| t.n).sum();
-        all.truncate(sent);
+        let mut first = First::new(if several { size } else { sent }, |a: &Candidate<K>, b: &Candidate<K>| compare(a, b, !several));
+        let (mut different, mut records) = (0usize, 0u64);
+        let numbered = order.iter().any(|(k, _)| k != "_count" && k != "_key");
+        let mut waiting = vec![];
+        let settle = |waiting: &mut Vec<Candidate<K>>, first: &mut First<_, _>| -> Res<()> {
+            let by = self.numbers_for(&groups(waiting)?, order)?;
+            for (c, by) in waiting.drain(..).zip(by) { first.add(Candidate { by, ..c }) }
+            Ok(())
+        };
+        feed(&mut |key, n| {
+            if several && n < min { return Ok(()) }
+            (different, records) = (different + 1, records + n);
+            // It's no use to go on when all of them would be in the answer.
+            if size > MAX_BUCKETS && different > MAX_BUCKETS && min <= 1 { self.over.count_buckets(different)? }
+            let c = Candidate { key: key.clone(), n, by: vec![] };
+            if !numbered { first.add(c); return Ok(()) }
+            waiting.push(c);
+            // A part at a time, so there's never a list of records for all of them.
+            if waiting.len() == 1000 { settle(&mut waiting, &mut first)? }
+            Ok(())
+        })?;
+        if !waiting.is_empty() { settle(&mut waiting, &mut first)? }
+        let mut all = first.done();
+        let unsure = !several && different >= sent && !by_key && order[0] != ("_count".into(), true);
+        let mut others = records - all.iter().map(|c| c.n).sum::<u64>();
         all.retain(|c| c.n >= min);
         all.sort_by(|a, b| compare(a, b, false));
         others += all.iter().skip(size).map(|t| t.n).sum::<u64>();
@@ -237,34 +257,17 @@ impl Agg<'_> {
         Ok((all, others, unsure))
     }
 
-    /// How many of the records have each value.
-    pub fn tally(&self, cols: &[Vals], docs: &Matches, family: Family, often: Often) -> Res<HashMap<One, u64>> {
-        let mut counts: HashMap<One, u64> = HashMap::new();
-        let (mut numbered, mut by_number) = (Numbered::new(), vec![]);
-        for (col, docs) in cols.iter().zip(docs) {
-            let mut add = |v: u64| { let n = numbered.of(v); if n == by_number.len() { by_number.push(0u64) } by_number[n] += 1 };
-            let missing = col.missing.as_ref().map(|m| raw(m, family));
-            match &*col.col {
-                Col::Text(c) => {
-                    let (mut by_ord, mut without) = (vec![0u32; c.len()], 0);
-                    if often == Often::OnceOfObjects {
-                        let mut last = vec![u32::MAX; c.len()];
-                        each_word(c, docs, col.missing.is_some(), |d, o| match o { Some(o) => if std::mem::replace(&mut last[o as usize], d) != d { by_ord[o as usize] += 1 }, None => without += 1 });
-                    } else { each_word(c, docs, col.missing.is_some(), |_, o| match o { Some(o) => by_ord[o as usize] += 1, None => without += 1 }) }
-                    c.each(by_ord.iter().enumerate().filter(|(_, n)| **n > 0).map(|(o, _)| o as u64), |o, t| {
-                        let n = u64::from(by_ord[o as usize]);
-                        if let Some(sum) = counts.get_mut(&One::Text(t.into())) { *sum += n } else { counts.insert(One::Text(t.into()), n); }
-                    })?;
-                    if without > 0 && let Some(m) = &col.missing { *counts.entry(m.clone()).or_default() += without }
-                }
-                Col::Int(c, scale) => { let of = whole(*scale, family); if c.many() && often != Often::Each { let mut seen = vec![]; for d in docs { distinct(c.of(d).map(&of), missing, &mut seen, &mut add) } } else { each_value(c, docs, missing, of, |_, v| add(v)) } }
-                Col::Float(c) => { let of = |v| Coded::of(v).0; if c.many() && often != Often::Each { let mut seen = vec![]; for d in docs { distinct(c.of(d).map(of), missing, &mut seen, &mut add) } } else { each_value(c, docs, missing, of, |_, v| add(v)) } }
-                Col::Same(one) => if docs.len() > 0 { let one = if family == Family::Float { of_raw(raw(one, family), family) } else { one.clone() }; *counts.entry(one).or_default() += u64::from(docs.len()) },
-                Col::Spans(_) | Col::Empty => {}
-            }
-        }
-        for (v, n) in numbered.values.iter().zip(by_number) { *counts.entry(of_raw(*v, family)).or_default() += n }
-        Ok(counts)
+    /// How many of the records have each value that's wanted, or nothing when there are more than `most` of those.
+    fn tally(&self, cols: &[Vals], docs: &Matches, family: Family, often: Often, most: usize, wanted: impl Fn(&One, u64) -> bool) -> Res<Option<HashMap<One, u64>>> {
+        let (mut counts, mut over) = (HashMap::new(), false);
+        let done = each_counted(&[Part { cols, docs, counts: true }], family, often, &mut |one, n| {
+            if !wanted(one, n) { return Ok(()) }
+            if counts.len() == most { over = true; return Err(too_many(self.kind)) }
+            counts.insert(one.clone(), n);
+            Ok(())
+        });
+        if over { return Ok(None) }
+        done.map(|()| Some(counts))
     }
     /// The records that have each of these values.
     pub fn having_each(&self, w: &Wanted, cols: &[Vals], keys: &[&One], family: Family) -> Res<Vec<Matches>> {
@@ -357,17 +360,14 @@ impl Agg<'_> {
         self.say(["sterms", "lterms", "ulterms", "dterms", "umterms"], family, mapped);
         if !mapped { return Ok(json!({"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []})) }
         let (cols, shown, only) = (self.columns(&w)?, self.shown(&w, Lead::FirstMapped)?, self.only(&w, family)?);
-        let mut counts = self.tally(&cols, self.docs, family, Often::Once)?;
-        if min == 0 {
-            let every = self.background_docs()?;
-            // What scripts make is only there for the records it was made for.
-            let made = w.worked.is_some() || w.fields.iter().flatten().any(|f| f.made.is_some());
-            let more = if made { Some(self.of_records(&every).columns(&w)?) } else { None };
-            for (k, _) in self.tally(more.as_ref().unwrap_or(&cols), &*every, family, Often::Once)? { counts.entry(k).or_default(); }
-        }
-        let all: Vec<Candidate<One>> = counts.into_iter().filter(|(k, _)| only.wants(k, family)).map(|(key, n)| Candidate { key, n, by: vec![] }).collect();
+        let every = if min == 0 { Some(self.background_docs()?) } else { None };
+        // What scripts make is only there for the records it was made for.
+        let made = w.worked.is_some() || w.fields.iter().flatten().any(|f| f.made.is_some());
+        let more = match &every { Some(every) if made => Some(self.of_records(every).columns(&w)?), _ => None };
+        let mut parts = vec![Part { cols: &cols, docs: self.docs, counts: true }];
+        if let Some(every) = &every { parts.push(Part { cols: more.as_ref().unwrap_or(&cols), docs: every, counts: false }) }
         let groups = |of: &[Candidate<One>]| self.having_each(&w, &cols, &of.iter().map(|c| &c.key).collect::<Vec<_>>(), family);
-        let (top, others, unsure) = self.choose(all, &order, min, groups)?;
+        let (top, others, unsure) = self.choose(|f| each_counted(&parts, family, Often::Once, &mut |one, n| if only.wants(one, family) { f(one, n) } else { Ok(()) }), &order, min, groups)?;
         let error = if unsure { -1 } else { 0 };
         let groups = if self.subs.is_some() { groups(&top)? } else { vec![] };
         let show_error = self.yes("show_term_doc_count_error")?;
@@ -396,7 +396,11 @@ impl Agg<'_> {
         self.say(["srareterms", "lrareterms", "lrareterms", "", "umrareterms"], family, mapped);
         if !mapped { return Ok(json!({"buckets": []})) }
         let (cols, shown, only) = (self.columns(&w)?, self.shown(&w, Lead::FirstMapped)?, self.only(&w, family)?);
-        let mut all: Vec<(u64, One)> = self.tally(&cols, self.docs, family, Often::Each)?.into_iter().filter(|(k, n)| *n <= most && only.wants(k, family)).map(|(k, n)| (n, k)).collect();
+        let mut all: Vec<(u64, One)> = vec![];
+        each_counted(&[Part { cols: &cols, docs: self.docs, counts: true }], family, Often::Each, &mut |one, n| {
+            if n <= most && only.wants(one, family) { all.push((n, one.clone())); if all.len() > MAX_BUCKETS { self.over.count_buckets(all.len())? } }
+            Ok(())
+        })?;
         all.sort();
         let groups = self.having_each(&w, &cols, &all.iter().map(|a| &a.1).collect::<Vec<_>>(), family)?;
         // Elasticsearch counts a record twice in all that's inside, too.
@@ -419,24 +423,25 @@ impl Agg<'_> {
             let shown = of.shown(&w, Lead::FirstMapped)?;
             parts.push((of.columns(&w)?, family, shown));
         }
-        let mut tuples = Tuples::default();
-        for (s, docs) in self.docs.iter().enumerate() { tuples.count(&parts.iter().map(|(c, f, _)| (&c[s], *f)).collect::<Vec<_>>(), docs)? }
-        let numbers = tuples.numbers();
-        let all: Vec<Candidate<Vec<One>>> = tuples.take().into_iter().map(|(key, n)| Candidate { key, n, by: vec![] }).collect();
-        let groups = |of: &[Candidate<Vec<One>>]| -> Res<Vec<Matches>> {
+        let tuples = Tuples::new(parts.iter().map(|(c, f, _)| (&c[..], *f)), self.docs)?;
+        match parts.len() { 2 => self.multi::<[u64; 2]>(&tuples, &parts, &order, min), 3 => self.multi::<[u64; 3]>(&tuples, &parts, &order, min), 4 => self.multi::<[u64; 4]>(&tuples, &parts, &order, min), _ => self.multi::<Box<[u64]>>(&tuples, &parts, &order, min) }
+    }
+    fn multi<K: Combo>(&self, tuples: &Tuples, parts: &[(Vec<Vals>, Family, Option<Shown>)], order: &Order, min: u64) -> Res<Value> {
+        let groups = |of: &[Candidate<K>]| -> Res<Vec<Matches>> {
             let mut out = vec![nothing_like(self.docs); of.len()];
-            let place: HashMap<usize, usize> = of.iter().enumerate().filter_map(|(i, c)| Some((*numbers.get(&c.key)?, i))).collect();
-            for (s, docs) in self.docs.iter().enumerate() { tuples.each(s, &parts.iter().map(|(c, f, _)| (&c[s], *f)).collect::<Vec<_>>(), docs, |d, n| if let Some(i) = place.get(&n) { out[*i][s].push(d) }) }
+            let place: HashMap<&K, usize> = of.iter().enumerate().map(|(i, c)| (&c.key, i)).collect();
+            tuples.each(|file, d, t| if let Some(i) = place.get(&K::of(t)) { out[*i][file].push(d) });
             Ok(out)
         };
-        let (top, others, unsure) = self.choose(all, &order, min, groups)?;
+        let (top, others, unsure) = self.choose(|f| tuples.counted(f), order, min, groups)?;
+        let keys = tuples.values(&top.iter().map(|c| &c.key).collect::<Vec<_>>())?;
         let error = if unsure { -1 } else { 0 };
         let groups = if self.subs.is_some() { groups(&top)? } else { vec![] };
         let show_error = self.yes("show_term_doc_count_error")?;
         let mut buckets = vec![];
         for (i, c) in top.iter().enumerate() {
-            let shown: Vec<Value> = c.key.iter().zip(&parts).map(|(k, (_, family, shown))| match shown { Some(Shown::Bool) => json!(k.as_f64() != 0.0), Some(s @ (Shown::Date(..) | Shown::Number(_))) => json!(s.text(k.as_f64())), _ => k.json(*family) }).collect();
-            let text: Vec<String> = shown.iter().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).collect();
+            let shown: Vec<Value> = keys[i].iter().zip(parts).map(|(k, (_, family, shown))| match shown { Some(Shown::Bool) => json!(k.as_f64() != 0.0), Some(s @ (Shown::Date(..) | Shown::Number(_))) => json!(s.text(k.as_f64())), _ if *family == Family::Unsigned => json!(k.json(*family).to_string()), _ => k.json(*family) }).collect();
+            let text: Vec<String> = shown.iter().map(|v| match v { Value::String(s) => s.clone(), Value::Number(n) if n.is_f64() => crate::numbers::java_number(n.as_f64().unwrap_or(0.0)), v => v.to_string() }).collect();
             let mut head = json!({"key": shown, "key_as_string": text.join("|")});
             if show_error { head["doc_count_error_upper_bound"] = json!(error) }
             buckets.push((String::new(), if self.subs.is_some() { self.bucket_of(head, &groups[i])? } else { head["doc_count"] = json!(c.n); head }));
@@ -547,18 +552,31 @@ impl Agg<'_> {
         self.say(["sigsterms", "siglterms", "siglterms", "", "umsigterms"], family, mapped);
         if !mapped { return Ok(json!({"buckets": []})) }
         let (cols, only) = (self.columns(&w)?, self.only(&w, family)?);
-        let here = self.tally(&cols, self.docs, family, Often::Once)?;
+        let min = self.least()?.unwrap_or(3);
+        let here = self.tally(&cols, self.docs, family, Often::Once, KEPT, |one, n| n >= min && only.wants(one, family))?.ok_or_else(|| too_many(self.kind))?;
+        // What's rarer than that among all records can't be here either.
+        let least = if self.body.get("background_filter").is_none_or(Value::is_null) && self.level.path().is_none() { min } else { 0 };
         // The same for every bucket this is in.
-        let known = format!("{} {}", self.body["field"], self.body["background_filter"]);
+        let known = format!("{:?} {least} {}", self.level.path(), ["field", "background_filter", "missing", "value_type", "script"].map(|k| self.body.get(k).map_or(String::new(), Value::to_string)).join(" "));
         let before = self.over.backgrounds.borrow().get(&known).cloned();
-        let background = match before { Some(b) => b, None if here.is_empty() => Rc::new(Background { size: self.compared_with()?.0, counts: HashMap::new() }), None => {
+        let often = if self.level.path().is_some() { Often::OnceOfObjects } else { Often::Once };
+        let background = match before { Some(b) => b, None if here.is_empty() => Rc::new(Background { size: self.compared_with()?.0, counts: Some(HashMap::new()) }), None => {
             let (size, docs) = self.compared_with()?;
             let records = self.of_records(&docs);
-            let b = Rc::new(Background { size, counts: records.tally(&records.columns_in(&w, self.level.path())?, &docs, family, if self.level.path().is_some() { Often::OnceOfObjects } else { Often::Once })? });
+            let b = Rc::new(Background { size, counts: records.tally(&records.columns_in(&w, self.level.path())?, &docs, family, often, COMPARED, |_, n| n >= least)? });
             self.over.backgrounds.borrow_mut().insert(known, b.clone());
             b
         } };
-        let found = self.standing_out(here, family, &only, background.size, |keys| Ok(keys.iter().map(|k| background.counts.get(k).copied().unwrap_or(0)).collect()))?;
+        let found = self.standing_out(here, family, &only, background.size, |keys| {
+            let own;
+            let counts = match &background.counts { Some(c) => c, None => {
+                let (asked, (_, docs)) = (keys.iter().collect::<HashSet<_>>(), self.compared_with()?);
+                let records = self.of_records(&docs);
+                own = records.tally(&records.columns_in(&w, self.level.path())?, &docs, family, often, KEPT, |one, _| asked.contains(one))?.ok_or_else(|| too_many(self.kind))?;
+                &own
+            } };
+            Ok(keys.iter().map(|k| counts.get(k).copied().unwrap_or(0)).collect())
+        })?;
         let groups = if self.subs.is_some() { self.having_each(&w, &cols, &found.iter().map(|f| &f.0).collect::<Vec<_>>(), family)? } else { vec![] };
         self.significant(Some(&w), family, found, background.size, groups)
     }
@@ -601,13 +619,6 @@ impl Agg<'_> {
         let groups = if self.subs.is_some() { found.iter().map(|(k, ..)| match k { One::Text(t) => std::mem::take(&mut groups[place[t]]), _ => vec![] }).collect() } else { vec![] };
         self.significant(None, Family::Text, found, size, groups)
     }
-}
-
-/// Call `add` with each different value of a record, or with what stands in for none.
-fn distinct(values: impl Iterator<Item = u64>, missing: Option<u64>, seen: &mut Vec<u64>, add: &mut impl FnMut(u64)) {
-    seen.clear();
-    for v in values { if !seen.contains(&v) { seen.push(v); add(v) } }
-    if seen.is_empty() && let Some(m) = missing { add(m) }
 }
 
 /// Finds the bucket of a value. Quick when the same few keep coming back.

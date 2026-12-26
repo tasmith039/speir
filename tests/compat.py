@@ -1194,7 +1194,28 @@ for then, more in {'': {}, ', ignored': {'ignore_failure': True}, ', and then an
 for name, p in {'grok, only to see': {'grok': {'field': 'line', 'patterns': ['%{NUMBER:n:int}$'], 'validate_only': True, 'trace_match': True}}, 'grok, only to see that it does not': {'grok': {'field': 'n', 'patterns': ['%{IP:x}'], 'validate_only': True}}, 'kv, in a field that is said': {'kv': {'field': '{{which}}', 'target_field': '{{o.k}}', 'field_split': ' ', 'value_split': '='}}, 'kv, in none': {'kv': {'field': '{{nope}}', 'field_split': ' ', 'value_split': '='}},
                 'script, with its metadata': {'script': {'source': "String f(Metadata m) { m.index } Metadata m = metadata(); m.id += '!'; ctx.x = f(m); ctx.y = m instanceof Metadata"}}, 'script, another kind of metadata': {'script': {'source': 'List l = metadata()'}}, 'script, new metadata': {'script': {'source': 'new Metadata()'}}}.items(): simulated(name, [p], {**full, 'which': 'pairs', 'pairs': 'a=1 b=2'})
 
-INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near rides rides-2 dates asked asked-2 asked-3 asked-4 asked-5 asked-6 sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type piped piped-2 piped-3'.split()
+# ---- combinations of many fields ------------------------------------------------------------------------------------
+case('combos: make', 'PUT', '/combos', {'mappings': {'properties': {'k': {'type': 'keyword'}, 'n': {'type': 'integer'}, 'f': {'type': 'double'}, 'd': {'type': 'date'}, 'b': {'type': 'boolean'}, 'i': {'type': 'ip'}, 'u': {'type': 'unsigned_long'}}}}, ok)
+case('combos: fill', 'POST', '/combos/_bulk?refresh=true', lines(*[x for i in range(60) for x in ({'index': {'_id': str(i)}}, {k: v for j, (k, v) in enumerate({'k': [['a', 'B'], 'é', 'zz'][i % 3], 'n': [-3, 7][i % 2], 'f': [-1.5, 1e9, .5][i * i % 5 % 3], 'd': ['2024-01-01', '1969-05-05'][i % 2], 'b': i % 4 == 0, 'i': ['10.0.0.1', '::1'][i * i % 3 % 2], 'u': [1, 2 ** 64 - 1, 2 ** 63][i % 3]}.items()) if (i + j) % 11})]), ok)
+for i, (fields, more) in enumerate([('ku', {}), ('uf', {'order': {'_key': 'desc'}}), ('kni', {'order': [{'m': 'desc'}, {'_key': 'asc'}], 'size': 5}), ('kndb', {'min_doc_count': 3}), ('kfdbi', {'size': 20}), ('uibdfnk', {'order': {'_count': 'asc'}})]):
+    case(f'combos: {i}', 'POST', '/combos/_search', {'size': 0, 'aggs': {'x': {'multi_terms': {'terms': [{'field': x, **({'missing': {'k': 'm', 'n': 5}[x]} if x in 'kn' and i % 2 else {})} for x in fields], **more}, 'aggs': {'m': {'max': {'field': 'n'}}}}}}, lambda r: r['aggregations'])
+
+# ---- deleting with a script while copying versions ------------------------------------------------------------------
+case('drops: make', 'PUT', '/drops/_doc/1?refresh=true', {'n': 1}, ok)
+case('drops: copy', 'POST', '/_reindex?refresh=true', {'source': {'index': 'drops'}, 'dest': {'index': 'drops-2'}}, ok)
+for kind, code in (('external', "ctx.op = 'delete'"), ('external_gte', "ctx.op = 'delete'; ctx._version = 9"), ('external', "ctx.op = 'delete'; ctx._version = null"), ('internal', "ctx.op = 'delete'")):
+    case(f'drops: {kind} {code}', 'POST', '/_reindex?refresh=true', {'source': {'index': 'drops'}, 'dest': {'index': 'drops-2', 'version_type': kind}, 'script': {'source': code}}, lambda r: r['error']['reason'] if 'error' in r else [r['total'], r['deleted'], r['created'], r['version_conflicts']])
+    case(f'drops: left {kind} {code}', 'POST', '/drops-2/_count', None, lambda r: r['count'])
+
+# ---- whole numbers in one index, fractions in the other -------------------------------------------------------------
+for name, kind, values in (('zeros-1', 'integer', [0, 1, 2, -3, 0]), ('zeros-2', 'double', [0.0, 1.0, 2.5, -3.0, -0.0, 7])):
+    case(f'zeros: make {name}', 'PUT', f'/{name}', {'mappings': {'properties': {'n': {'type': kind}, 'g': {'type': 'keyword'}}}}, ok)
+    case(f'zeros: fill {name}', 'POST', f'/{name}/_bulk?refresh=true', lines(*[x for i, n in enumerate(values) for x in ({'index': {'_id': str(i)}}, {'n': n, 'g': 'ab'[i % 2]})], {'index': {'_id': 'none'}}, {'g': 'a'}), ok)
+for more in ({}, {'missing': 0}, {'missing': 9}):
+    for path in ('zeros-1', 'zeros-2', 'zeros-1,zeros-2'):
+        case(f'zeros: {path} {more}', 'POST', f'/{path}/_search', {'size': 0, 'aggs': {'n': {'cardinality': {'field': 'n', **more}}, 'g': {'terms': {'field': 'g'}, 'aggs': {'n': {'cardinality': {'field': 'n', **more}}}}}}, lambda r: r['aggregations'])
+
+INDEXES = 'example-products products things things_auto custom strict loose syn ngram copy bad cakes gear usual usual_search quote words places blanks near rides rides-2 dates asked asked-2 asked-3 asked-4 asked-5 asked-6 sv-1 sv-2 sv-3 sv-4 type-dense type-search-as-you-type piped piped-2 piped-3 combos zeros-1 zeros-2 drops drops-2'.split()
 
 def run(c):
     for i in INDEXES: c('DELETE', f'/{i}')
