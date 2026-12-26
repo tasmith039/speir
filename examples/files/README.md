@@ -36,7 +36,11 @@ docker compose --profile office up --build
 | SolidWorks, Inventor, SketchUp | The small picture that came with the file |
 | With LibreOffice: `.doc`, `.xls`, `.ppt`, Visio, Publisher, WordPerfect, and most of Apple's `.pages`, `.numbers` and `.key` | A PDF of it. Word, PowerPoint and Excel files of today have a button for this too |
 
-Any other file is saved with its name, date and size, and can be found and downloaded. So can one that's damaged, too large or protected with a password, with a note that says which.
+Any other file is saved with its name, date and size, and can be found and downloaded. So can one that's damaged or too large, with a note that says which.
+
+Word, Excel and PowerPoint files **with a password** ask for it when you open them. What's in them is only shown to whoever types it: neither that nor the password is saved, so they're found by their name only. Those from before 2007, and LibreOffice's own, need LibreOffice for this, and a `.ppt` that old only opens if you also turn that on, with `UNLOCK_OLD_PPT=1` before `docker compose` or for the processor. For a PDF, the browser asks.
+
+**Macros** never run, here or in LibreOffice's container. Files that have them, such as `.xlsm`, are shown like any other, with a note, because they can run when somebody saves the original and opens it.
 
 It finds words, not pictures of words: there's no text recognition, so a scan, a photo, a sound or a video is found by its name. It doesn't look inside `.zip` files, attachments and Outlook's `.pst` archives.
 
@@ -59,13 +63,15 @@ For LibreOffice, run `docker run -p 127.0.0.1:3001:3000 gotenberg/gotenberg:8.40
 
 ## Show it to others
 
-`demo.yml` starts it with the files of a small shop that doesn't exist: mail, sheets, slides, a floor plan, a telescope in 3D. Nobody can add or remove any, so you can put it on the internet:
+`demo.yml` starts it with 115 files of a small shop that doesn't exist, about five of each type: mail, sheets, slides, a floor plan, a telescope in 3D, some with a password or macros. Nobody can add or remove any, so you can put it on the internet:
 
 ```bash
 docker compose -f compose.yml -f demo.yml up --build
 ```
 
-Without Docker, `node demo.ts shop` makes the files, and `READ_ONLY=1 node app.ts shop` shows them. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
+To see how fast it is with many more, start it with `RECORDS=3000000`. That adds 3 million made-up records without files, once, which takes some minutes and about 1.5 GB of disk. The button "With a file" leaves them out.
+
+Without Docker, `node demo.ts shop` makes the files, `READ_ONLY=1 DEMO_PASSWORDS=shop/.passwords.json node app.ts shop` shows them, with the passwords of the ones that have one, and `node demo-records.ts 3000000` adds the records. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
 
 *How search works*, at the top of the page, shows three short animations: how words are found, what comes first, and how vector search finds things by their meaning. `/#words`, `/#ranking` and `/#vectors` open them directly.
 
@@ -100,6 +106,7 @@ originals/                    saves only that
 - **`app.ts`** is the web app. It keeps the files in a folder, because Speir doesn't, and asks Speir for the record before it shows any of a file.
 - **`processor.ts`** is the processor. **`read.ts`** picks the reader: `outlook.ts`, `email.ts`, `office.ts`, `text.ts`, `cards.ts`, `pictures.ts`, `drawing.ts`, `model.ts` or `gcode.ts`. **`kinds.ts`** is the list of what there is, and the place to start if you want to add one.
 - **`workers.ts`** reads files in threads of their own. One that takes more than 30 seconds or 768 MB is stopped, and only that file goes without a preview.
+- **`locked.ts`** opens files with a password, and looks for macros. **`old-ppt.ts`** does the first for PowerPoint files from before 2007.
 - **`convert.ts`** asks LibreOffice for a PDF, one file at a time, and **`dwg.ts`** asks LibreDWG for a DXF.
 - **`explain.js`** has the animations of *How search works*.
 - **`viewer.js`** shows drawings and 3D files in the browser. They'd be too much to save in Speir, so the app asks the processor for them when somebody looks, and keeps them next to the original.

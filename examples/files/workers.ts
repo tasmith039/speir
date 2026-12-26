@@ -1,6 +1,7 @@
 // A file can be made to keep a program busy for hours, or to fill its memory. So files are read in threads that can be
 // stopped, and one bad file costs only its own preview.
 import { Worker } from 'node:worker_threads';
+import type { Opened } from './locked.ts';
 import type { Preview } from './read.ts';
 
 const { WORKERS = '2', SECONDS = '30' } = process.env;
@@ -9,17 +10,26 @@ const MEMORY = 768; // MB
 const IDLE = 60_000;
 
 /** Why there's no preview, in words for whoever looks at the file. */
-export class Unreadable extends Error {}
+export class Unreadable extends Error {
+  /** It takes a password, or another one. */
+  locked = false;
+  static locked(why = 'it\'s protected with a password', cause?: unknown) { return Object.assign(new Unreadable(why, { cause }), { locked: true }); }
+}
 
-interface Job { name: string; data: Buffer; sheet?: number; done: (answer: any) => void; fail: (e: Error) => void }
+interface Job { what: 'read' | 'look' | 'open'; name: string; data: Buffer; sheet?: number; password?: string; done: (answer: any) => void; fail: (e: Error) => void }
 const jobs: Job[] = [];
 const free: Reader[] = [];
 let readers = 0;
 
 /** Reads a file, or throws `Unreadable`. */
-export const readInWorker = (name: string, data: Buffer): Promise<Preview> => give({ name, data });
+export const readInWorker = (name: string, data: Buffer): Promise<Preview> => give({ what: 'read', name, data });
+/** Takes the password off an Office file. */
+export const openInWorker = async (name: string, data: Buffer, password?: string): Promise<Opened> => {
+  const opened = await give({ what: 'open', name, data, password });
+  return { ...opened, ...(opened.data && { data: Buffer.from(opened.data) }) };
+};
 /** What the page shows of a drawing or a 3D file. */
-export const lookInWorker = async (name: string, data: Buffer, sheet: number): Promise<Buffer> => Buffer.from(await give({ name, data, sheet }));
+export const lookInWorker = async (name: string, data: Buffer, sheet: number): Promise<Buffer> => Buffer.from(await give({ what: 'look', name, data, sheet }));
 
 const give = (job: Omit<Job, 'done' | 'fail'>) => new Promise<any>((done, fail) => {
   jobs.push({ ...job, done, fail });
@@ -44,7 +54,7 @@ class Reader {
       this.#timer = setTimeout(() => { this.#leave(); void this.#worker.terminate(); }, IDLE).unref();
       next();
       if (answer) job.done(answer);
-      else job.fail(new Unreadable(/^PASSWORD/.test(code) ? 'it\'s protected with a password' : /LIMIT|TOO_LARGE/.test(code) ? 'it\'s too large when it\'s unpacked' : 'it\'s damaged, or something else than its name says', { cause: error }));
+      else job.fail(/^PASSWORD|^WRONG_PASSWORD$/.test(code) ? Unreadable.locked(undefined, error) : new Unreadable(/LIMIT|TOO_LARGE/.test(code) ? 'it\'s too large when it\'s unpacked' : 'it\'s damaged, or something else than its name says', { cause: error }));
     });
     this.#worker.on('error', (e: any) => this.#stop(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'it needs too much memory' : 'the program that reads it stopped', e));
     this.#worker.on('exit', () => {
@@ -60,7 +70,7 @@ class Reader {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => this.#stop(`it takes more than ${SECONDS} seconds to read`), Number(SECONDS) * 1000);
     this.#worker.ref();
-    this.#worker.postMessage({ name: job.name, data: job.data, sheet: job.sheet });
+    this.#worker.postMessage({ what: job.what, name: job.name, data: job.data, sheet: job.sheet, password: job.password });
   }
 
   #finish() {

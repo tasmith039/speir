@@ -17,7 +17,11 @@ services:
   files:
     build: { context: ../.., dockerfile: examples/files/Dockerfile }
     command: node processor.ts
-    environment: { HOST: 0.0.0.0, OFFICE: "http://office:3000", MALLOC_ARENA_MAX: 2 } # The last one keeps memory from piling up.
+    environment:
+      HOST: 0.0.0.0
+      OFFICE: http://office:3000
+      UNLOCK_OLD_PPT: ${UNLOCK_OLD_PPT:-} # 1 also opens .ppt files with a password.
+      MALLOC_ARENA_MAX: 2 # Keeps memory from piling up.
     networks: [inside, office]
     read_only: true
     tmpfs: ["/tmp:size=600m"] # LibreDWG works with files.

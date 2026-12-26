@@ -22,6 +22,11 @@ Copyright 2010 RightTime, Inc.
 How it reads a template, which src/scripts/templates.rs follows (also written anew in Rust), is under the Apache License 2.0
 too (https://github.com/spullara/mustache.java).
 
+Apache POI
+Copyright 2001-2026 The Apache Software Foundation
+How the pictures in old PowerPoint files are encrypted, which examples/files/old-ppt.ts follows (written anew in TypeScript), is
+under the Apache License 2.0 too (https://poi.apache.org).
+
 logstash-patterns-core
 Copyright 2012-2015 Elasticsearch
 The patterns that the grok processor knows (src/ingest/grok.json), as Elasticsearch lists them. They're under the Apache License

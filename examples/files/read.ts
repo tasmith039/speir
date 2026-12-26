@@ -33,6 +33,10 @@ export interface Preview extends Page {
   show: 'page' | 'file' | 'pdf' | 'drawing' | 'model' | 'none';
   /** There can be a PDF of it. */
   exact?: true;
+  /** It has a password. Whoever knows it can look at the file, and nothing of that is saved. */
+  locked?: true;
+  /** It has macros, which don't run here. */
+  macros?: true;
 }
 
 /** The most text that's saved of one file, in characters: about 2,000 pages. */

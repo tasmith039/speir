@@ -1,6 +1,9 @@
 // Makes files to test with, and for demo.ts.
+import { createCipheriv, createHash, createHmac } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import CFB from 'cfb';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { keys, rc4 } from './old-ppt.ts';
 
 export interface Sample {
   subject: string;
@@ -209,3 +212,129 @@ ${[0.2, 0.4].map((z) => `;LAYER_CHANGE\n;Z:${z}\nG1 Z${z}\nG0 X10 Y10\n;TYPE:Ext
 ; filament used [g] = 12.34
 ; filament_type = PETG
 `;
+
+/**
+ * The same Office file with a macro in it, as `code` in Visual Basic, for a name that ends in .xlsm, .docm or .pptm. How
+ * macros are saved is in Microsoft's [MS-OVBA]. There's no compiled code, so Office compiles it when it opens the file.
+ */
+export function withMacros(file: Buffer, code = 'Sub Hello()\r\n    MsgBox "Hello"\r\nEnd Sub\r\n'): Buffer {
+  const parts = Object.fromEntries(Object.entries(unzipSync(file)).map(([name, data]) => [name, Buffer.from(data).toString('latin1')]));
+  const [folder, main, type] = parts['xl/workbook.xml'] ? ['xl', 'workbook', 'ms-excel.sheet'] : parts['word/document.xml'] ? ['word', 'document', 'ms-word.document'] : ['ppt', 'presentation', 'ms-powerpoint.presentation'];
+  const change = (name: string, from: string | RegExp, to: string) => { parts[name] = parts[name]!.replace(from, to); };
+  change('[Content_Types].xml', new RegExp(`(PartName="/${folder}/${main}.xml" ContentType=")[^"]*`), `$1application/vnd.${type}.macroEnabled.main+xml`);
+  change('[Content_Types].xml', '</Types>', `<Override PartName="/${folder}/vbaProject.bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>`);
+  change(`${folder}/_rels/${main}.xml.rels`, '</Relationships>', '<Relationship Id="macros" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>');
+  // Excel and Word have a module for the file itself, and Excel one for every sheet too.
+  const own: [name: string, base: string][] = folder === 'word' ? [['ThisDocument', '1Normal.ThisDocument']] : [];
+  if (folder === 'xl') {
+    own.push(['ThisWorkbook', '0{00020819-0000-0000-C000-000000000046}']);
+    change('xl/workbook.xml', '<sheets>', '<workbookPr codeName="ThisWorkbook"/><sheets>');
+    Object.keys(parts).filter((name) => name.startsWith('xl/worksheets/')).forEach((name, i) => {
+      own.push([`Sheet${i + 1}`, '0{00020820-0000-0000-C000-000000000046}']);
+      change(name, '<sheetData>', `<sheetPr codeName="Sheet${i + 1}"/><sheetData>`);
+    });
+  }
+  return zip({ ...Object.fromEntries(Object.entries(parts).map(([name, data]) => [name, Buffer.from(data, 'latin1')])), [`${folder}/vbaProject.bin`]: visualBasic(own, code) });
+}
+
+function visualBasic(own: [name: string, base: string][], code: string): Buffer {
+  const number = (n: number, bytes = 4) => { const b = Buffer.alloc(bytes); b.writeUIntLE(n, 0, bytes); return b; };
+  const wide = (s: string) => Buffer.from(s, 'utf16le');
+  const part = (id: number, data: string | Buffer = '') => Buffer.concat([number(id, 2), number(data.length), Buffer.from(data as string)]);
+  /** One block in the format for compressed text, with nothing in it compressed. */
+  const pack = (data: Buffer) => {
+    if (data.length > 3600) throw new Error('Too much code for one block');
+    const inside = Buffer.concat(Array.from({ length: Math.ceil(data.length / 8) }, (_, i) => Buffer.concat([number(0, 1), data.subarray(i * 8, i * 8 + 8)])));
+    return Buffer.concat([number(1, 1), number(0xb000 | (inside.length - 1), 2), inside]);
+  };
+  const modules = [
+    ...own.map(([name, base]) => ({ name, type: 0x22, code: `Attribute VB_Name = "${name}"\r\nAttribute VB_Base = "${base}"\r\nAttribute VB_GlobalNameSpace = False\r\nAttribute VB_Creatable = False\r\nAttribute VB_PredeclaredId = True\r\nAttribute VB_Exposed = True\r\nAttribute VB_TemplateDerived = ${base.startsWith('1') ? 'True' : 'False'}\r\nAttribute VB_Customizable = True\r\n` })),
+    { name: 'Module1', type: 0x21, code: `Attribute VB_Name = "Module1"\r\n${code}` },
+  ];
+  const list = Buffer.concat([
+    part(1, number(1)), part(2, number(0x409)), part(0x14, number(0x409)), part(3, number(1252, 2)), part(4, 'VBAProject'), part(5), part(0x40), part(6), part(0x3d), part(7, number(0)), part(8, number(0)),
+    number(9, 2), number(4), number(1), number(1, 2), part(0xc), part(0x3c), // The version, whose length doesn't count its last two bytes.
+    ...[['stdole', '*\\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\\Windows\\System32\\stdole2.tlb#OLE Automation']].flatMap(([name, where]) => [part(0x16, name), part(0x3e, wide(name!)), part(0xd, Buffer.concat([number(where!.length), Buffer.from(where!), Buffer.alloc(6)]))]),
+    part(0xf, number(modules.length, 2)), part(0x13, number(0xffff, 2)),
+    ...modules.flatMap(({ name, type }) => [part(0x19, name), part(0x47, wide(name)), part(0x1a, name), part(0x32, wide(name)), part(0x1c), part(0x48), part(0x31, number(0)), part(0x1e, number(0)), part(0x2c, number(0xffff, 2)), part(type), part(0x2b)]),
+    part(0x10),
+  ]);
+  const id = '{5B1C7A10-52E1-4B0C-9D57-0F3E6A2C4D11}';
+  /** Who may change or see the code: everybody. */
+  const hidden = (data: Buffer) => {
+    const seed = 0x20, key = [...id].reduce((n, c) => n + c.charCodeAt(0), 0) & 255;
+    const out = [seed, seed ^ 2, seed ^ key];
+    let last = key;
+    for (const b of Buffer.concat([Buffer.alloc((seed & 6) / 2), number(data.length), data])) { out.push(b ^ ((out.at(-2)! + last) & 255)); last = b; }
+    return Buffer.from(out).toString('hex').toUpperCase();
+  };
+  const says = [`ID="${id}"`, ...own.map(([name]) => `Document=${name}/&H00000000`), 'Module=Module1', 'Name="VBAProject"', 'HelpContextID="0"', 'VersionCompatible32="393222000"', `CMG="${hidden(Buffer.alloc(4))}"`, `DPB="${hidden(Buffer.alloc(1))}"`, `GC="${hidden(Buffer.from([255]))}"`,
+    '', '[Host Extender Info]', '&H00000001={3832D640-CF90-11CF-8E43-00A0C911005A};VBE;&H00000000', '', '[Workspace]', ...modules.map(({ name }) => `${name}=0, 0, 0, 0, C`), ''].join('\r\n');
+  const file = CFB.utils.cfb_new();
+  for (const { name, code } of modules) CFB.utils.cfb_add(file, `/VBA/${name}`, pack(Buffer.from(code, 'latin1')));
+  CFB.utils.cfb_add(file, '/VBA/dir', pack(list));
+  CFB.utils.cfb_add(file, '/VBA/_VBA_PROJECT', Buffer.from('cc61ffff000000', 'hex'));
+  CFB.utils.cfb_add(file, '/PROJECT', Buffer.from(says));
+  CFB.utils.cfb_add(file, '/PROJECTwm', Buffer.concat([...modules.map(({ name }) => Buffer.concat([Buffer.from(`${name}\0`), wide(`${name}\0`)])), Buffer.alloc(2)]));
+  CFB.utils.cfb_del(file, '/\u0001Sh33tJ5');
+  return Buffer.from(CFB.write(file, { type: 'buffer' }) as Buffer);
+}
+
+/** The parts of a .ppt from before 2007 with a password: one with `text` in it, and a picture. PowerPoint needs more than this. */
+export function makeOldSlides(text: string, password: string, bits = 128): Buffer {
+  const number = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const record = (type: number, data: Buffer, more = 0) => { const head = Buffer.alloc(8); head.writeUInt16LE(more << 4); head.writeUInt16LE(type, 2); head.writeUInt32LE(data.length, 4); return Buffer.concat([head, data]); };
+  const salt = Buffer.from('0123456789abcdef');
+  const key = keys(password, salt, bits);
+  const words = rc4(key(1))(record(0x3e8, Buffer.from(text, 'utf16le')));
+  const check = Buffer.from('a random number!');
+  const lock = record(0x2f14, Buffer.concat([
+    number(0x20002), number(4), number(34), number(4), number(0), number(0x6801), number(0x8004), number(bits), number(1), Buffer.alloc(8), Buffer.alloc(2), // No name for the program that made it.
+    number(16), salt, ...(() => { const open = rc4(key(0)); return [open(check), number(20), open(createHash('sha1').update(check).digest())]; })(),
+  ]));
+  const list = record(0x1772, Buffer.concat([number(2 << 20 | 1), number(0), number(words.length)]));
+  const edit = record(0xff5, Buffer.concat([number(0), number(0), number(0), number(words.length + lock.length), number(1), number(2), number(0), number(2)]));
+  const file = CFB.utils.cfb_new();
+  CFB.utils.cfb_add(file, '/Current User', record(0xff6, Buffer.concat([number(20), number(0xf3d1c4df), number(words.length + lock.length + list.length)])));
+  CFB.utils.cfb_add(file, '/PowerPoint Document', Buffer.concat([words, lock, list, edit]));
+  const picture = record(0xf01e, Buffer.concat([Buffer.alloc(16, 7), Buffer.from([255]), PICTURE]), 0x6e0);
+  CFB.utils.cfb_add(file, '/Pictures', Buffer.concat([[0, 8], [8, 24], [24, 25], [25, picture.length]].map(([a, b]) => rc4(key(0))(picture.subarray(a, b)))));
+  CFB.utils.cfb_add(file, '/EncryptedSummary', Buffer.from('secret'));
+  return Buffer.from(CFB.write(file, { type: 'buffer' }) as Buffer);
+}
+
+/** `at` gives the color of every pixel. */
+export function makePng(width: number, height: number, at: (x: number, y: number) => [red: number, green: number, blue: number]): Buffer {
+  const chunk = (type: string, data: Buffer) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length); b.write(type, 4, 'latin1'); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length); return b; };
+  const head = Buffer.from('00000000000000000802000000', 'hex');
+  head.writeUInt32BE(width);
+  head.writeUInt32BE(height, 4);
+  const rows = Buffer.concat(Array.from({ length: height }, (_, y) => Buffer.from([0, ...Array.from({ length: width }, (_, x) => at(x, y)).flat()])));
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** Puts a password on an Office file, the way Office does it since 2010. Office uses random numbers where this always has the same. */
+export function makeLocked(file: Buffer, password: string): Buffer {
+  const hash = (...parts: Buffer[]) => { const h = createHash('sha512'); for (const p of parts) h.update(p); return h.digest(); };
+  const number = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const encrypt = (secret: Buffer, iv: Buffer, data: Buffer) => {
+    const c = createCipheriv('aes-256-cbc', secret, iv).setAutoPadding(false);
+    return Buffer.concat([c.update(Buffer.concat([data, Buffer.alloc(-data.length & 15)])), c.final()]);
+  };
+  const [salt, own, secret, input] = ['password', 'file', 'secret', 'input'].map((s) => hash(Buffer.from(s))) as [Buffer, Buffer, Buffer, Buffer];
+  const [saltP, saltF, key, check] = [salt.subarray(0, 16), own.subarray(0, 16), secret.subarray(0, 32), input.subarray(0, 16)];
+  let base = hash(saltP, Buffer.from(password, 'utf16le'));
+  for (let i = 0; i < 100_000; i++) base = hash(number(i), base);
+  const part = (purpose: string, data: Buffer) => encrypt(hash(base, Buffer.from(purpose, 'hex')).subarray(0, 32), saltP, data).toString('base64');
+  const settings = 'saltSize="16" blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512"';
+  const size = Buffer.alloc(8);
+  size.writeBigUInt64LE(BigInt(file.length));
+  const data = Buffer.concat([size, ...Array.from({ length: Math.ceil(file.length / 4096) }, (_, i) => encrypt(key, hash(saltF, number(i)).subarray(0, 16), file.subarray(i * 4096, (i + 1) * 4096)))]);
+  const keyed = (purpose: string, value: Buffer) => encrypt(key, hash(saltF, Buffer.from(purpose, 'hex')).subarray(0, 16), value);
+  const sealed = createHmac('sha512', own).update(data).digest();
+  const info = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><keyData ${settings} saltValue="${saltF.toString('base64')}"/><dataIntegrity encryptedHmacKey="${keyed('5fb2ad010cb9e1f6', own).toString('base64')}" encryptedHmacValue="${keyed('a0677f02b22c8433', sealed).toString('base64')}"/><keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="100000" ${settings} saltValue="${saltP.toString('base64')}" encryptedVerifierHashInput="${part('fea7d2763b4b9e79', check)}" encryptedVerifierHashValue="${part('d7aa0f6d3061344e', hash(check))}" encryptedKeyValue="${part('146e0be7abacd0d6', key)}"/></keyEncryptor></keyEncryptors></encryption>`;
+  const outer = CFB.utils.cfb_new();
+  CFB.utils.cfb_add(outer, '/EncryptionInfo', Buffer.concat([Buffer.from('0400040040000000', 'hex'), Buffer.from(info)]));
+  CFB.utils.cfb_add(outer, '/EncryptedPackage', data);
+  return Buffer.from(CFB.write(outer, { type: 'buffer' }) as Buffer);
+}

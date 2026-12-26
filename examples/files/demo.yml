@@ -6,6 +6,7 @@ services:
     healthcheck: { test: ["CMD", "node", "-e", "fetch('http://localhost:8080/').catch(() => process.exit(1))"], interval: 5s, timeout: 5s, retries: 12 }
   app:
     build: { target: plain }
-    command: sh -c "node demo.ts /tmp/shop --fresh && exec node app.ts /tmp/shop"
-    environment: { READ_ONLY: 1 }
+    # RECORDS=3000000 also fills it with that many made-up records. That takes some minutes and 1.5 GB of disk, once.
+    command: sh -c "node demo.ts /tmp/shop --fresh && (node demo-records.ts $${RECORDS:-0} &) && exec node app.ts /tmp/shop"
+    environment: { READ_ONLY: 1, DEMO_PASSWORDS: /tmp/shop/.passwords.json, RECORDS: "${RECORDS:-0}" }
     depends_on: { files: { condition: service_healthy } }

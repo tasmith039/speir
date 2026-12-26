@@ -36,7 +36,9 @@
   #view img, #view video { max-width: 100%; max-height: 100% }
   #view img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 / 20px 20px }
   #view .card { text-align: center; color: var(--quiet); padding: 24px; max-width: 460px }
-  #view .card b { display: block; font-size: 40px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere }
+  #view .card input { font: inherit; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px }
+  #view .card .word { display: inline; font-size: inherit; letter-spacing: 0; text-transform: none; color: CanvasText; user-select: all }
+  #view .card b:not(.word) { display: block; font-size: 40px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere }
   .stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab } .stage:active { cursor: grabbing } .stage:focus-visible { outline: 2px solid Highlight; outline-offset: -2px }
   #view .stage img { position: absolute; max-width: none; max-height: none; background: #fff; user-select: none } .stage canvas { display: block }
   .tools, .sheets { position: absolute; display: flex; gap: 6px } .tools { top: 12px; right: 12px } .sheets { bottom: 0; left: 0; right: 0; gap: 0; overflow-x: auto; background: var(--back); border-top: 1px solid var(--line) }
@@ -86,6 +88,7 @@ const people = (list) => list.map((p) => p.name).join(', ');
 /** People know mail, appointments and contacts by what's in them, and other files by their name. */
 const nameOf = (r) => (['mail', 'event', 'contact'].includes(r.kind) && r.title) || r.file;
 const chosen = new Set();
+let onlyReal = false; // Without the made-up records of a demo.
 let latest = 0;
 let canExact = false;
 let canChange = false;
@@ -100,20 +103,23 @@ async function ask(url, options) {
 async function search() {
   const mine = ++latest;
   try {
-    const { total, types, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...[...chosen].map((type) => ['type', type])]));
+    const { total, took, types, real, exact, readOnly, hits } = await ask('/search?' + new URLSearchParams([['q', $('q').value], ...[...chosen].map((type) => ['type', type]), ...(onlyReal ? [['real', '1']] : [])]));
     if (mine !== latest) return; // A newer search has been typed since.
     canExact = exact;
     canChange = !readOnly;
     for (const e of [$('files').parentElement, $('linked')]) e.hidden = readOnly;
-    $('said').textContent = total === 1 ? '1 file' : `${total.toLocaleString()} files`;
+    $('said').textContent = `${total === 1 ? '1 file' : `${total.toLocaleString()} files`} in ${took} ms`;
     const counts = [...types, ...[...chosen].filter((type) => !types.some((c) => c.value === type)).map((value) => ({ value, count: 0 }))];
-    $('types').hidden = counts.length < 2;
-    $('types').replaceChildren(...counts.map(({ value, count }) => {
+    $('types').hidden = counts.length < 2 && real === undefined;
+    const all = make('button', { onclick: () => { onlyReal = !onlyReal; search(); }, title: 'The others are made up to fill the index' }, `With a file ${(real ?? 0).toLocaleString()}`);
+    all.setAttribute('aria-pressed', onlyReal);
+    $('types').replaceChildren(...(real === undefined ? [] : [all]), ...counts.map(({ value, count }) => {
       const b = make('button', { onclick: () => { chosen.delete(value) || chosen.add(value); search(); } }, `${typeOf(value)} ${count.toLocaleString()}`);
       b.setAttribute('aria-pressed', chosen.has(value));
       return b;
     }));
-    $('list').replaceChildren(...hits.map(({ id, record }) => {
+    $('list').replaceChildren(...hits.map(({ id, record, password }) => {
+      if (password) record.password = password;
       const row = make('button', { onclick: () => open(id, record) }, make('b', {}, nameOf(record)), make('span', {}, [typeOf(record.ending), record.from?.name, when(record.date)].filter(Boolean).join(' · ')));
       row.dataset.id = id;
       if (id === current) row.setAttribute('aria-current', 'true');
@@ -132,7 +138,7 @@ function open(id, record) {
   $('about').querySelector('h1').textContent = nameOf(record);
   $('who').textContent = [record.from && `From ${record.from.name}`, record.to?.length && `to ${people(record.to)}`, record.title && record.title !== nameOf(record) && record.title, nameOf(record) !== record.file && !record.from && record.file, when(record.date), size(record.size)].filter(Boolean).join(' · ');
   $('with').textContent = record.attachments?.length ? 'Attached: ' + record.attachments.map((a) => a.name).join(', ') : record.facts ?? '';
-  $('note').textContent = record.note ? record.note + '.' : '';
+  $('note').textContent = notes(record);
   const at = `/files/${id}`;
   // Only web addresses: a link that starts with javascript: would run.
   const original = `${at}/original/${encodeURIComponent(record.file)}`; // Only for people: the server looks at the id.
@@ -147,11 +153,11 @@ function open(id, record) {
       view(now ? pdf(paper) : page(at));
     });
   }
-  if (record.show === 'page' && (record.kind === 'mail' || /\.(x?html?|md|markdown)$/i.test(record.file))) {
+  if (record.show === 'page' && !record.made && (record.kind === 'mail' || /\.(x?html?|md|markdown)$/i.test(record.file))) {
     const b = action('Load pictures from the internet', () => { b.remove(); view(page(at, '?pictures')); });
   }
-  actions.push(make('a', { href: link ?? `${original}?save`, ...(link && { target: '_blank', rel: 'noopener noreferrer' }) }, link ? 'Open the original' : 'Save the original'));
-  if (canChange) action('Remove', async () => {
+  if (!record.made) actions.push(make('a', { href: link ?? `${original}?save`, ...(link && { target: '_blank', rel: 'noopener noreferrer' }) }, link ? 'Open the original' : 'Save the original'));
+  if (canChange && !record.made) action('Remove', async () => {
     if (!confirm(`Remove ${nameOf(record)}? ${link ? 'The original stays where it is.' : 'The copy that\'s kept here is deleted too.'}`)) return;
     try { await ask(at, { method: 'DELETE' }); current = last = undefined; $('about').hidden = true; view(); await search(); } catch (e) { $('said').textContent = e.message; }
   });
@@ -201,7 +207,39 @@ async function how() {
 }
 const leave = () => { history.pushState(null, '', location.pathname); how(); };
 
+const notes = (record, macros = record.macros) => [record.made && 'Made up to fill the index, so there\'s no file behind it.', record.note && `${record.note}.`, macros && 'It has macros. They don\'t run here, but they can if you open the original in Office.'].filter(Boolean).join(' ');
+
+/** Asks for the password of a file, and shows what's in it until something else is opened. */
+function locked(record, at) {
+  const word = make('input', { type: 'password', autocomplete: 'off', required: true, autofocus: true });
+  const said = make('p', { role: 'alert' });
+  const go = make('button', { className: 'add' }, 'Open');
+  const form = make('form', { className: 'card' }, make('b', {}, record.ending || 'File'), make('p', {}, 'It\'s protected with a password. What\'s in it is only shown to you, and nothing of it is saved.'), make('label', {}, 'Password ', word), ' ', go, ...(record.password ? [make('p', {}, 'The password of this example is ', make('b', { className: 'word' }, record.password))] : []), said);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const mine = views;
+    go.disabled = true;
+    said.textContent = 'Opening it…';
+    try {
+      const { page: address, pdf: paper, macros } = await ask(`${at}/unlock`, { method: 'POST', body: word.value });
+      if (mine !== views) return; // Something else is open by now.
+      if (paper) {
+        const src = URL.createObjectURL(new Blob([Uint8Array.from(atob(paper), (c) => c.charCodeAt(0))], { type: 'application/pdf' }));
+        view(pdf(src));
+        stop = () => URL.revokeObjectURL(src);
+      } else view(sandboxed(address));
+      $('note').textContent = notes({}, macros);
+    } catch (e) {
+      said.textContent = `${e.message}.`;
+      go.disabled = false;
+      word.select();
+    }
+  };
+  return form;
+}
+
 function show(record, { at, original, paper, link }) {
+  if (record.locked && (canExact || !record.exact)) return locked(record, at);
   if (record.show === 'page') return page(at);
   if (record.show === 'pdf' || (record.show === 'none' && record.exact)) return canExact ? pdf(paper) : card(record, 'It takes LibreOffice to show this file, and that isn\'t running.');
   if (record.show === 'none') return card(record, 'There is no preview of this file.');
@@ -214,10 +252,11 @@ function show(record, { at, original, paper, link }) {
 }
 
 /** The empty sandbox and the headers of this address keep everything in a file inside the frame. */
-function page(at, how = '') {
+const page = (at, how = '') => sandboxed(`${at}/page${how}`);
+function sandboxed(src) {
   const frame = make('iframe', { title: 'Preview' });
   frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
-  frame.src = `${at}/page${how}`;
+  frame.src = src;
   return frame;
 }
 /** The browser's own PDF viewer, which doesn't start in a sandbox. */

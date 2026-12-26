@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Speir } from '../../node/src/index.ts';
 import { freePort, Server } from '../../node/test/server.ts';
-import { dxfLine, dxfText, makeDxf, makePdf, makeStl, makeWord, paragraph, PICTURE } from './sample.ts';
+import { dxfLine, dxfText, makeDxf, makeExcel, makeLocked, makeOldSlides, makePdf, makeStl, makeWord, paragraph, PICTURE, withMacros } from './sample.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'speir-files-'));
 const running: ChildProcess[] = [];
@@ -37,7 +37,8 @@ before(async () => {
     if (url === '/forms/libreoffice/convert') {
       const form = await new Response(request as any, { headers: { 'content-type': request.headers['content-type']! } }).formData();
       const file = form.get('files') as File;
-      return (await file.text()).includes('damaged') ? response.writeHead(400).end('no') : response.setHeader('x-name', file.name).end(PDF);
+      const inside = await file.text();
+      return inside.includes('damaged') || inside.includes([...'EncryptedSummary'].join('\0')) ? response.writeHead(400).end('no') : response.setHeader('x-name', file.name).end(PDF);
     }
     if (request.headers.authorization !== 'Bearer share') return response.writeHead(200, { 'content-type': 'text/html' }).end('<form>Log in</form>');
     if (url === '/share/12') return response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="plan.docx"' }).end(makeWord(paragraph('linked words')));
@@ -53,7 +54,7 @@ before(async () => {
   writeFileSync(join(dir, 'converted.dxf'), makeDxf({ model: dxfLine(0, 0, 9, 9) + dxfText('from LibreDWG') }));
   writeFileSync(DWG2DXF, `#!/bin/sh\nfor from; do :; done\ngrep -q damaged "$from" && exit 1\ncp '${join(dir, 'converted.dxf')}' "$4"\nexit 1\n`);
   chmodSync(DWG2DXF, 0o755);
-  const processor = await start('processor.ts', { DWG2DXF });
+  const processor = await start('processor.ts', { DWG2DXF, UNLOCK_OLD_PPT: '1' });
   speir = await new Server({ SPEIR_PROCESSORS: `files=${processor}/`, SPEIR_PASSWORD: 'secret' }).start();
   common = { ...common, SPEIR_URL: speir.address, SPEIR_PASSWORD: 'secret', PROCESSOR: `${processor}/`, ORIGINALS };
   mkdirSync(join(dir, 'in/.git'), { recursive: true });
@@ -204,21 +205,110 @@ test('READ_ONLY shows files, but nobody can add or remove any', async () => {
 });
 
 test('every file of the demo can be read, and a 3D file is kept once', async () => {
-  const { hits } = await search('q=') as { hits: { id: string; record: { file: string; kind: string; show: string; note?: string } }[] };
+  const { types } = await search('q=') as { types: { value: string }[] };
+  const hits = (await Promise.all(types.map(({ value }) => search(`q=&type=${value}`)))).flatMap((r) => r.hits as { id: string; record: { file: string; kind: string; show: string; note?: string; locked?: true } }[]);
   const shop = hits.filter((h) => readdirSync(join(dir, 'shop')).includes(h.record.file));
-  assert.equal(shop.length, 15);
+  assert.equal(shop.length, 115);
   for (const { id, record } of shop) {
+    if (record.locked) continue; // The test below opens them.
     assert.deepEqual([record.show === 'none', record.note], [false, undefined], record.file);
     if (['drawing', 'model'].includes(record.show)) for (const sheet of record.show === 'model' ? [0, 1, 2] : [0]) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 200, record.file);
     if (record.show === 'model') assert.deepEqual(readdirSync(ORIGINALS).filter((f) => f.startsWith(`${id}.`)), [`${id}.look0`]);
   }
 });
 
+test('a file with a password is shown to whoever knows it, and nothing in it is saved', async () => {
+  const unlock = async (id: string, password: string, headers = {}) => { const r = await fetch(`${at}/files/${id}/unlock`, { method: 'POST', body: password, headers }); return [r.status, await r.json() as any, r.headers.get('cache-control')] as const; };
+  const inside = makeExcel([{ name: 'Secret', rows: [['quokka', '<script>alert(1)</script>']] }]);
+  const { id } = await add({ name: 'Plans.xlsm' }, makeLocked(withMacros(inside), 'sésame'));
+  const { hits: [hit] } = await search('q=plans');
+  assert.deepEqual([hit.id, hit.record.locked, hit.record.show, hit.record.note], [id, true, 'none', 'Only its name is searched, because it\'s protected with a password']);
+  assert.equal(hit.record.macros, undefined); // It isn't known before it's open.
+
+  assert.deepEqual((await unlock(id, 'sesame')).slice(0, 2), [400, { error: 'That isn\'t the password' }]);
+  assert.deepEqual((await unlock(id, 'x'.repeat(5000))).slice(0, 2), [400, { error: 'That isn\'t the password' }]);
+  assert.equal((await unlock(id, 'sésame', { 'sec-fetch-site': 'cross-site' }))[0], 403);
+  const [status, { page, macros }, cache] = await unlock(id, 'sésame');
+  assert.deepEqual([status, macros, cache], [200, true, 'no-store']);
+  assert.equal((await get(page.replace(id, '0'.repeat(32)))).status, 404);
+  const shown = await get(page);
+  assert.match(shown.headers.get('content-security-policy')!, /^sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:$/);
+  assert.equal(shown.headers.get('cache-control'), 'no-store');
+  assert.match(await shown.text(), /quokka<\/td><td>&lt;script&gt;/);
+
+  assert.equal((await get(page)).status, 404); // Only once.
+
+  assert.equal((await search('q=quokka')).total, 0);
+  assert.doesNotMatch(await (await get(`/files/${id}/page`)).text(), /quokka/);
+  for (const f of readdirSync(ORIGINALS, { withFileTypes: true })) assert.ok(!readFileSync(join(ORIGINALS, f.name)).includes('quokka'), f.name);
+  const [open] = (await search('q=forty')).hits; // Nothing to unlock.
+  if (open) assert.equal((await unlock(open.id, 'x'))[0], 400);
+});
+
+test('Excel\'s own password isn\'t asked for, and macros are mentioned', async () => {
+  await add({ name: 'Everyone.xlsx' }, makeLocked(makeExcel([{ name: 'A', rows: [['wombat']] }]), 'VelvetSweatshop'));
+  const { hits: [hit] } = await search('q=wombat');
+  assert.deepEqual([hit.record.file, hit.record.show, hit.record.locked, hit.record.macros], ['Everyone.xlsx', 'page', undefined, undefined]);
+  await add({ name: 'Order form.xlsm' }, withMacros(makeExcel([{ name: 'A', rows: [['numbat']] }])));
+  assert.equal((await search('q=numbat')).hits[0].record.macros, true);
+});
+
+test('the page of a demo tells the passwords, and its made-up records have no file', async () => {
+  const env = { INDEX: 'demo' };
+  const DEMO_PASSWORDS = join(dir, 'shop/.passwords.json');
+  execFileSync(process.execPath, [join(import.meta.dirname, 'demo-records.ts'), '300'], { env: { ...process.env, ...common, ...env } });
+  const demo = await start('app.ts', { ...env, READ_ONLY: '1', DEMO_PASSWORDS }, join(dir, 'shop'));
+  const find = async (query: string) => await (await fetch(`${demo}/search?${query}`)).json() as any;
+  const all = await find('q=');
+  assert.deepEqual([all.total, all.real, all.hits[0].record.made], [415, 115, undefined]); // Newest first, and those are the files.
+  const { total, real, hits } = await find('q=&real=1');
+  assert.deepEqual([total, real], [115, 115]);
+
+  const locked = hits.filter((h: any) => h.record.locked);
+  assert.equal(locked.length, 5);
+  assert.equal((await find('q=')).real, 115);
+  for (const { id, record, password } of locked) {
+    const { page, macros } = await (await fetch(`${demo}/files/${id}/unlock`, { method: 'POST', body: password })).json() as any;
+    assert.equal((await fetch(demo + page)).status, 200, record.file);
+    assert.equal(macros, record.file.endsWith('m'));
+  }
+  assert.equal((await search('q=wages')).hits.some((h: any) => 'password' in h), false); // Only where the demo says so.
+  assert.deepEqual(hits.filter((h: any) => h.record.macros).map((h: any) => h.record.file).sort(), ['Letter with a date.docm', 'Order form.xlsm', 'Price labels.docm', 'Stock count.xlsm', 'Window screen.pptm']);
+
+  const made = await find('q=&type=csv&type=eml');
+  for (const kind of ['sheet', 'mail']) {
+    const { id } = made.hits.find((h: any) => h.record.made && h.record.kind === kind);
+    assert.match(await (await fetch(`${demo}/files/${id}/page`)).text(), kind === 'sheet' ? /<td[^>]*>How many<\/td>/ : /<pre>Hello /);
+    assert.equal((await fetch(`${demo}/files/${id}/original`)).status, 404);
+  }
+
+  // Making the files again leaves the records, and the records are only made once.
+  execFileSync(process.execPath, [join(import.meta.dirname, 'demo.ts'), join(dir, 'shop'), '--fresh'], { env: { ...process.env, ...common, ...env } });
+  assert.equal((await find('q=')).total, 300);
+  assert.match(String(execFileSync(process.execPath, [join(import.meta.dirname, 'demo-records.ts'), '300'], { env: { ...process.env, ...common, ...env } })), /All 300 records are there/);
+});
+
+test('UNLOCK_OLD_PPT opens old PowerPoint files with a password', async () => {
+  const slides = makeOldSlides('axolotl', 'sésame');
+  await add({ name: 'Old plans.ppt' }, slides);
+  const { hits: [{ id, record }] } = await search('q=old+plans');
+  assert.deepEqual([record.locked, record.exact, record.note], [true, true, 'Only its name is searched, because it\'s protected with a password']);
+  const unlock = async (body: string) => await (await fetch(`${at}/files/${id}/unlock`, { method: 'POST', body })).json() as any;
+  assert.deepEqual(await unlock('wrong'), { error: 'That isn\'t the password' });
+  assert.equal(Buffer.from((await unlock('sésame')).pdf, 'base64').compare(PDF), 0);
+
+  // Without it, they're only saved.
+  const other = await start('processor.ts', { UNLOCK_OLD_PPT: '' });
+  const answer = await (await fetch(other, { method: 'POST', body: JSON.stringify({ pipeline: 'files', docs: [{ _source: { file: 'Old plans.ppt', data: slides.toString('base64') } }] }) })).json() as any;
+  assert.equal(answer.docs[0]._source.locked, undefined);
+  assert.match(answer.docs[0]._source.note, /only PowerPoint can open one this old/);
+});
+
 test('files are counted and filtered by their type', async () => {
   const { id } = await add({ name: 'README' }, 'a readme without a type');
   const { types } = await search('q=');
   for (const type of ['msg', 'eml', 'stl', '']) assert.ok(types.some((t: { value: string; count: number }) => t.value === type && t.count >= 1), `.${type}`);
-  assert.deepEqual((await search('q=&type=msg&type=vcf')).hits.map((h: any) => h.record.ending).sort(), ['msg', 'vcf']);
+  assert.deepEqual([...new Set((await search('q=&type=msg&type=vcf')).hits.map((h: any) => h.record.ending))].sort(), ['msg', 'vcf']);
   assert.ok((await search('q=&type=')).hits.some((h: any) => h.id === id));
 });
 

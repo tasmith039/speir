@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import CFB from 'cfb';
 import sharp from 'sharp';
+import { rc4, unlockSlides } from './old-ppt.ts';
 import { look, nameFor, type Preview, read } from './read.ts';
-import { DANGEROUS, dxfLine, dxfText, GCODE, HEIC, HOSTILE, make3mf, makeDxf, makeExcel, makeMessage, makePdf, makeSlides, makeStep, makeStl, makeWord, mesh3mf, paragraph, PICTURE, wordPicture } from './sample.ts';
+import { DANGEROUS, dxfLine, dxfText, GCODE, HEIC, HOSTILE, make3mf, makeDxf, makeExcel, makeMessage, makeOldSlides, makePdf, makeSlides, makeStep, makeStl, makeWord, mesh3mf, paragraph, PICTURE, wordPicture } from './sample.ts';
 
 const open = async (name: string, data: Buffer | string) => read(await nameFor(name, Buffer.from(data)), Buffer.from(data));
 const plain = ({ html: _, ...rest }: Preview) => rest;
@@ -287,4 +289,23 @@ test('damaged files are errors, and never hang', async (t) => {
       assert.ok(performance.now() - started < 3000, `${name} ${i} took ${performance.now() - started} ms`);
     }
   }
+});
+
+test('the password comes off an old PowerPoint file, and off its pictures', () => {
+  // From RFC 6229 and the usual examples.
+  assert.equal(rc4(Buffer.from('Key'))(Buffer.from('Plaintext')).toString('hex'), 'bbf316e8d940af0ad3');
+  assert.equal(rc4(Buffer.from('0102030405', 'hex'))(Buffer.alloc(16)).toString('hex'), 'b2396305f03dc027ccc3524a0a1118a8');
+  for (const bits of [40, 56, 128]) {
+    const file = makeOldSlides('axolotl', 'sésame', bits);
+    assert.equal(unlockSlides(file, 'sesame'), undefined);
+    const open = CFB.read(unlockSlides(file, 'sésame')!, { type: 'buffer' });
+    const stream = (name: string) => Buffer.from(CFB.find(open, name)!.content as Uint8Array);
+    assert.ok(stream('/PowerPoint Document').includes(Buffer.from('axolotl', 'utf16le')));
+    assert.ok(stream('/Pictures').includes(PICTURE));
+    assert.equal(stream('/Current User').readUInt32LE(12), 0xe391c05f);
+    assert.equal(CFB.find(open, '/EncryptedSummary'), null);
+  }
+  const damaged = makeOldSlides('axolotl', 'a');
+  damaged.writeUInt32LE(0x660e, damaged.indexOf(Buffer.from('0168000004800000', 'hex')));
+  assert.throws(() => unlockSlides(damaged, 'a'), /isn't supported/);
 });

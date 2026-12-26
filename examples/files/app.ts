@@ -19,22 +19,20 @@ import { TABS } from './grid.ts';
 import { typeOf } from './kinds.ts';
 import type { Upload } from './processor.ts';
 import type { Preview } from './read.ts';
+import { FIELDS, INDEX, type Saved } from './record.ts';
 import { escape } from './safe.ts';
+import { readTable } from './text.ts';
 
-type Saved = Preview & Upload & { file: string; name: string; ending: string };
+const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY, DEMO_PASSWORDS } = process.env;
 
-const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY } = process.env;
+/** Only for a demo: a JSON file with the names of files and their passwords, which the page tells everybody. */
+const passwords = new Map<string, string>(DEMO_PASSWORDS ? Object.entries(JSON.parse(await readFile(DEMO_PASSWORDS, 'utf8'))) : []);
 
 // Reading a batch of files can take minutes.
 const speir = new Speir(SPEIR_URL, { ...(SPEIR_KEY ? { apiKey: SPEIR_KEY } : { password: SPEIR_PASSWORD }), timeout: 600_000 });
 
-// What goes in is a file or a link to one, and the processor makes a page of it. The HTML isn't in this list, so it's kept but not searched.
-const files = speir.index<Saved, Upload>('files-example', {
-  file: 'text', name: 'text', title: 'text', text: 'text', kind: 'keyword', ending: 'keyword', date: 'date', size: 'long', people: 'keyword',
-  from: { properties: { name: 'text', email: 'keyword' } },
-  to: { properties: { name: 'text', email: 'keyword' } },
-  attachments: { properties: { name: 'text' } },
-}, { pipeline: 'files' });
+// What goes in is a file or a link to one, and the processor makes a page of it.
+const files = speir.index<Saved, Upload>(INDEX, FIELDS, { pipeline: 'files' });
 
 /**
  * The files somebody may see. Everything below asks for a file here before it shows any of it. When your app has a
@@ -109,6 +107,7 @@ ${Array.from({ length: TABS }, (_, i) => `body:has(#sheet${i + 1}:target) .tabs 
 
 /** The file itself. The browser shows only what it can show safely, and saves everything else. */
 async function send(request: IncomingMessage, response: ServerResponse, id: string, record: Saved, save: boolean) {
+  if (record.made) throw new Problem('There is no file behind this record');
   const type = save ? undefined : typeOf(record.file);
   const headers: Record<string, string> = {
     'content-type': type ?? 'application/octet-stream',
@@ -134,7 +133,7 @@ async function send(request: IncomingMessage, response: ServerResponse, id: stri
 }
 
 /** Asks the processor, which is the only one that talks to LibreOffice. */
-async function ask(pipeline: 'pdf' | 'look', record: Upload & { sheet?: number }): Promise<{ ready?: boolean; pdf?: string; look?: string }> {
+async function ask(pipeline: 'pdf' | 'look' | 'unlock', record: Upload & { sheet?: number; password?: string }): Promise<Partial<Preview> & { ready?: boolean; pdf?: string; look?: string; problem?: string }> {
   const answer = await fetch(PROCESSOR, { method: 'POST', body: JSON.stringify({ pipeline, docs: [{ _source: record }] }), signal: AbortSignal.timeout(300_000) });
   const { docs, error } = await answer.json() as any;
   if (error || docs[0].error) throw new Problem((error ?? docs[0].error).reason);
@@ -144,7 +143,7 @@ class Problem extends Error {}
 
 /** As it looks on paper. Each file is converted once. */
 async function exact(response: ServerResponse, id: string, record: Saved) {
-  if (!record.exact) throw new Problem('There is no such view of this file');
+  if (!record.exact || record.made) throw new Problem('There is no such view of this file');
   const kept = `${original(id)}.pdf`;
   let pdf = record.link ? undefined : await readFile(kept).catch(() => undefined);
   if (!pdf) {
@@ -153,6 +152,25 @@ async function exact(response: ServerResponse, id: string, record: Saved) {
     if (!record.link) await writeFile(kept, pdf);
   }
   response.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-cache' }).end(pdf);
+}
+
+/** Pages of files with a password, for the frame that shows them. Each can be opened once, within a minute, and is only here in memory. */
+const unlocked = new Map<string, { id: string } & Pick<Saved, 'html' | 'text' | 'kind'>>();
+
+/** What's in a file with a password, for whoever knows that. Neither of them is saved anywhere, or written in the log. */
+async function unlock(request: IncomingMessage, id: string, record: Saved) {
+  if (!record.locked) throw new Problem('It has no password');
+  let password = '';
+  for await (const part of request.setEncoding('utf8')) if ((password += part).length > 1000) throw new Problem('That isn\'t the password');
+  const data = record.link ? (await open(record.link)).data : await readFile(original(id));
+  const { problem, html, text = '', kind = record.kind, pdf, macros } = await ask('unlock', { file: record.file, data: data.toString('base64'), password });
+  if (problem) throw new Problem(problem);
+  if (pdf) return { macros, pdf };
+  const key = randomBytes(16).toString('hex');
+  unlocked.set(key, { id, html, text, kind });
+  if (unlocked.size > 20) unlocked.delete(unlocked.keys().next().value!); // The oldest.
+  setTimeout(() => unlocked.delete(key), 60_000).unref();
+  return { macros, page: `/files/${id}/unlocked/${key}` };
 }
 
 /** A sheet of a drawing, or the triangles of a 3D file. Those are made once too, and kept small. */
@@ -187,26 +205,37 @@ const officeReady = () => {
 async function answer(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url!, 'http://localhost');
   const json = (status: number, body: object) => void response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-  const [, part, id = '', view = ''] = url.pathname.split('/');
+  const [, part, id = '', view = '', key = ''] = url.pathname.split('/');
   const files = filesFor(request);
 
   if (request.method === 'GET' && url.pathname === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, 'page.html')));
   } else if (request.method === 'GET' && SCRIPTS[url.pathname]) {
     response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'gzip', 'cache-control': 'max-age=3600' }).end(await promisify(gzip)(await readFile(join(import.meta.dirname, SCRIPTS[url.pathname]!))));
+  } else if (request.method === 'POST' && part === 'files' && isId(id) && view === 'unlock') {
+    if (!fromHere(request)) return json(403, { error: 'Not from here' });
+    const record = await files.get(id);
+    if (!record) throw new Problem('There is no such file');
+    response.setHeader('cache-control', 'no-store');
+    json(200, await unlock(request, id, record));
   } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!)) {
     json(403, { error: 'Files can\'t be added or removed here' });
   } else if (request.method === 'GET' && url.pathname === '/search') {
     const text = url.searchParams.get('q')?.trim();
     const ending = url.searchParams.getAll('type'); // Such as msg.
+    const real = url.searchParams.has('real'); // Without the records of demo-records.ts.
     const [page, exact] = await Promise.all([files.search({
       ...(text ? { text, fields: ['title^3', 'name^3', 'file^3', 'from.name^2', 'from.email', 'to.name', 'attachments.name', 'text'], asYouType: true } : { sort: '-date' }),
-      ...(ending.length && { where: { ending } }),
-      counts: { ending: 50 },
-      select: ['file', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link'], // Not the HTML and the text of every result.
+      where: { ...(ending.length && { ending }), ...(real && { made: { not: true } }) },
+      counts: { ending: 50, made: 1 },
+      select: ['file', 'kind', 'ending', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link', 'locked', 'macros', 'made'], // Not the HTML and the text of every result.
       size: 100,
     }), officeReady()]);
-    json(200, { total: page.total, types: page.counts.ending, exact, readOnly: !!READ_ONLY, hits: page.hits });
+    const made = page.counts.made[0]?.count ?? 0; // Also when they're left out: a filter doesn't change the counts of its own field.
+    json(200, {
+      total: page.total, took: page.took, types: page.counts.ending, ...((made || real) && { real: real ? page.total : page.total - made }), exact, readOnly: !!READ_ONLY,
+      hits: page.hits.map((h) => (h.record.locked && passwords.has(h.record.file) ? { ...h, password: passwords.get(h.record.file) } : h)),
+    });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
     if (request.method === 'DELETE' && !fromHere(request)) return json(403, { error: 'Not from here' });
     const record = await files.get(id);
@@ -216,7 +245,13 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       await Promise.all(['', '.pdf', ...(record.sheets ?? ['']).map((_, i) => `.look${i}`)].map((end) => original(id) + end).map((f) => rm(f, { force: true })));
       return json(200, { id });
     }
-    if (view === 'page') show(response, record, url.searchParams.has('pictures'));
+    if (view === 'unlocked') {
+      const page = unlocked.get(key);
+      if (page?.id !== id) throw new Problem('Type the password again to see it');
+      unlocked.delete(key);
+      response.setHeader('cache-control', 'no-store');
+      show(response, page, false);
+    } else if (view === 'page') show(response, record.made && record.kind === 'sheet' ? { ...record, ...readTable(record.text) } : record, url.searchParams.has('pictures'));
     else if (view === 'exact') await exact(response, id, record);
     else if (view === 'look') await look(response, id, record, Number(url.searchParams.get('sheet')) || 0);
     else if (view === 'original') await send(request, response, id, record, url.searchParams.has('save'));

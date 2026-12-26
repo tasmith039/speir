@@ -11,19 +11,24 @@ export const canConvert = async (): Promise<boolean> => !!OFFICE && fetch(new UR
 
 /** One file after the other: LibreOffice does it like that anyway, and this way waiting for the others isn't counted as its time. */
 let turn: Promise<unknown> = Promise.resolve();
-export function toPdf(name: string, file: Buffer): Promise<Buffer> {
-  const pdf = turn.then(() => convert(name, file));
+export function toPdf(name: string, file: Buffer, password?: string): Promise<Buffer> {
+  const pdf = turn.then(() => convert(name, file, password));
   turn = pdf.catch(() => {});
   return pdf;
 }
 
-async function convert(name: string, file: Buffer): Promise<Buffer> {
+async function convert(name: string, file: Buffer, password?: string): Promise<Buffer> {
   const form = new FormData();
   // It only looks at the end of the name.
   form.set('files', new Blob([file as Uint8Array<ArrayBuffer>]), `file.${endingOf(name)}`);
+  if (password !== undefined) form.set('password', password);
   const response = await fetch(new URL('/forms/libreoffice/convert', OFFICE), { method: 'POST', body: form, signal: AbortSignal.timeout(TIME) }).catch((e) => {
     throw new Unreadable(e.name === 'TimeoutError' ? 'LibreOffice needs more than a minute for it' : 'LibreOffice stopped while it was reading it', { cause: e });
   });
-  if (!response.ok) throw new Unreadable(response.status === 503 ? 'LibreOffice needs too long for it' : 'LibreOffice can\'t read it. It may be damaged or protected with a password', { cause: await response.text() });
+  if (!response.ok) {
+    const why = await response.text();
+    if (response.status === 400 && /password/.test(why)) throw Unreadable.locked(undefined, why);
+    throw new Unreadable(response.status === 503 ? 'LibreOffice needs too long for it' : 'LibreOffice can\'t read it. It may be damaged', { cause: why });
+  }
   return Buffer.from(await response.arrayBuffer());
 }
