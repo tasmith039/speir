@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vector search animation</title>
+<meta name="description" content="A 23-second animation that explains vector search in four steps, using twelve products from a small shop. A word search for “stargazing gift” finds nothing, then the products become points on a star chart and the three nearest are the answer. Play, pause or jump to a step. Also known as: semantic search explainer, embeddings and kNN demo.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--sky:#0d2b33;--deep:#16404a;--ink:#f2efe4;--soft:#a9c2c4;--ask:#ff7d63}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--sky);color:var(--ink);font:17px/1.45 Jost,Futura,"Century Gothic",sans-serif;overflow-x:clip}
+main{max-width:1080px;margin:auto;padding:16px 0 24px;display:grid;gap:0 32px}
+h1{margin:0;font-size:32px;line-height:1.05;font-weight:600}
+header,nav,.ask,small{margin-inline:16px}
+#cap{margin:8px 0 12px;min-height:4.35em}
+.ask{display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-radius:22px;background:var(--deep);font-weight:500}
+.ask svg{width:16px;height:16px;flex:none}
+#note{margin-left:auto;color:var(--soft);font-size:15px;font-weight:400}
+#map{display:block;width:100%;overflow:visible}
+#map text{font-size:14px;fill:var(--ink)}
+#map .n{fill:var(--soft);font-size:13px}
+#map .r{fill:var(--sky);font-weight:600;text-anchor:middle}
+nav{display:grid;grid-template-columns:44px 1fr .8fr 1.25fr 1.1fr;gap:6px;margin-top:8px}
+button{height:44px;padding:0;border:0;border-radius:10px;background:var(--deep);color:var(--ink);font:500 16px Jost,Futura,sans-serif;cursor:pointer;touch-action:manipulation}
+button[aria-pressed=true]{background:var(--ink);color:var(--sky)}
+button:focus-visible{outline:3px solid var(--ask);outline-offset:2px}
+#play svg{display:block;width:24px;height:24px;margin:auto;fill:currentColor}
+a{color:var(--ink)}.more{display:block;margin-top:10px}
+small{display:block;margin-top:14px;font-size:14px;color:var(--soft)}
+@media(min-width:700px){
+main{grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-rows:auto auto 1fr;padding:32px 16px}
+figure{grid-column:2;grid-row:1/4}#map{max-height:calc(100vh - 130px)}
+h1{font-size:clamp(36px,5vw,52px)}#cap{margin:16px 0;font-size:18px;min-height:5.8em}
+nav{grid-template-columns:44px repeat(2,minmax(0,1fr))}#play{grid-row:1/3;height:auto}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Finding by meaning</h1>
+<p id="cap" aria-live="polite" aria-atomic="true">Vector search in four steps.</p>
+</header>
+<figure style="margin:0">
+<div class="ask"><svg viewBox="-8 -8 16 16" aria-hidden="true"><path fill="#ff7d63" d="M0-8Q1-1 8 0 1 1 0 8-1 1-8 0-1-1 0-8Z"/></svg>stargazing gift<span id="note"></span></div>
+<svg id="map" viewBox="0 0 360 400" role="img" aria-label="Twelve products move from a list to a chart where similar ones sit close together. The question lands beside the telescopes, and a circle grows from it until it holds the three nearest: Telescope for Beginners, Star Atlas and Travel Telescope.">
+<path id="grid" fill="none" stroke="#f2efe4" stroke-opacity=".1" d="M0 60H360M0 130H360M0 200H360M0 270H360M0 340H360M60 10V400M120 10V400M180 10V400M240 10V400M300 10V400"/>
+<circle id="disc" cx="120" cy="130" r="0" fill="#ff7d63" fill-opacity=".2"/>
+<g id="lines" stroke="#ff7d63" stroke-width="2"></g><g id="dots"></g>
+<g id="q"><path fill="#ff7d63" d="M0-13Q1.5-1.5 13 0 1.5 1.5 0 13-1.5 1.5-13 0-1.5-1.5 0-13Z"/><text id="ql" x="-15" y="5" text-anchor="end">stargazing gift</text></g>
+</svg>
+</figure>
+<nav aria-label="Animation">
+<button id="play" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+<button id="s0">Words</button><button id="s1">Map</button><button id="s2">Question</button><button id="s3">Nearest</button>
+</nav>
+<small>Products from Speir’s examples. Points placed by hand to show the idea, not by a real model. Speir has vector search, but no model of its own: your app makes the numbers.<span class="more"><a href="words.html">Finding by word</a> · <a href="ranking.html">What comes first</a> · <b aria-current="page">Finding by meaning</b></span></small>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const el = (tag, attrs, parent, text = '') => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.textContent = text; parent.append(e); return e; };
+const K = 3, Q = { x: 120, y: 130 }, START = [0, 5.5, 13.5, 18], END = 23.5;
+// name, x and y on the chart, and where the label goes when it isn't to the right
+const items = [
+  ['Chef Knife', 262, 262], ['Travel Telescope', 95, 200, -50, 25], ['Split Keyboard', 55, 297], ['Water Bottle', 245, 365],
+  ['Star Atlas', 182, 152], ['Toy Telescope', 235, 205], ['Bread Knife', 222, 292], ['Lunch Box', 150, 365],
+  ['Telescope for Beginners', 165, 88], ['Piano Keyboard', 28, 262], ['Paring Knife', 250, 322], ['Wireless Keypad', 30, 332]
+].map(([name, x, y, lx = 12, ly = 5], i) => ({ name, x, y, lx, ly, gx: [24, 206][i % 2], gy: 34 + (i >> 1) * 62, d: Math.hypot(x - Q.x, y - Q.y) }));
+const nums = p => (p.x / 360).toFixed(2) + ', ' + (1 - p.y / 400).toFixed(2);
+const near = [...items].sort((a, b) => a.d - b.d).slice(0, K), R = near[K - 1].d + 14;
+for (const p of items) {
+  p.rank = near.indexOf(p) + 1;
+  if (p.rank) p.line = el('line', { x1: Q.x, y1: Q.y, x2: p.x, y2: p.y }, $('lines'));
+  p.g = el('g', {}, $('dots'));
+  p.dot = el('circle', { fill: '#f2efe4' }, p.g);
+  if (p.rank) p.num = el('text', { class: 'r', y: 5 }, p.g, p.rank);
+  p.label = el('text', {}, p.g, p.name);
+  p.vec = el('text', { class: 'n', x: 12, y: 22 }, p.g, nums(p));
+}
+const CAPS = [
+  'Word search looks for “stargazing” and “gift”. No product has either word, so it finds nothing, though the shop sells telescopes.',
+  'A model turns each product into numbers that stand for its meaning: two here, usually hundreds. Similar ones land close together.',
+  'The question goes through the same model, so it becomes a point on the same chart.',
+  'The answer is whatever is nearest to the question, closest first. It doesn’t need to share a word with it.'
+];
+const ICON = { Pause: 'M7 5h4v14H7zM13 5h4v14h-4z', Play: 'M8 5v14l11-7z', 'Play again': 'M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z' };
+const ramp = (t, from, len) => { const u = Math.min(1, Math.max(0, (t - from) / len)); return u * u * (3 - 2 * u); };
+const mix = (a, b, u) => a + (b - a) * u;
+let t = 0, playing = false, last = 0, step = -1;
+const draw = () => {
+  const s = START.filter(x => t >= x).length - 1, r = R * ramp(t, 18.4, 2.8), done = ramp(t, 21, .6), fly = ramp(t, 14.6, 1.6);
+  items.forEach((p, i) => {
+    const checked = ramp(t, 1.2 + i * .2, .3) * (1 - ramp(t, 5.5, .5)), go = ramp(t, 8.3 + i * .22, 1.5), hit = p.rank ? ramp(r, p.d - 4, 8) : 0;
+    p.g.setAttribute('transform', `translate(${mix(p.gx, p.x, go).toFixed(1)} ${mix(p.gy, p.y, go).toFixed(1)})`);
+    p.g.setAttribute('opacity', (1 - .6 * checked) * (p.rank ? 1 : 1 - .55 * done));
+    p.dot.setAttribute('r', 4 + 7 * hit);
+    p.label.setAttribute('x', mix(12, p.lx, go) + (p.lx > 0 ? 5 * hit : 0));
+    p.label.setAttribute('y', mix(5, p.ly, go) + (p.lx > 0 ? 0 : 3 * hit));
+    p.vec.setAttribute('opacity', ramp(t, 6 + i * .1, .4) * (1 - ramp(go, 0, .2)));
+    if (p.rank) { p.num.setAttribute('opacity', hit); p.line.setAttribute('opacity', hit); }
+  });
+  $('grid').setAttribute('opacity', ramp(t, 7.8, .6));
+  $('disc').setAttribute('r', r.toFixed(1));
+  $('q').setAttribute('transform', `translate(${mix(38, Q.x, fly).toFixed(1)} ${mix(-22, Q.y, fly).toFixed(1)})`);
+  $('q').setAttribute('opacity', t >= 14.6 ? 1 : 0);
+  $('ql').setAttribute('opacity', ramp(t, 16.1, .5));
+  $('note').textContent = s === 0 && t > 3.9 ? '0 of 12 found' : s === 2 && t > 13.9 ? nums(Q) : s === 3 && t > 21 ? K + ' nearest' : '';
+  if (s !== step) { step = s; $('cap').textContent = CAPS[s]; START.forEach((_, i) => $('s' + i).setAttribute('aria-pressed', i === s)); }
+};
+const button = () => {
+  const name = playing ? 'Pause' : t >= END ? 'Play again' : 'Play';
+  $('play').setAttribute('aria-label', name); $('play').querySelector('path').setAttribute('d', ICON[name]);
+};
+const frame = now => {
+  if (!playing) return;
+  t = Math.min(END, t + Math.max(0, Math.min(.05, (now - last) / 1000))); last = now; draw();
+  if (t >= END) { playing = false; button(); } else requestAnimationFrame(frame);
+};
+const play = () => { const was = playing; playing = true; last = performance.now(); button(); if (!was) requestAnimationFrame(frame); };
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('play').onclick = () => { if (playing) { playing = false; button(); } else { if (t >= END) t = 0; draw(); play(); } };
+START.forEach((from, i) => $('s' + i).onclick = () => {
+  if (still) { playing = false; t = i === 3 ? END : START[i + 1] - .01; draw(); button(); } else { t = from; draw(); play(); }
+});
+if (still) { t = END; draw(); button(); } else { draw(); play(); }
+}
+</script>
+</body>
+</html>

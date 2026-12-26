@@ -1,5 +1,6 @@
 *
 !node/src
 !examples/files
+!examples/explained
 examples/files/node_modules
 examples/files/originals

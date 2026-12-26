@@ -1,0 +1,11 @@
+# The example with the files of a small shop in it, which nobody can change, to show to others:
+# docker compose -f compose.yml -f demo.yml up --build, then open http://localhost:3000
+services:
+  files:
+    build: { target: plain } # It has no .dwg files.
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://localhost:8080/').catch(() => process.exit(1))"], interval: 5s, timeout: 5s, retries: 12 }
+  app:
+    build: { target: plain }
+    command: sh -c "node demo.ts /tmp/shop && exec node app.ts /tmp/shop"
+    environment: { READ_ONLY: 1 }
+    depends_on: { files: { condition: service_healthy } }

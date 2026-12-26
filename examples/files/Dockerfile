@@ -9,11 +9,15 @@ RUN curl -fsSLo source.tar.xz https://github.com/LibreDWG/libredwg/releases/down
  && ./configure --disable-shared --disable-bindings --disable-python CFLAGS="-O1 -w" >/dev/null \
  && make -s -j"$(nproc)" -C src && make -s -C programs dwg2dxf && strip programs/dwg2dxf
 
-FROM node:24-slim
-COPY --from=dwg /libredwg/programs/dwg2dxf /usr/local/bin/
+# Everything else. `target: plain` stops here, for when there are no .dwg files.
+FROM node:24-slim AS plain
 WORKDIR /speir/examples/files
 COPY examples/files/package.json examples/files/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && mkdir /originals && chown node /originals
 COPY node/src /speir/node/src
 COPY examples/files ./
+COPY examples/explained ../explained
 USER node
+
+FROM plain
+COPY --from=dwg /libredwg/programs/dwg2dxf /usr/local/bin/

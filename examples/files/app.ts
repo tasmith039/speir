@@ -3,6 +3,7 @@
 //     node app.ts                  then open http://localhost:3000
 //     node app.ts ~/Documents      first saves every file in a folder
 //     node app.ts links.txt        first saves the files behind these links, one on each line
+//     READ_ONLY=1 node app.ts …    after that, nobody can add or remove anything
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -22,7 +23,7 @@ import { escape } from './safe.ts';
 
 type Saved = Preview & Upload & { file: string; name: string };
 
-const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1' } = process.env;
+const { SPEIR_URL, SPEIR_PASSWORD, SPEIR_KEY, PROCESSOR = 'http://localhost:8080/', ORIGINALS = join(import.meta.dirname, 'originals'), LINKS = '{}', PORT = '3000', HOST = '127.0.0.1', READ_ONLY } = process.env;
 
 // Reading a batch of files can take minutes.
 const speir = new Speir(SPEIR_URL, { ...(SPEIR_KEY ? { apiKey: SPEIR_KEY } : { password: SPEIR_PASSWORD }), timeout: 600_000 });
@@ -157,6 +158,7 @@ async function exact(response: ServerResponse, id: string, record: Saved) {
 /** A sheet of a drawing, or the triangles of a 3D file. Those are made once too, and kept small. */
 async function look(response: ServerResponse, id: string, record: Saved, sheet: number) {
   if (record.show !== 'model' && !(record.show === 'drawing' && record.sheets?.[sheet])) throw new Problem('There is no such view of this file');
+  if (record.show === 'model') sheet = 0; // There is only one view of it, so it's kept only once.
   const kept = `${original(id)}.look${sheet}`;
   let packed = record.link ? undefined : await readFile(kept).catch(() => undefined);
   if (!packed) {
@@ -176,6 +178,9 @@ const SCRIPTS: Record<string, string> = {
   '/OrbitControls.js': 'node_modules/three/examples/jsm/controls/OrbitControls.js',
 };
 
+/** The animations that explain search, which are an example of their own. */
+const EXPLAINED = /^\/explained\/((?:words|ranking|vectors)\.html)$/;
+
 let office: { ready: Promise<boolean>; until: number } | undefined;
 const officeReady = () => {
   if (!office || office.until < Date.now()) office = { ready: ask('pdf', {}).then((a) => !!a.ready, () => false), until: Date.now() + 10_000 };
@@ -192,6 +197,10 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, 'page.html')));
   } else if (request.method === 'GET' && SCRIPTS[url.pathname]) {
     response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-encoding': 'gzip', 'cache-control': 'max-age=3600' }).end(await promisify(gzip)(await readFile(join(import.meta.dirname, SCRIPTS[url.pathname]!))));
+  } else if (request.method === 'GET' && EXPLAINED.test(url.pathname)) {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(join(import.meta.dirname, '../explained', EXPLAINED.exec(url.pathname)![1]!)));
+  } else if (READ_ONLY && !['GET', 'HEAD'].includes(request.method!)) {
+    json(403, { error: 'Files can\'t be added or removed here' });
   } else if (request.method === 'GET' && url.pathname === '/search') {
     const text = url.searchParams.get('q')?.trim();
     const kind = url.searchParams.getAll('kind') as Saved['kind'][];
@@ -202,7 +211,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       select: ['file', 'kind', 'title', 'show', 'exact', 'note', 'facts', 'sheets', 'size', 'date', 'from', 'to', 'attachments', 'link'], // Not the HTML and the text of every result.
       size: 100,
     }), officeReady()]);
-    json(200, { total: page.total, kinds: page.counts.kind, exact, hits: page.hits });
+    json(200, { total: page.total, kinds: page.counts.kind, exact, readOnly: !!READ_ONLY, hits: page.hits });
   } else if (part === 'files' && isId(id) && ['GET', 'HEAD', 'DELETE'].includes(request.method!)) {
     if (request.method === 'DELETE' && !fromHere(request)) return json(403, { error: 'Not from here' });
     const record = await files.get(id);

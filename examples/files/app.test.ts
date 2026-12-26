@@ -1,6 +1,6 @@
 // The whole thing: Speir, the processor and the app, each running as it would for you.
 import assert from 'node:assert/strict';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -188,6 +188,36 @@ test('a person with a key of their own can\'t see or open the files of others', 
   assert.notEqual(await status(theirs, '', 'DELETE'), 200);
   assert.notEqual(await status(mine, '', 'DELETE'), 200); // The key only reads.
   assert.equal((await get(`/files/${theirs}/original`)).status, 200);
+});
+
+test('READ_ONLY shows files, but nobody can add or remove any', async () => {
+  execFileSync(process.execPath, [join(import.meta.dirname, 'demo.ts'), join(dir, 'shop')]);
+  const only = await start('app.ts', { READ_ONLY: '1' }, join(dir, 'shop'));
+  const { total, readOnly, hits } = await (await fetch(`${only}/search?q=telescope`)).json() as any;
+  assert.ok(readOnly && total >= 8, `${total} files`);
+  for (const [path, method] of [['/files?name=x.txt', 'POST'], ['/files?link=https://example.com/', 'POST'], [`/files/${hits[0].id}`, 'DELETE']] as const) {
+    const answer = await fetch(only + path, { method, ...(method === 'POST' && { body: 'x' }) });
+    assert.deepEqual([answer.status, await answer.json()], [403, { error: 'Files can\'t be added or removed here' }]);
+  }
+  assert.equal((await fetch(`${only}/files/${hits[0].id}/original`)).status, 200);
+  assert.equal((await search('q=')).readOnly, false);
+});
+
+test('every file of the demo can be read, and a 3D file is kept once', async () => {
+  const { hits } = await search('q=') as { hits: { id: string; record: { file: string; kind: string; show: string; note?: string } }[] };
+  const shop = hits.filter((h) => readdirSync(join(dir, 'shop')).includes(h.record.file));
+  assert.equal(shop.length, 14);
+  for (const { id, record } of shop) {
+    assert.deepEqual([record.show === 'none', record.note], [false, undefined], record.file);
+    if (['drawing', 'model'].includes(record.show)) for (const sheet of record.show === 'model' ? [0, 1, 2] : [0]) assert.equal((await get(`/files/${id}/look?sheet=${sheet}`)).status, 200, record.file);
+    if (record.show === 'model') assert.deepEqual(readdirSync(ORIGINALS).filter((f) => f.startsWith(`${id}.`)), [`${id}.look0`]);
+  }
+});
+
+test('the animations that explain search', async () => {
+  for (const name of ['words', 'ranking', 'vectors']) assert.match(await (await get(`/explained/${name}.html`)).text(), /<html lang="en">/);
+  assert.equal((await get('/explained/../app.ts')).status, 404);
+  assert.equal((await get('/explained/other.html')).status, 404);
 });
 
 test('addresses that aren\'t files', async () => {

@@ -1,4 +1,4 @@
-// Makes files to test with.
+// Makes files to test with, and for demo.ts.
 import CFB from 'cfb';
 import { strToU8, zipSync } from 'fflate';
 
@@ -80,7 +80,7 @@ export const HOSTILE = ['<script>alert(1)</script>', '<img src=x onerror=alert(1
 /** Inside a tag. As text on the page, everything is fine. */
 export const DANGEROUS = /<(script|iframe|form|input|button|svg|meta|base|link|object|embed|xml|video|math)\b|<[^<>]*\s(on\w+=|href="(?!https?:|mailto:|tel:|#)|src="(?!https?:|data:image\/(png|gif|webp|bmp|jpeg);))/i;
 
-const zip = (files: Record<string, string | Buffer>) => Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, data]) => [name, typeof data === 'string' ? strToU8(data) : data]))));
+const zip = (files: Record<string, string | Buffer>) => Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, data]) => [name, typeof data === 'string' ? strToU8(data) : data])), { mtime: new Date(2026, 0, 1) })); // Always the same date, so the same file gets the same id.
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';

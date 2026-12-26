@@ -57,6 +57,18 @@ For `.dwg` files, install [LibreDWG](https://www.gnu.org/software/libredwg/) (`b
 
 For LibreOffice, run `docker run -p 127.0.0.1:3001:3000 gotenberg/gotenberg:8.40.0-libreoffice` and start the processor with `OFFICE=http://localhost:3001`.
 
+## Show it to others
+
+`demo.yml` starts it with the files of a small shop that doesn't exist: mail, sheets, slides, a floor plan, a telescope in 3D. Nobody can add or remove any, so you can put it on the internet:
+
+```bash
+docker compose -f compose.yml -f demo.yml up --build
+```
+
+Without Docker, `node demo.ts shop` makes the files, and `READ_ONLY=1 node app.ts shop` shows them. `READ_ONLY` works with a folder of your own too. It only stops changes: everyone who can open the page can read and download everything in it.
+
+*How search works*, at the top of the page, opens [three short animations](../explained): how words are found, what comes first, and how vector search finds things by their meaning.
+
 ## Links instead of files
 
 If the files already have a place, such as a document store, save the link. The processor opens it while it's being saved, and what you search and read is the same as with a file.
